@@ -172,6 +172,8 @@
   <div class="flow-modal-overlay" id="expModal">
     <div class="flow-modal" style="max-width:640px;">
       <h3 id="expModalTitle">Add Expense</h3>
+      <!-- A417: filled in from a payroll incentive (paid outside payroll); every field stays editable -->
+      <p class="ex-from-inc" id="expFromInc" style="display:none;"></p>
       <input type="hidden" id="expRowIndex">
       <div class="ex-form">
         <div><label>Date *</label><input type="date" id="fDate"></div>

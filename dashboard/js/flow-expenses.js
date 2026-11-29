@@ -65,7 +65,57 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('catList').innerHTML = EXP_CATEGORIES.map(c => `<option value="${flowEsc(c)}">`).join('');
   await loadExpenses(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   hxDeepLink(() => openExpModal());   // A378 — the phone app's + button
+  if (!expViewer) _incPrefill();      // A417 — ?incentive=<ID> from the accounting card
 });
+
+/* ── A417 — AN INCENTIVE PAID OUTSIDE PAYROLL, CONFIRMED INTO EXPENSES ───────────────────────────
+   From the 2nd cutoff of November 2026 the director's incentives are not paid through payroll. Accounting's
+   home lists them ("Incentives to record"); Record opens this page with ?incentive=<ID>, and the Add Expense
+   form arrives filled in from the incentive — person, type, amount, cutoff, reason — so nothing is typed
+   twice, and every field stays editable. Saving stores Legacy Key INC:<ID> on the expense and puts the
+   expense number on the incentive (markIncentiveRecorded), which takes it off the list. An expense that
+   already carries the key is opened for editing instead: one incentive is never two expenses. */
+let _incFrom = null;   // { id, key } while the form is filling an incentive
+const _INC_CATEGORY = { 'Commission': 'Commission', 'Sales Incentive': 'Commission', 'Referral': 'Commission',
+  'Performance Bonus': 'Employee benefits', 'Perfect Attendance': 'Employee benefits', 'Other': 'Employee benefits' };
+function _incCutoffLabel(period) {
+  const m = /^(\d{4})-(\d{2})-([AB])$/.exec(String(period || ''));
+  if (!m) return String(period || '');
+  const mon = new Date(+m[1], +m[2] - 1, 1).toLocaleString('en-US', { month: 'long' });
+  return (m[3] === 'A' ? '1st' : '2nd') + ' cutoff, ' + mon + ' ' + m[1];
+}
+async function _incPrefill() {
+  const id = new URLSearchParams(location.search).get('incentive');
+  if (!id) return;
+  if (typeof apiGetIncentivesToRecord !== 'function') return;
+  let inc = null;
+  try { inc = (((await apiGetIncentivesToRecord()) || {}).data || []).find(r => r.incentiveId === id) || null; } catch (e) { inc = null; }
+  if (!inc) { flash('That incentive was not found — reload the accounting home and try again.', false); return; }
+  if (inc.status === 'Voided') { flash('That incentive was voided — there is nothing to record.', false); return; }
+  const key = 'INC:' + id;
+  const have = allExp.find(r => String(r.legacyKey || '') === key) || (inc.expNo ? allExp.find(r => String(r.expNo) === inc.expNo) : null);
+  if (have) {
+    if (!inc.expNo && typeof apiMarkIncentiveRecorded === 'function') { try { await apiMarkIncentiveRecorded(id, have.expNo); } catch (e) {} }
+    openExpModal(have.rowIndex);
+    flash('Already recorded as ' + have.expNo + ' — opened it so you can edit it.', true);
+    return;
+  }
+  openExpModal();
+  _incFrom = { id, key };
+  const cat = _INC_CATEGORY[inc.category] || 'Employee benefits';
+  const set = (fid, v) => { const el = document.getElementById(fid); if (el) el.value = v; };
+  set('fCategory', cat);
+  set('fType', expTypeFor(cat));
+  set('fDescription', (inc.category || 'Incentive') + ' — ' + inc.employee + ' — ' + _incCutoffLabel(inc.period));
+  set('fAmount', inc.amount);
+  set('fVoucher', id);
+  set('fNotes', inc.reason || '');
+  const note = document.getElementById('expFromInc');
+  if (note) {
+    note.textContent = 'From payroll incentive ' + id + ' (paid outside payroll). Check it, choose Paid from, then Save.';
+    note.style.display = '';
+  }
+}
 
 async function loadExpenses() {
   const c = document.getElementById('container');
@@ -221,6 +271,8 @@ function rowHtml(r) {
 
 // ── Add / Edit modal ──
 function openExpModal(rowIndex) {
+  _incFrom = null;                                                     // A417 — set again by _incPrefill
+  { const n = document.getElementById('expFromInc'); if (n) n.style.display = 'none'; }
   const rec = rowIndex ? allExp.find(r => String(r.rowIndex) === String(rowIndex)) : null;
   document.getElementById('expModalTitle').textContent = rec ? 'Edit Expense' : 'Add Expense';
   document.getElementById('expRowIndex').value = rec ? rec.rowIndex : '';
@@ -245,7 +297,7 @@ function openExpModal(rowIndex) {
   document.getElementById('expFormMsg').style.display = 'none';
   document.getElementById('expModal').classList.add('open');
 }
-function closeExpModal() { document.getElementById('expModal').classList.remove('open'); }
+function closeExpModal() { _incFrom = null; document.getElementById('expModal').classList.remove('open'); }
 
 async function submitExpense() {
   const ri = document.getElementById('expRowIndex').value;
@@ -269,6 +321,8 @@ async function submitExpense() {
   if (tin) payload.supplierTin = tin;
   if (si) payload.siNo = si;
   if (num('fVat') > 0) payload.vatAmount = num('fVat');
+  const fromInc = (!ri && _incFrom) ? _incFrom : null;                 // A417
+  if (fromInc) payload.legacyKey = fromInc.key;
   const btn = document.getElementById('expSaveBtn');
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
@@ -281,8 +335,16 @@ async function submitExpense() {
     }
     else res = await postFlow('addExpense', payload);
     if (!res || !res.success) throw new Error((res && res.message) || 'Save failed.');
+    let done = res.message || 'Saved.';
+    if (fromInc && res.expNo) {                                         // A417 — off accounting's list
+      let marked = null;
+      try { marked = await apiMarkIncentiveRecorded(fromInc.id, res.expNo); } catch (e) { marked = null; }
+      done = 'Recorded as ' + res.expNo + ' in Expenses.' + (marked && marked.success ? '' :
+        ' (The incentive could not be marked — open it again from the accounting home; it will find this expense.)');
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    }
     closeExpModal();
-    flash(res.message || 'Saved.', true);
+    flash(done, true);
     await loadExpenses(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   } catch (e) {
     formErr(e.message);

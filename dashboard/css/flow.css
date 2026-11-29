@@ -83,6 +83,8 @@ div.flow-empty > p:last-child { margin-bottom: 0; }
 /* A416 — the receiving choice: what is missing, as a short list under the sentence */
 .rc-choice-list { margin: -.5rem 0 0 1.1rem; padding: 0; font: 600 13px/1.5 var(--hx-text); color: var(--hx-ink); }
 .rc-choice-list li { margin: 2px 0; }
+/* A417 — the Expenses form was filled from a payroll incentive (paid outside payroll) */
+.ex-from-inc { margin: -0.1rem 0 0.8rem; padding: 0.5rem 0.7rem; border-radius: 10px; font-size: 0.8rem; line-height: 1.45; background: var(--hx-navy-soft); color: var(--hx-ink-2); }
 .flow-modal-overlay.open .flow-modal { animation: flowPop .22s var(--hx-spring); }
 @keyframes flowPop { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 .pdf-item-row { display: flex; align-items: center; gap: .6rem; font-size: .82rem; padding: .3rem 0; border-bottom: 1px solid var(--hx-hair-2); }
