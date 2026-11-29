@@ -46,8 +46,11 @@
  *       approvals, locks on the racing writes, stale-row checks, POST-only mutations, alert e-mail from
  *       the ADMIN_ALERT_EMAIL Script Property only, and the date / column fixes.
  *   7 — A399 accounting may not delete any record: _authenticate refuses every delete / remove / purge /
- *       erase / clear action for the accounting role. */
-var CODE_VERSION = 7;
+ *       erase / clear action for the accounting role.
+ *   8 — A417 incentives leave payroll from cutoff 2026-11-B (INCENTIVES_OUT_OF_PAYROLL_FROM): they are no
+ *       longer added into gross, and accounting confirms each one into Expenses (getIncentivesToRecord,
+ *       markIncentiveRecorded; Payroll Incentives gains Expense No / Expense By / Expense At). */
+var CODE_VERSION = 8;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -114,6 +117,8 @@ var ACTION_ROLES = {                                   // the pages behind these
   savePayrollEmployee: ['director'], deletePayrollEmployee: ['director'], savePayrollHours: ['director'],
   savePayrollHolidays: ['director'], savePayrollRegister: ['director'], savePayrollIncentive: ['director'],
   voidPayrollIncentive: ['director'], submitPayrollForApproval: ['director'],
+  // A417 — incentives paid outside payroll: accounting confirms each into Expenses
+  getIncentivesToRecord: ['accounting', 'admin', 'director'], markIncentiveRecorded: ['accounting', 'admin', 'director'],
   // salary deductions: the handlers' own lists (attach had none at all)
   saveSalaryDeduction: ['director', 'management', 'admin', 'hr'], cancelSalaryDeduction: ['director', 'management', 'admin', 'hr'],
   activateSalaryDeduction: ['director', 'management', 'admin', 'hr'], attachSalaryDeductionForm: ['director', 'management', 'admin', 'hr'],
@@ -136,7 +141,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -860,6 +865,12 @@ function doGet(e) {
         break;
       case 'voidPayrollIncentive':
         result = handleVoidPayrollIncentive(params);
+        break;
+      case 'getIncentivesToRecord':               // A417 — accounting's list of incentives to put in Expenses
+        result = handleGetIncentivesToRecord(params);
+        break;
+      case 'markIncentiveRecorded':               // A417 — on both doors, like the incentive writes above
+        result = handleMarkIncentiveRecorded(params);
         break;
       /* A275 — salary deductions. Registered on BOTH doors for the same reason the incentive
          writes are: api.js routes a NO_CACHE_ACTION through POST, but the GET path stays reachable. */
@@ -3096,6 +3107,9 @@ function doPost(e) {
         break;
       case 'voidPayrollIncentive':                // A229
         result = handleVoidPayrollIncentive(body);
+        break;
+      case 'markIncentiveRecorded':               // A417
+        result = handleMarkIncentiveRecorded(body);
         break;
       case 'submitPayrollForApproval':
         result = handleSubmitPayrollForApproval(body);
@@ -11347,12 +11361,32 @@ var _PAYROLL_INCENTIVE_CATEGORIES = [
   'Perfect Attendance', 'Sales Incentive', 'Performance Bonus', 'Commission', 'Referral', 'Other'
 ];
 
+/* A417 — FROM THIS CUTOFF ON, INCENTIVES ARE NOT PAID THROUGH PAYROLL. Neil, 29 Nov 2026: "other incomes
+   doesn't come now in the payroll but goes to still expenses". An incentive is still given here (the
+   ledger stays the record of who got what, and why), but it is no longer added into gross pay: accounting
+   is told, confirms it, and records it in Expenses (getIncentivesToRecord / markIncentiveRecorded). Every
+   cutoff BEFORE this one keeps the old rule, so nothing already saved or approved moves. The same date is
+   in dashboard/js/director-home.js (INCENTIVES_OUT_OF_PAYROLL_FROM); 'YYYY-MM-A/B' compares as text. */
+var INCENTIVES_OUT_OF_PAYROLL_FROM = '2026-11-B';
+function _incInPayroll(period) { return String(period || '') < INCENTIVES_OUT_OF_PAYROLL_FROM; }
+
+/* A417 — columns 15–17, APPENDED (every reader here is positional): which expense recorded it, who, when. */
+var _INC_EXPENSE_HEADERS = ['Expense No', 'Expense By', 'Expense At'];
+var _incColsChecked = false;
 function _payrollIncentivesSheet() {
   var ss = SpreadsheetApp.openById(USERS_SHEET_ID);
-  return _getOrCreateSheet(ss, 'Payroll Incentives', [
+  var sh = _getOrCreateSheet(ss, 'Payroll Incentives', [
     'Incentive ID', 'Period', 'Cutoff', 'Employee', 'Amount', 'Category', 'Reason',
     'Given By', 'Recorded At', 'Status', 'Voided By', 'Voided At', 'Source', 'Source Ref'
-  ]);
+  ].concat(_INC_EXPENSE_HEADERS));
+  if (!_incColsChecked) {                              // an existing 14-wide sheet: widen its header once
+    _incColsChecked = true;
+    try {
+      var have = sh.getRange(1, 15, 1, 3).getValues()[0];
+      if (String(have[0] || '') !== _INC_EXPENSE_HEADERS[0]) sh.getRange(1, 15, 1, 3).setValues([_INC_EXPENSE_HEADERS]);
+    } catch (e) { /* a read-only moment: the headers are cosmetic, the readers are positional */ }
+  }
+  return sh;
 }
 
 /** Row indices shift on every delete; an ID does not. This is what void addresses. */
@@ -11455,12 +11489,64 @@ function handleGetPayrollIncentives(params) {
         category: String(r[5] || ''), reason: String(r[6] || ''),
         givenBy: String(r[7] || ''), recordedAt: String(r[8] || ''),
         status: String(r[9] || 'Active'), voidedBy: String(r[10] || ''), voidedAt: String(r[11] || ''),
-        source: String(r[12] || ''), sourceRef: String(r[13] || '')
+        source: String(r[12] || ''), sourceRef: String(r[13] || ''),
+        // A417 — paid outside payroll from INCENTIVES_OUT_OF_PAYROLL_FROM: the expense that recorded it
+        inPayroll: _incInPayroll(r[1]),
+        expNo: String(r[14] || ''), expBy: String(r[15] || ''), expAt: String(r[16] || '')
       });
     }
     out.reverse();                       // newest first
-    return { success: true, data: out, categories: _PAYROLL_INCENTIVE_CATEGORIES };
+    return { success: true, data: out, categories: _PAYROLL_INCENTIVE_CATEGORIES, outOfPayrollFrom: INCENTIVES_OUT_OF_PAYROLL_FROM };
   } catch (e) { return { success: false, message: e.message }; }
+}
+
+/* A417 — ACCOUNTING'S LIST: the incentives paid outside payroll, newest first, to be confirmed into
+   Expenses. Only what the expense needs — person, type, amount, cutoff, reason, who gave it — and none of
+   the rest of payroll. Voided ones are included so a void AFTER recording can be shown (accounting cannot
+   delete the expense, A399: the card says who must). */
+function handleGetIncentivesToRecord(params) {
+  try {
+    var data = _payrollIncentivesSheet().getDataRange().getValues(), out = [];
+    for (var i = 1; i < data.length; i++) {
+      var r = data[i];
+      if (!r[0] || _incInPayroll(r[1])) continue;
+      out.push({
+        incentiveId: String(r[0] || ''), period: String(r[1] || ''), cutoff: String(r[2] || ''),
+        employee: String(r[3] || ''), amount: parseFloat(r[4]) || 0, category: String(r[5] || ''),
+        reason: String(r[6] || ''), givenBy: String(r[7] || ''), recordedAt: String(r[8] || ''),
+        status: String(r[9] || 'Active'), voidedAt: String(r[11] || ''),
+        expNo: String(r[14] || ''), expBy: String(r[15] || ''), expAt: String(r[16] || '')
+      });
+    }
+    out.reverse();
+    return { success: true, data: out, from: INCENTIVES_OUT_OF_PAYROLL_FROM };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/* A417 — accounting confirmed it: the expense number goes on the incentive, so it leaves their list.
+   Idempotent for the same expense; a DIFFERENT one is refused (it would be two expenses for one incentive).
+   Refused for a voided incentive and for one paid through payroll (before the cutover). */
+function handleMarkIncentiveRecorded(params) {
+  return _withLock(function () {
+    try {
+      var id = String((params && params.incentiveId) || '').trim();
+      var expNo = String((params && params.expNo) || '').trim();
+      if (!id) return { success: false, message: 'incentiveId required.' };
+      if (!expNo) return { success: false, message: 'expNo required.' };
+      var sheet = _payrollIncentivesSheet(), data = sheet.getDataRange().getValues();
+      for (var i = 1; i < data.length; i++) {
+        if (String(data[i][0] || '') !== id) continue;
+        if (_incInPayroll(data[i][1])) return { success: false, message: 'That incentive was paid through payroll (' + data[i][1] + ').' };
+        if (String(data[i][9] || '') === 'Voided') return { success: false, voided: true, message: 'That incentive was voided — there is nothing to record.' };
+        var had = String(data[i][14] || '');
+        if (had && had !== expNo) return { success: false, already: had, message: 'Already recorded as ' + had + '.' };
+        if (had === expNo) return { success: true, already: true, expNo: had, message: 'Already recorded as ' + had + '.' };
+        sheet.getRange(i + 1, 15, 1, 3).setValues([[expNo, _resolveActor(params), new Date().toISOString()]]);
+        return { success: true, expNo: expNo, message: 'Recorded as ' + expNo + '.' };
+      }
+      return { success: false, message: 'Incentive not found: ' + id };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
 }
 
 function handleGetPayrollEmployees() {
@@ -12641,7 +12727,9 @@ function _savePayrollRegisterLocked(params) {
     /* A229 — read the ledger ONCE, before the loop. This handler is already O(rows) deleteRow round
        trips; a per-row sheet read on top of that would double an already slow save. A275 reads its
        own ledger the same way, for the same reason. */
-    var incMap = _incentiveTotalsFor(period);
+    /* A417 — from INCENTIVES_OUT_OF_PAYROLL_FROM an incentive is paid outside payroll (recorded in Expenses),
+       so it is not read at all and the register's Incentive column stays 0. */
+    var incMap = _incInPayroll(period) ? _incentiveTotalsFor(period) : {};
     var sdDue  = _salaryDeductionDueFor(period);
     for (var i = data.length; i >= 2; i--) { if (String(data[i-1][0]) === period) sheet.deleteRow(i); }
     for (var j = 0; j < rows.length; j++) {
@@ -13125,6 +13213,7 @@ function handleGetBooksFeed() {
     var commByPeriod = {};
     for (var n = 1; n < inc.length; n++) {
       if (String(inc[n][9] || '') === 'Voided' || String(inc[n][5] || '') !== 'Commission') continue;
+      if (!_incInPayroll(inc[n][1])) continue;   // A417 — not paid through payroll: nothing for the payroll event to settle
       var pk = String(inc[n][1] || '');
       commByPeriod[pk] = _r2((commByPeriod[pk] || 0) + (parseFloat(inc[n][4]) || 0));
     }

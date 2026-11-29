@@ -98,6 +98,11 @@ function cpRenderWindow(res) {
          was 2nd-cutoff only. The Incentive column is per cutoff and works on either, so the
          restriction is now a CHOICE about when commissions are settled, not a limit of the system. */
       ? ` Commissions are settled in the 2nd cutoff.`
+      : '') +
+    /* A417 — from the 2nd cutoff of November 2026 an incentive is paid outside payroll: it is still entered
+       with the + on the pay grid, but accounting records it in Expenses instead of it being added to pay. */
+    (String(res.payoutPeriod || '') >= '2026-11-B'
+      ? ` An incentive entered for this cutoff is paid outside payroll: accounting records it in Expenses.`
       : '');
 }
 

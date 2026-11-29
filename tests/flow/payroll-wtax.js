@@ -84,13 +84,13 @@ ok('  the rule text names the bracket', /15% of the amount over ₱10,417\.00/.t
 const HOURLY = { firstName: 'Juan', lastName: 'Cruz', dailyRate: 1000, otherIncome: 0 };
 const FIXED  = { firstName: 'Ana', lastName: 'Reyes', payType: 'Fixed', fixedAmount: 15000, dailyRate: 0, otherIncome: 0 };
 const LOW    = { firstName: 'Lea', lastName: 'Santos', dailyRate: 600, otherIncome: 0 };
-const days = (who, list, hrs) => Object.assign({}, ...list.map(d => ({ [who + '|2026-11-' + d]: { employee: who, date: '2026-11-' + d, dayType: 'Regular', hours: hrs } })));
+const days = (who, list, hrs) => Object.assign({}, ...list.map(d => ({ [who + '|2026-10-' + d]: { employee: who, date: '2026-10-' + d, dayType: 'Regular', hours: hrs } })));
 const WORK = ['11', '12', '13', '14', '17', '18', '19', '20', '21', '24', '25', '15', '16'];   // 13 days
 let d0;
 const HOURS = Object.assign({}, days('Cruz, Juan', WORK, 8), days('Santos, Lea', WORK, 8));
 
 console.log('\n2 · taxable pay = gross less Pag-IBIG, SSS and PhilHealth (open cutoff)');
-T.set([HOURLY, FIXED, LOW], HOURS, {}, {}, 2026, '11');
+T.set([HOURLY, FIXED, LOW], HOURS, {}, {}, 2026, '10');
 T.state('open', 'open');
 const dB = T.d(HOURLY, 'B'), gB = T.slip(HOURLY, 'B').grossPay;
 eq('  gross for 13 days at ₱1,000', gB, 13000);
@@ -110,49 +110,49 @@ eq('  and its Total Ded. has no tax in it', dF.totalDed, 0);
 const F9 = Object.assign({}, FIXED, { firstName: 'Nina', fixedAmount: 9000 });
 const F10 = Object.assign({}, FIXED, { firstName: 'Dina', fixedAmount: 10000 });
 const F12 = Object.assign({}, FIXED, { firstName: 'Sam', fixedAmount: 12000 });
-T.set([F9, F10, F12], HOURS, {}, {}, 2026, '11');
+T.set([F9, F10, F12], HOURS, {}, {}, 2026, '10');
 eq('  ₱9,000 a cutoff pays nothing (under ₱10,417)', T.d(F9, 'B').wtax, 0);
 eq('  ₱10,000 a cutoff pays nothing', T.d(F10, 'B').wtax, 0);
 eq('  ₱12,000 a cutoff (John Steve\'s) pays nothing either (A413)', T.d(F12, 'B').wtax, 0);
 eq('  while an hourly person over the line is still taxed', T.d(HOURLY, 'B').wtax, 267.45);
-T.set([F12], HOURS, {}, { 'Reyes, Sam': { period: '2026-11-B', employee: 'Reyes, Sam', wtax: 237.45, salaryDeductionStored: 0 } }, 2026, '11');
+T.set([F12], HOURS, {}, { 'Reyes, Sam': { period: '2026-10-B', employee: 'Reyes, Sam', wtax: 237.45, salaryDeductionStored: 0 } }, 2026, '10');
 d0 = T.d(F12, 'B');
 ok('  a fixed salary saved with tax (A411) → 0 and starred on an open cutoff', d0.wtax === 0 && d0.wtaxProvisional === true && d0.wtaxSaved === 237.45, d0);
 T.state('open', 'approved');
 eq('  but an APPROVED cutoff keeps the tax that was paid', T.d(F12, 'B').wtax, 237.45);
 T.state('open', 'open');
-T.set([HOURLY, FIXED, LOW], HOURS, {}, {}, 2026, '11');
-T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': { advances: 3000 } }, 2026, '11');
+T.set([HOURLY, FIXED, LOW], HOURS, {}, {}, 2026, '10');
+T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': { advances: 3000 } }, 2026, '10');
 eq('  an advance does not lower the tax', T.d(HOURLY, 'B').wtax, 267.45);
 
 console.log('\n3 · only an open cutoff is worked out');
-const savedRow = (o) => Object.assign({ period: '2026-11-B', employee: 'Cruz, Juan', pagibig: 0, sss: 600, philhealth: 200,
+const savedRow = (o) => Object.assign({ period: '2026-10-B', employee: 'Cruz, Juan', pagibig: 0, sss: 600, philhealth: 200,
   advances: 0, wtax: 0, salaryDeductionStored: 0 }, o || {});
-T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '11');
+T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '10');
 T.state('open', 'approved');
 let d = T.d(HOURLY, 'B');
 ok('  approved: the saved (paid) 0 stays', d.wtax === 0 && d.wtaxAuto === false && d.wtaxProvisional === false, d);
-T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 120 }) }, 2026, '11');
+T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 120 }) }, 2026, '10');
 eq('  approved: a saved 120 stays 120', T.d(HOURLY, 'B').wtax, 120);
 T.state('open', 'unknown');
 eq('  approvals unreadable: the saved figure', T.d(HOURLY, 'B').wtax, 120);
 T.state(null, null);
 eq('  nothing loaded yet: the saved figure', T.d(HOURLY, 'B').wtax, 120);
-T.set([HOURLY], HOURS, {}, {}, 2026, '11');
+T.set([HOURLY], HOURS, {}, {}, 2026, '10');
 eq('  nothing loaded and nothing saved: 0, never a guess', T.d(HOURLY, 'B').wtax, 0);
 
 console.log('\n4 · a saved row that disagrees is starred; Save sends the worked-out figure');
-T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '11');
+T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '10');
 T.state('open', 'open');
 d = T.d(HOURLY, 'B');
 ok('  saved 0, worked out 267.45 → provisional', d.wtax === 267.45 && d.wtaxProvisional === true && d.wtaxSaved === 0, d);
-T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 267.45 }) }, 2026, '11');
+T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 267.45 }) }, 2026, '10');
 ok('  saved = worked out → no star', T.d(HOURLY, 'B').wtaxProvisional === false);
-T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 500 }) }, 2026, '11');
+T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 500 }) }, 2026, '10');
 eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 267.45);
 
 (async () => {
-  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '11');
+  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '10');
   T.state('open', 'open');
   T.stubApi({
     apiSavePayrollRegister: async (period, rows) => { SENT.push({ period, rows }); return { success: true }; },
@@ -161,11 +161,11 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   await T.save('B');
   const sent = (SENT[0] || { rows: [] }).rows.find(r => r.employee === 'Cruz, Juan') || {};
   eq('  Save sends WTax 267.45', sent.wtax, 267.45);
-  eq('  for period 2026-11-B', (SENT[0] || {}).period, '2026-11-B');
+  eq('  for period 2026-10-B', (SENT[0] || {}).period, '2026-10-B');
   ok('  after the save the star is gone', T.d(HOURLY, 'B').wtaxProvisional === false);
 
   console.log('\n5 · the cell is computed, and follows the contributions');
-  T.set([HOURLY, LOW], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '11');
+  T.set([HOURLY, LOW], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '10');
   T.state('open', 'open');
   T.grid('B');
   const html = byId('payBGrid').innerHTML;
@@ -176,9 +176,9 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   ok('  a zero tax is a dim dash', /id="wtax_B_[^"]*Santos[^"]*"[^>]*><span class="dh-dim">—<\/span>/.test(html) || /<span class="dh-dim">—<\/span><\/td>\s*<td class="num computed" id="totalDed_B_[^"]*Santos/.test(html));
   ok('  the header explains the column', /title="Worked out from the BIR semi-monthly table on taxable pay: gross less mandatory Pag-IBIG \(up to ₱200\), SSS, PhilHealth and bonuses still under ₱90,000 for the year\. None on a fixed salary\.">WTax</.test(html));
   ok('  no banner on an open cutoff', !/Withholding tax shows the saved figures/.test(html));
-  T.set([F9], HOURS, {}, {}, 2026, '11'); T.grid('B');
+  T.set([F9], HOURS, {}, {}, 2026, '10'); T.grid('B');
   ok('  a fixed salary\'s cell says why it is empty', /title="Fixed salary: no withholding tax\."><span class="dh-dim">—<\/span>/.test(byId('payBGrid').innerHTML));
-  T.set([HOURLY, LOW], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '11'); T.grid('B');
+  T.set([HOURLY, LOW], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '10'); T.grid('B');
 
   // type a new SSS for Juan → taxable 12,800 − 200 → WTax moves
   const k = Object.keys(ELS).find(id => /^wtax_B_/.test(id) && /Cruz/.test(id)) ||
@@ -191,12 +191,12 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   ok('  Net Pay = 13,000 − 1,407.45', /11,592\.55/.test(byId('netPay_B_' + key).textContent), byId('netPay_B_' + key).textContent);
 
   // an unsaved row: typing advances keeps the default SSS/PhilHealth the grid shows
-  T.set([HOURLY], HOURS, {}, {}, 2026, '11');
+  T.set([HOURLY], HOURS, {}, {}, 2026, '10');
   T.cell({ dataset: { emp: 'Cruz, Juan', cutoff: 'B', field: 'advances' }, value: '100' });
   ok('  unsaved row: Total Ded. = 600 + 200 + 100 + 267.45 (defaults kept)', /1,167\.45/.test(byId('totalDed_B_' + key).textContent), byId('totalDed_B_' + key).textContent);
 
   T.state('open', 'unknown');
-  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '11');
+  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 0 }) }, 2026, '10');
   T.grid('B');
   ok('  unknown: the banner says the saved figures are shown', /Withholding tax shows the saved figures\./.test(byId('payBGrid').innerHTML));
   T.state('open', 'approved'); T.grid('B');
@@ -205,12 +205,12 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
 
   console.log('\n6 · the approval document and the salary-deduction cap');
   T.state('open', 'open');
-  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 267.45 }) }, 2026, '11');
+  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 267.45 }) }, 2026, '10');
   ok('  the approval document reads dd.wtax', /const wtax\s+= dd\.wtax/.test(SRC) && !/const wtax\s+= saved\.wtax/.test(SRC));
   const built = T.build('B');
   ok('  and prints ₱267.45', !!built && /267\.45/.test(built.html));
   vm.runInContext("_sdDueB = { 'Cruz, Juan': { amount: 20000, lines: [] } };", ctx);
-  T.set([HOURLY], HOURS, {}, {}, 2026, '11');
+  T.set([HOURLY], HOURS, {}, {}, 2026, '10');
   eq('  an unsaved deduction is capped at gross − SSS − PhilHealth − WTax', T.d(HOURLY, 'B').salaryDeduction, 13000 - 800 - 267.45);
   vm.runInContext("_sdDueB = {};", ctx);
 
@@ -232,7 +232,7 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   delete ctx.apiGetPayrollApprovals; delete globalThis.apiGetPayrollApprovals;
   s = await T.read('2026-11-A', '2026-11-B');
   ok('  no such action is unknown', s.A === 'unknown' && s.B === 'unknown');
-  ok('  loadPeriod reads it OUTSIDE the pinned Promise.all', /const statesP = _readCutoffStates\(periodA, periodB\);[\s\S]{0,160}\n\s*try \{/.test(SRC) &&
+  ok('  loadPeriod reads it OUTSIDE the pinned Promise.all', /const statesP = _readCutoffStates\(periodA, periodB\);[\s\S]{0,320}\n\s*try \{/.test(SRC) &&
      !/Promise\.all\(\[[^\]]*_readCutoffStates/.test(SRC));
   ok('  and waits for it before the pay grids draw', /await statesP;[\s\S]{0,200}renderPayGrid\('A'\)/.test(SRC));
   ok('  and resets the last period\'s answer first', /_cutoffStateA = null; _cutoffStateB = null;[^\n]*\n\s*const statesP/.test(SRC));
@@ -240,8 +240,8 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
 
   console.log('\n8 · A411 — bonuses, the ₱90,000 cap and Pag-IBIG');
   T.state('open', 'open');
-  T.set([HOURLY], HOURS, {}, {}, 2026, '11');
-  const incRow = (cat, amt, st) => ({ employee: 'Cruz, Juan', period: '2026-11-B', category: cat, amount: amt, status: st || 'Active' });
+  T.set([HOURLY], HOURS, {}, {}, 2026, '10');
+  const incRow = (cat, amt, st) => ({ employee: 'Cruz, Juan', period: '2026-10-B', category: cat, amount: amt, status: st || 'Active' });
   T.inc('B', [incRow('Performance Bonus', 5000)]);
   T.setYtd({});
   let dd = T.d(HOURLY, 'B');
@@ -260,7 +260,7 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   T.inc('B', [incRow('Performance Bonus', 5000, 'Voided')]);
   eq('  a voided bonus is not pay at all', T.d(HOURLY, 'B').wtaxTaxable, 12200);
   T.inc('B', [incRow('Performance Bonus', 10000)]);
-  T.setYtd({ 'Cruz, Juan': [{ period: '2026-03-A', amount: 50000 }, { period: '2026-11-A', amount: 35000 }, { period: '2026-11-B', amount: 10000 }] });
+  T.setYtd({ 'Cruz, Juan': [{ period: '2026-03-A', amount: 50000 }, { period: '2026-09-A', amount: 35000 }, { period: '2026-10-B', amount: 10000 }] });
   dd = T.d(HOURLY, 'B');
   ok('  earlier bonuses 85,000 → only 5,000 of this 10,000 is tax-free (this cutoff\'s own row not counted twice)',
      dd.wtaxBenefits.free === 5000 && dd.wtaxBenefits.taxed === 5000, dd.wtaxBenefits);
@@ -275,7 +275,7 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   T.inc('B', []); T.setYtd({});
   // Pag-IBIG: a voluntary 500 on cutoff A — only 200 comes off taxable pay
   const VOL = Object.assign({}, HOURLY, { hdmfAmount: 500 });
-  T.set([VOL], HOURS, {}, {}, 2026, '11');
+  T.set([VOL], HOURS, {}, {}, 2026, '10');
   const dv = T.d(VOL, 'A');
   eq('  Pag-IBIG 500 is still DEDUCTED in full', dv.pagibig, 500);
   eq('  but only the mandatory 200 lowers taxable pay', dv.wtaxTaxable, T.slip(VOL, 'A').grossPay - 200);
@@ -298,12 +298,12 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
 
   console.log('\n9 · A412 — the approval PDF and the payslip');
   T.state('open', 'open'); T.setYtd({});
-  T.set([HOURLY, LOW], HOURS, {}, {}, 2026, '11');
+  T.set([HOURLY, LOW], HOURS, {}, {}, 2026, '10');
   T.inc('B', [incRow('Commission', 5000)]);
   let slip = T.slip(HOURLY, 'B');
   eq('  the slip carries the taxable pay', slip.wtaxTaxable, 17200);
   eq('  and a one-line account of the tax', slip.wtaxNote, 'Taxable pay ₱17,200.00 · ₱937.50 + 20% over ₱16,667.00');
-  let ps = vm.runInContext('hxPayslipHtml', ctx)(slip, { label: '2nd Cutoff — November 2026', range: 'x' });
+  let ps = vm.runInContext('hxPayslipHtml', ctx)(slip, { label: '2nd Cutoff — October 2026', range: 'x' });
   const at = (s) => ps.indexOf(s);
   ok('  payslip order: Pag-IBIG, SSS, PhilHealth, Withholding Tax, Advances, Salary Deduction, TOTAL',
      at('>Pag-IBIG<') < at('>SSS<') && at('>SSS<') < at('>PhilHealth<') && at('>PhilHealth<') < at('>Withholding Tax<') &&
@@ -312,7 +312,7 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   ok('  the note sits on its own wrapping line right under it',
      /<td class="r">₱1,044\.10<\/td><\/tr><tr><td class="ps-note" colspan="2">Taxable pay ₱17,200\.00 · ₱937\.50 \+ 20% over ₱16,667\.00<\/td><\/tr>/.test(ps));
   T.inc('B', [incRow('Performance Bonus', 5000)]);
-  T.set([HOURLY, LOW], HOURS, {}, { 'Cruz, Juan': { advances: 0 } }, 2026, '11');
+  T.set([HOURLY, LOW], HOURS, {}, { 'Cruz, Juan': { advances: 0 } }, 2026, '10');
   T.inc('B', [incRow('Performance Bonus', 5000), incRow('Commission', 5000)]);
   ok('  a tax-free bonus gets its own short second line', T.slip(HOURLY, 'B').wtaxNote.split('\n')[1] === '₱5,000.00 bonus not taxed (up to ₱90,000 a year)', T.slip(HOURLY, 'B').wtaxNote);
   ps = vm.runInContext('hxPayslipHtml', ctx)(T.slip(HOURLY, 'B'), { label: 'x', range: 'x' });
@@ -325,11 +325,11 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   ok('  a slip released before A412 (no wtaxNote) prints the single line', !/ps-note/.test(
      vm.runInContext('hxPayslipHtml', ctx)(Object.assign({}, slip, { wtax: 50, wtaxNote: undefined }), { label: 'x', range: 'x' })));
   T.state('open', 'approved');
-  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 120 }) }, 2026, '11');
+  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 120 }) }, 2026, '10');
   eq('  an approved cutoff\'s saved tax carries no note (the page did not work it out)', T.slip(HOURLY, 'B').wtaxNote, '');
 
   T.state('open', 'open');
-  T.set([HOURLY, LOW], HOURS, {}, {}, 2026, '11');
+  T.set([HOURLY, LOW], HOURS, {}, {}, 2026, '10');
   T.inc('B', [incRow('Commission', 5000), incRow('Performance Bonus', 2000)]);
   let built9 = T.build('B');
   const h = built9.html;
@@ -345,11 +345,11 @@ eq('  an old typed 500 is replaced on an open cutoff', T.d(HOURLY, 'B').wtax, 26
   ok('  the cost summary names it', /of which Withholding Tax \(remit to BIR\)<\/td><td class="num">₱1,044\.10/.test(h));
   eq('  the approval record stores the total', built9.totals.totalWithholdingTax, 1044.10);
   eq('  and how many people pay it', built9.totals.withholdingTaxEmployees, 1);
-  T.inc('B', []); T.set([LOW], HOURS, {}, {}, 2026, '11');
+  T.inc('B', []); T.set([LOW], HOURS, {}, {}, 2026, '10');
   built9 = T.build('B');
   ok('  no tax at all → one line saying so, no empty table', /No withholding tax this cutoff: no one's taxable pay is over ₱10,417\./.test(built9.html) && !/<table class="wtax">/.test(built9.html));
   T.state('open', 'approved');
-  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 120 }) }, 2026, '11');
+  T.set([HOURLY], HOURS, {}, { 'Cruz, Juan': savedRow({ wtax: 120 }) }, 2026, '10');
   ok('  an approved cutoff\'s tax is shown "As saved"', /<td>As saved<\/td>\s*<td class="num bold">₱120\.00/.test(T.build('B').html));
   T.state('open', 'open');
 

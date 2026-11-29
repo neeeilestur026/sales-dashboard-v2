@@ -93,6 +93,14 @@ function hxPayslipHtml(s, pr, opts) {
   const incentiveRows = (incLines.length && Math.abs(incSum - (Number(s.incentive) || 0)) < 0.005)
     ? incLines.map(l => money('Incentive: ' + (l.category || 'Other'), l.amount)).join('')
     : money('Incentive', s.incentive);
+  /* A417 — from the 2nd cutoff of November 2026 an incentive is paid outside payroll: it is not in this
+     payslip's pay, and the line under Incentive says so, so nobody reads "Incentive ₱0.00" as "none given". */
+  const outLines = (s.incentiveOutsideLines || []).filter(l => l && (Number(l.amount) || 0) > 0);
+  const incOutRows = (Number(s.incentiveOutside) || 0) > 0
+    ? `<tr><td class="ps-note" colspan="2">${outLines.length
+        ? outLines.map(l => hxEscBlank(l.category || 'Incentive') + ' ' + hxPeso(l.amount)).join(', ')
+        : 'Incentive ' + hxPeso(s.incentiveOutside)} paid separately, not in this payslip</td></tr>`
+    : '';
   /* A412 — WITHHOLDING TAX sits with the other government deductions (Pag-IBIG, SSS, PhilHealth),
      before the loans being repaid, and when there is tax it says how it was reached on a sub-line
      the employee can check: "Taxable pay ₱14,394.28 · 15% over ₱10,417.00". The sub-line is the same
@@ -131,7 +139,7 @@ function hxPayslipHtml(s, pr, opts) {
       ${money('Overtime (' + hn(s.otHrs) + ' x1.25)', s.otPay)}
       ${holidayRows}
       ${money('Other Income', s.otherIncome)}
-      ${incentiveRows}
+      ${incentiveRows}${incOutRows}
       ${money('GROSS PAY', s.grossPay, 'sub')}
     </tbody></table>
     <div class="ps-sep"></div>

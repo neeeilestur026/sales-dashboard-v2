@@ -49,11 +49,11 @@ const T = ctx.__t;
 
 const GERALD = { firstName: 'Gerald', lastName: 'Lucena', dailyRate: 575, otherIncome: 0, hdmfAmount: 200, sssAmount: 600, philhealthAmount: 200 };
 const KIM = { firstName: 'Kimberlyn', lastName: 'Blones', dailyRate: 575, otherIncome: 0, hdmfAmount: 200, sssAmount: 600, philhealthAmount: 200 };
-const H = (who, d, hrs) => ({ [who + '|2026-11-' + d]: { employee: who, date: '2026-11-' + d, dayType: 'Regular', hours: hrs } });
-T.set([GERALD, KIM], Object.assign({}, H('Lucena, Gerald', '12', 8), H('Lucena, Gerald', '13', 8), H('Blones, Kimberlyn', '12', 8)), {}, 2026, '11');
+const H = (who, d, hrs) => ({ [who + '|2026-10-' + d]: { employee: who, date: '2026-10-' + d, dayType: 'Regular', hours: hrs } });
+T.set([GERALD, KIM], Object.assign({}, H('Lucena, Gerald', '12', 8), H('Lucena, Gerald', '13', 8), H('Blones, Kimberlyn', '12', 8)), {}, 2026, '10');   // A417 — a cutoff BEFORE incentives left payroll
 
 /* The server lists newest first (handleGetPayrollIncentives reverses the sheet). */
-const inc = (id, emp, amount, category, reason, status) => ({ incentiveId: id, period: '2026-11-B', cutoff: 'B', employee: emp,
+const inc = (id, emp, amount, category, reason, status) => ({ incentiveId: id, period: '2026-10-B', cutoff: 'B', employee: emp,
   amount, category, reason, status: status || 'Active' });
 T.apply('B', [
   inc('INC-4', 'Lucena, Gerald', 250, 'Perfect Attendance', 'second week too'),
@@ -119,7 +119,7 @@ ok('  and the PDF is otherwise the same shape', /Section 2 — Payroll Register/
 
 console.log('\n5 · the director\'s grid says the types on hover');
 ok('the Incentive cell carries a title with each type and amount', /const incTip = _incentiveLinesFor\(empName, cutoff\)\.map\(l => `\$\{l\.category\} — \$\{peso\(l\.amount\)\}`\)/.test(DH)
-   && /<td class="num computed"\$\{incTip \? ` title="\$\{esc\(incTip\)\}"` : ''\}>/.test(DH));
+   && /<td class="num computed"\$\{incTip \? ` title="\$\{esc\(incTip[ +]/.test(DH));   // A417 — the title may add the outside-payroll status
 
 console.log(FAIL ? `\n${FAIL} FAILED` : '\nall passed');
 process.exit(FAIL ? 1 : 0);

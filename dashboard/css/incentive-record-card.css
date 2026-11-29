@@ -1,0 +1,19 @@
+/* A417 — "Incentives to record" on the accounting and admin homes (js/incentive-record-card.js).
+   Reads like the inbox above it: who and what, a quiet line under, the amount in tabular figures, one action. */
+#incRecordCard .ir-list { list-style: none; margin: 0; padding: 0; }
+#incRecordCard .ir-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
+  padding: 10px 0; border-top: 1px solid var(--hx-hair-2); }
+#incRecordCard .ir-row:first-child { border-top: 0; }
+#incRecordCard .ir-name { font: 600 14px/1.35 var(--hx-text); color: var(--hx-ink); }
+#incRecordCard .ir-type { font-weight: 500; color: var(--hx-ink-3); margin-left: 4px; }
+#incRecordCard .ir-sub { font: 400 12px/1.45 var(--hx-text); color: var(--hx-ink-3); margin-top: 2px; }
+#incRecordCard .ir-amt { font: 600 14px/1 var(--hx-text); color: var(--hx-ink); font-variant-numeric: tabular-nums; }
+#incRecordCard .ir-go { transition: transform 100ms ease-out; }
+#incRecordCard .ir-go:active { transform: scale(.97); }
+#incRecordCard .ir-row.void .ir-sub { color: var(--hx-warn); }
+#incRecordCard .ir-row.void .ir-amt { color: var(--hx-ink-3); text-decoration: line-through; }
+@media (max-width: 640px) {
+  #incRecordCard .ir-row { grid-template-columns: 1fr auto; }
+  #incRecordCard .ir-go { grid-column: 1 / -1; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) { #incRecordCard .ir-go { transition: none; } }

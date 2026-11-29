@@ -87,6 +87,20 @@ function _wtaxRuleText(taxable) {
    type takes no withholding tax on an open cutoff (they are the only three on it); an approved
    cutoff still keeps what was saved and paid. The company's decision, recorded here on purpose. */
 const _PAGIBIG_MANDATORY = 200;
+
+/* A417 — FROM THIS CUTOFF ON, INCENTIVES ARE NOT PAID THROUGH PAYROLL. Neil, 29 Nov 2026: "other incomes
+   doesn't come now in the payroll but goes to still expenses". An incentive is still given with the +
+   (the ledger keeps who got what, and why), but it is not added into gross pay, the payslip, withholding
+   tax or the approval totals: accounting is told on their dashboard, confirms it, and records it in
+   Expenses. Cutoffs BEFORE this one keep the old rule. The same date is in apps-script/Code.gs
+   (INCENTIVES_OUT_OF_PAYROLL_FROM), which applies it when the register is saved. */
+const INCENTIVES_OUT_OF_PAYROLL_FROM = '2026-11-B';
+const _INC_MIN_CODE_VERSION = 8;          // the Code.gs that stops adding incentives into gross
+let _codeVersion = null;                  // read once by loadPeriod; null = not known yet
+function _incInPayroll(period) { return String(period || '') < INCENTIVES_OUT_OF_PAYROLL_FROM; }
+function _incInPayrollCut(cutoff) { return _incInPayroll(_currentYear + '-' + _currentMonth + '-' + cutoff); }
+/** Old backend + a cutoff from the cutover on: saving would put the incentives back into gross. */
+function _incBackendStale(cutoff) { return !_incInPayrollCut(cutoff) && _codeVersion !== null && _codeVersion < _INC_MIN_CODE_VERSION; }
 const _TAX_FREE_BENEFITS = ['Performance Bonus', 'Perfect Attendance'];
 const _OTHER_BENEFITS_CAP = 90000;
 let _benefitsYtd = null;   // { "Employee": [{ period, amount }] } this year's tax-free-type bonuses; null = unknown
@@ -112,6 +126,7 @@ async function _readBenefitsYtd(year) {
 /* This cutoff's bonus-type incentives, split into the part still under the year's ₱90,000 (tax-free)
    and the part over it (taxed). `before` = the same kind of bonus in this year's EARLIER cutoffs. */
 function _taxFreeBenefits(empName, cutoff) {
+  if (!_incInPayrollCut(cutoff)) return { now: 0, free: 0, taxed: 0, known: true };   // A417 — not in gross at all
   const now = Math.round(_incentiveItemsFor(empName, cutoff)
     .filter(it => _TAX_FREE_BENEFITS.indexOf(it.category) >= 0)
     .reduce((s, it) => s + it.amount, 0) * 100) / 100;
@@ -232,6 +247,7 @@ async function loadPeriod() {
   _cutoffStateA = null; _cutoffStateB = null;   // the last period's answer is not this one's
   const statesP = _readCutoffStates(periodA, periodB);
   const ytdP = _readBenefitsYtd(year);           // A411 — this year's bonuses, for the ₱90,000 cap
+  const verP = _readCodeVersion();               // A417 — is the backend new enough to keep incentives out of gross
   try {
     /* A229 — the two incentive reads join THIS Promise.all rather than awaiting after it. Six
        round trips to Apps Script in parallel is already slow; two more in sequence would be felt. */
@@ -276,6 +292,7 @@ async function loadPeriod() {
   _applyIncentives('B', (iB && iB.data) || []);
 
   _benefitsYtd = await ytdP;                   // A411
+  _codeVersion = await verP;                   // A417
   const states = await statesP;                // A409 — before the pay grids draw their WTax
   _cutoffStateA = states.A;
   _cutoffStateB = states.B;
@@ -285,6 +302,17 @@ async function loadPeriod() {
   renderPayGrid('A');
   renderPayGrid('B');
   _prefillEmployerShare(periodA, periodB, states.rows);   // A288 — fire-and-forget; never delays the grids
+}
+
+/* A417 — the Code.gs version, the way payroll-books.js reads it. Never rejects; null = unknown, which is
+   treated as new enough (an unreadable version must not freeze payroll). */
+async function _readCodeVersion() {
+  if (typeof fetchFromAPI !== 'function') return null;
+  try {
+    const v = await fetchFromAPI({ action: 'getCodeVersion' }, { noCache: true });
+    const n = Number(v && (v.version !== undefined ? v.version : v.data));
+    return isFinite(n) && n > 0 ? n : null;
+  } catch (e) { return null; }
 }
 
 /* A409 — each cutoff's state from the payroll-approvals ledger, by the server's own rule
@@ -625,14 +653,15 @@ function _ihRowsHtml(rows) {
       return `<tr${voided ? ' class="dh-void"' : ''}>
         <td>${esc(r.period || '')}</td>
         <td class="num">${peso(r.amount)}</td>
-        <td>${esc(r.category || '')}</td>
+        <td>${esc(r.category || '')}${_incInPayroll(r.period) ? '' :   /* A417 — paid outside payroll */
+          `<div class="dh-inc-st ${r.expNo ? 'ok' : 'wait'}">${r.expNo ? 'In Expenses · ' + esc(r.expNo) : (voided ? 'Outside payroll' : 'Waiting for accounting')}</div>`}</td>
         <td>${esc(r.reason || '')}</td>
         <td>${esc(r.givenBy || '')}</td>
         <td class="dh-dim">${esc(String(r.recordedAt || '').slice(0, 10))}</td>
         <td>${voided
           ? `<span class="dh-dim sm" title="Voided by ${esc(r.voidedBy || '')}">voided</span>`
           : `<button class="btn-sm" title="Void this incentive — it stays in the history"
-               onclick="voidIncentive('${esc(r.incentiveId)}','${esc(String(r.period || '').slice(-1))}')">Void</button>`}</td>
+               onclick="voidIncentive('${esc(r.incentiveId)}','${esc(String(r.period || '').slice(-1))}','${esc(r.expNo || '')}')">Void</button>`}</td>
       </tr>`;
     }).join('')}</tbody></table>`;
 }
@@ -909,7 +938,10 @@ function _computePaySlip(emp, cutoff) {
     speHolHrs: e.speHolHrs, speHolPay: e.speHolPay,
     unworkedHolDays: e.unworkedHolDays, unworkedHolPay: e.unworkedHolPay,
     otherIncome: e.otherIncome, incentive: e.incentive, grossPay,
-    incentiveLines: _incentiveLinesFor(empName, cutoff),   // A398 — printed by type; released with the slip
+    incentiveLines: e.incentive > 0 ? _incentiveLinesFor(empName, cutoff) : [],   // A398 — printed by type; released with the slip
+    // A417 — from the cutover an incentive is paid outside payroll: the payslip says so instead of adding it
+    incentiveOutside: e.incentiveOutside || 0,
+    incentiveOutsideLines: e.incentiveOutside > 0 ? _incentiveLinesFor(empName, cutoff) : [],
     pagibig, sss, philhealth, advances, wtax, salaryDeduction, salaryDeductionLines,
     totalDed, netPay: grossPay - totalDed,
     // A412 — how the tax was reached, printed under it and released with the slip
@@ -1202,7 +1234,7 @@ function renderPayGrid(cutoff) {
     return;
   }
 
-  let html = _sdDraftNotice(cutoff) + _wtaxNotice(cutoff) + `<table class="pay-table">
+  let html = _sdDraftNotice(cutoff) + _incStaleNotice(cutoff) + _wtaxNotice(cutoff) + `<table class="pay-table">
     <thead><tr>
       <th class="sticky">Employee</th>
       <th class="num">Basic Pay</th>
@@ -1273,8 +1305,13 @@ function renderPayGrid(cutoff) {
       ? ' title="This employee already has a salary deduction this cutoff — do not re-enter it here."'
       : '';
     const incTip = _incentiveLinesFor(empName, cutoff).map(l => `${l.category} — ${peso(l.amount)}`).join(' · ');   // A398
-    const incCell = `<td class="num computed"${incTip ? ` title="${esc(incTip)}"` : ''}>
-        ${incentive > 0 ? `<strong>${peso(incentive)}</strong>` : '<span class="dh-dim">—</span>'}
+    /* A417 — from the cutover the amount is shown, dimmed, with where it stands in accounting, and is NOT in
+       Gross Pay beside it. */
+    const outside = e.incentiveOutside || 0, incSt = outside > 0 ? _incExpenseStatus(empName, cutoff) : null;
+    const incCell = `<td class="num computed"${incTip ? ` title="${esc(incTip + (outside > 0 ? ' — paid outside payroll: ' + incSt.text : ''))}"` : ''}>
+        ${incentive > 0 ? `<strong>${peso(incentive)}</strong>`
+          : outside > 0 ? `<span class="dh-dim dh-inc-out">${peso(outside)}</span><div class="dh-inc-st ${incSt.cls}">${esc(incSt.short)}</div>`
+          : '<span class="dh-dim">—</span>'}
         <button class="btn-sm xs" title="Add an incentive for this cutoff"
           onclick="openIncentiveAdd(${_jsArg(empName)},'${cutoff}')">+</button>
       </td>`;
@@ -1391,6 +1428,17 @@ function _wtaxTip(cutoff, d) {
   return 'Taxable pay ' + peso(d.wtaxTaxable) + (less.length ? ' = gross less ' + less.join(', less ') : ' = the whole gross') + '. ' +
     _wtaxRuleText(d.wtaxTaxable) + (notes.length ? ' ' + notes.join(' ') : '') + saveNote;
 }
+/* A417 — the backend that is running still adds incentives into gross pay. Saving now would put them back, so
+   it is said here and Save Pay waits for the paste. */
+function _incStaleNotice(cutoff) {
+  if (!_incBackendStale(cutoff)) return '';
+  return `<div class="dh-banner bad">
+      <strong>Paste Code.gs version ${_INC_MIN_CODE_VERSION} before saving this cutoff.</strong>
+      From this cutoff incentives are paid outside payroll, but the backend that is running (version ${esc(String(_codeVersion))})
+      still adds them into gross pay. Paste <code>apps-script/Code.gs</code>, redeploy, then click Load again.
+    </div>`;
+}
+
 /* A409 — said once above the grid when the approvals could not be read: the tax then stays at the
    saved figures, and nobody should mistake that for "no tax due". */
 function _wtaxNotice(cutoff) {
@@ -1405,6 +1453,10 @@ function _wtaxNotice(cutoff) {
 // ── Save Register ─────────────────────────────────────────────
 async function saveRegister(cutoff) {
   if (!_currentYear || !_currentMonth) { alert('Load a period first.'); return; }
+  if (_incBackendStale(cutoff)) {   // A417 — see _incStaleNotice
+    alert('Paste Code.gs version ' + _INC_MIN_CODE_VERSION + ' first: the backend that is running still adds incentives into gross pay.');
+    return false;
+  }
   const period   = _currentYear + '-' + _currentMonth + '-' + cutoff;
   const hoursMap  = cutoff === 'A' ? _hoursA : _hoursB;
   const registerMap = cutoff === 'A' ? _registerA : _registerB;
@@ -1616,6 +1668,10 @@ function _buildCutoffHtml(cutoff) {
   /* A412 — the withholding tax, worked through for each person who pays it, so an approver can follow
      the figure from gross pay to the BIR bracket instead of trusting a bare WTax column. */
   let taxBody = '', taxCount = 0;
+  /* A417 — from the cutover the register has no Incentive column (none of it is in this pay), and the
+     incentives are listed apart, with whether accounting has recorded them in Expenses yet. */
+  const incOut = !_incInPayrollCut(cutoff);
+  let incOutBody = '', gIncOut = 0;
 
   _employees.forEach(emp => {
     const e = _payEarnings(emp, cutoff);            // A229 — one definition of the earnings half
@@ -1639,6 +1695,14 @@ function _buildCutoffHtml(cutoff) {
     gAdv+=advances; gWTax+=wtax; gDed+=totalDed; gNet+=netPay; gSalDed+=salaryDed;
 
     const incItems = incentive > 0 ? _incentiveItemsFor(empName, cutoff) : [];   // A398
+    if (e.incentiveOutside > 0) {                                                    // A417
+      _incentiveItemsFor(empName, cutoff).forEach(it => {
+        gIncOut += it.amount;
+        incOutBody += `<tr><td class="name">${ex(empName)}</td><td>${ex(it.category)}</td>
+          <td class="why">${it.reason ? ex(it.reason) : '—'}</td><td class="num">${p(it.amount)}</td>
+          <td>${it.expNo ? 'In Expenses · ' + ex(it.expNo) : 'Waiting for accounting'}</td></tr>`;
+      });
+    }
     const incTypes = _incentiveLinesFor(empName, cutoff).map(l => ex(l.category)).join('<br>');   // one type a line
     incItems.forEach(it => {
       incBody += `<tr><td class="name">${ex(empName)}</td><td>${ex(it.category)}</td>
@@ -1666,7 +1730,7 @@ function _buildCutoffHtml(cutoff) {
       <td class="num">${holidayPay > 0 ? p(holidayPay) : '—'}</td>
       <td class="num">${otPay > 0 ? p(otPay) : '—'}</td>
       <td class="num">${otherIncome > 0 ? p(otherIncome) : '—'}</td>
-      <td class="num">${incentive > 0 ? p(incentive) + (incTypes ? `<div class="inc-type">${incTypes}</div>` : '') : '—'}</td>
+      ${incOut ? '' : `<td class="num">${incentive > 0 ? p(incentive) + (incTypes ? `<div class="inc-type">${incTypes}</div>` : '') : '—'}</td>`}
       <td class="num bold">${p(grossPay)}</td>
       <td class="num">${pagibig > 0 ? p(pagibig) : '—'}</td>
       <td class="num">${sss > 0 ? p(sss) : '—'}</td>
@@ -1685,7 +1749,7 @@ function _buildCutoffHtml(cutoff) {
     <td class="num">${gHol > 0 ? p(gHol) : '—'}</td>
     <td class="num">${gOT > 0 ? p(gOT) : '—'}</td>
     <td class="num">${gOther > 0 ? p(gOther) : '—'}</td>
-    <td class="num">${gInc > 0 ? p(gInc) : '—'}</td>
+    ${incOut ? '' : `<td class="num">${gInc > 0 ? p(gInc) : '—'}</td>`}
     <td class="num bold">${p(gGross)}</td>
     <td class="num">${p(gPag)}</td>
     <td class="num">${p(gSSS)}</td>
@@ -1758,7 +1822,7 @@ function _buildCutoffHtml(cutoff) {
   <thead>
     <tr>
       <th>Employee</th>
-      <th>Basic Pay</th><th>Hol. Pay</th><th>OT Pay</th><th>Other Inc.</th><th>Incentive</th>
+      <th>Basic Pay</th><th>Hol. Pay</th><th>OT Pay</th><th>Other Inc.</th>${incOut ? '' : '<th>Incentive</th>'}
       <th>Gross Pay</th>
       <th>Pag-IBIG</th><th>SSS</th><th>PhilHealth</th><th>Advances</th><th>Salary Ded.</th><th>WTax</th>
       <th>Total Ded.</th><th>Net Pay</th>
@@ -1772,6 +1836,14 @@ ${incBody ? `
   <thead><tr><th>Employee</th><th>Type</th><th>What it is for</th><th class="num">Amount</th></tr></thead>
   <tbody>${incBody}<tr class="total"><td colspan="3">TOTAL</td><td class="num">${p(gInc)}</td></tr></tbody>
 </table>` : ''}
+${incOutBody ? `
+<h3>Incentives paid outside payroll — recorded by accounting in Expenses</h3>
+<table class="incentives">
+  <thead><tr><th>Employee</th><th>Type</th><th>What it is for</th><th class="num">Amount</th><th>Status</th></tr></thead>
+  <tbody>${incOutBody}<tr class="total"><td colspan="3">TOTAL (not in this payroll)</td><td class="num">${p(gIncOut)}</td><td></td></tr></tbody>
+</table>
+<div class="note">From the 2nd cutoff of November 2026 incentives are not paid through payroll: they are not in Gross Pay, Net Pay or the
+  withholding tax above. Accounting records each one in Expenses.</div>` : ''}
 
 <h3>Withholding tax</h3>
 ${taxBody ? `<table class="wtax">
@@ -1866,7 +1938,8 @@ function _incentiveItemsFor(empName, cutoff) {
   return rows.slice().reverse()
     .filter(r => String(r.status || 'Active') !== 'Voided' && (parseFloat(r.amount) || 0) > 0)
     .map(r => ({ category: String(r.category || '').trim() || 'Other',
-                 amount: parseFloat(r.amount) || 0, reason: String(r.reason || '').trim() }));
+                 amount: parseFloat(r.amount) || 0, reason: String(r.reason || '').trim(),
+                 expNo: String(r.expNo || '') }));                                  // A417
 }
 /* One line per type for the payslip: two Perfect Attendance entries print as one figure. */
 function _incentiveLinesFor(empName, cutoff) {
@@ -1911,6 +1984,9 @@ function openIncentiveAdd(empName, cutoff) {
   document.getElementById('incCategory').value = 'Performance Bonus';
   document.getElementById('incReason').value = '';
   document.getElementById('incAddMsg').textContent = '';
+  // A417 — say where the money goes now
+  const note = document.getElementById('incAddOut');
+  if (note) note.style.display = _incInPayrollCut(cutoff) ? 'none' : '';
   document.getElementById('incAddOverlay').classList.add('open');
   setTimeout(() => { const a = document.getElementById('incAmount'); if (a) a.focus(); }, 50);
 }
@@ -1950,8 +2026,22 @@ async function _refreshIncentives(cutoff) {
   if (typeof loadRecentIncentives === 'function') loadRecentIncentives();
 }
 
-async function voidIncentive(incentiveId, cutoff) {
-  if (!confirm('Void this incentive?\n\nIt stops being paid, but stays in the employee\'s history as a record that it was given and then withdrawn.')) return;
+/* A417 — where an incentive paid outside payroll stands: waiting for accounting, or in Expenses. */
+function _incExpenseStatus(empName, cutoff) {
+  const rows = (((cutoff === 'A' ? _incentiveRowsA : _incentiveRowsB) || {})[empName] || [])
+    .filter(r => String(r.status || 'Active') !== 'Voided' && (parseFloat(r.amount) || 0) > 0);
+  const done = rows.filter(r => r.expNo), waiting = rows.length - done.length;
+  if (!rows.length) return { short: '', text: '', cls: '' };
+  if (!waiting) {
+    const nos = done.map(r => r.expNo).join(', ');
+    return { short: 'In Expenses', text: 'in Expenses as ' + nos, cls: 'ok' };
+  }
+  return { short: 'Waiting for accounting', text: waiting + ' waiting for accounting to record in Expenses', cls: 'wait' };
+}
+
+async function voidIncentive(incentiveId, cutoff, expNo) {
+  const warn = expNo ? '\n\nIt was already recorded in Expenses as ' + expNo + ' — ask admin or the director to remove that expense.' : '';
+  if (!confirm('Void this incentive?\n\nIt stops being paid, but stays in the employee\'s history as a record that it was given and then withdrawn.' + warn)) return;
   try {
     const res = await apiVoidPayrollIncentive(incentiveId, _eeActor());
     if (!res || !res.success) throw new Error((res && res.message) || 'Void failed.');
@@ -1995,12 +2085,13 @@ function _payEarnings(emp, cutoff) {
       recordedHrs += parseFloat((hoursMap[empName + '|' + dt.dateStr] || {}).hours) || 0;
     });
     const otherIncomeF = cutoff === 'B' ? (emp.otherIncome || 0) : 0;
-    const incentiveF = _incentiveFor(empName, cutoff);
+    const incAllF = _incentiveFor(empName, cutoff);
+    const incentiveF = _incInPayrollCut(cutoff) ? incAllF : 0;     // A417 — paid outside payroll from the cutover
     const statBaseF = fixed + otherIncomeF;
     return {
       empName, hourlyRate, regHrs: 0, otHrs: 0, holidayHrs: 0,
       basicPay: fixed, holidayPay: 0, otPay: 0,
-      otherIncome: otherIncomeF, incentive: incentiveF,
+      otherIncome: otherIncomeF, incentive: incentiveF, incentiveOutside: incAllF - incentiveF,
       regHolHrs: 0, regHolPay: 0, speHolHrs: 0, speHolPay: 0,
       unworkedHolDays: 0, unworkedHolPay: 0,
       isFixed: true, fixedAmount: fixed, recordedHrs,
@@ -2048,11 +2139,12 @@ function _payEarnings(emp, cutoff) {
   const otPay = otHrs * hourlyRate * _RATE_OT;
   // Other Income is the STANDING allowance on the employee row, and it is 2nd-cutoff only. Untouched.
   const otherIncome = cutoff === 'B' ? (emp.otherIncome || 0) : 0;
-  const incentive = _incentiveFor(empName, cutoff);
+  const incAll = _incentiveFor(empName, cutoff);
+  const incentive = _incInPayrollCut(cutoff) ? incAll : 0;           // A417 — paid outside payroll from the cutover
   const statBase = basicPay + holidayPay + otPay + otherIncome;
   return {
     empName, hourlyRate, regHrs, otHrs, holidayHrs,
-    basicPay, holidayPay, otPay, otherIncome, incentive,
+    basicPay, holidayPay, otPay, otherIncome, incentive, incentiveOutside: incAll - incentive,
     // A259 — the breakdown behind `holidayPay`, so a payslip can name the rate it actually applied
     regHolHrs, regHolPay, speHolHrs, speHolPay, unworkedHolDays, unworkedHolPay,
     isFixed: false, fixedAmount: 0, recordedHrs: 0,                              // A260
