@@ -653,8 +653,7 @@ function _ihRowsHtml(rows) {
       return `<tr${voided ? ' class="dh-void"' : ''}>
         <td>${esc(r.period || '')}</td>
         <td class="num">${peso(r.amount)}</td>
-        <td>${esc(r.category || '')}${_incInPayroll(r.period) ? '' :   /* A417 — paid outside payroll */
-          `<div class="dh-inc-st ${r.expNo ? 'ok' : 'wait'}">${r.expNo ? 'In Expenses · ' + esc(r.expNo) : (voided ? 'Outside payroll' : 'Waiting for accounting')}</div>`}</td>
+        <td>${esc(r.category || '')}</td>
         <td>${esc(r.reason || '')}</td>
         <td>${esc(r.givenBy || '')}</td>
         <td class="dh-dim">${esc(String(r.recordedAt || '').slice(0, 10))}</td>
@@ -1305,12 +1304,13 @@ function renderPayGrid(cutoff) {
       ? ' title="This employee already has a salary deduction this cutoff — do not re-enter it here."'
       : '';
     const incTip = _incentiveLinesFor(empName, cutoff).map(l => `${l.category} — ${peso(l.amount)}`).join(' · ');   // A398
-    /* A417 — from the cutover the amount is shown, dimmed, with where it stands in accounting, and is NOT in
-       Gross Pay beside it. */
-    const outside = e.incentiveOutside || 0, incSt = outside > 0 ? _incExpenseStatus(empName, cutoff) : null;
-    const incCell = `<td class="num computed"${incTip ? ` title="${esc(incTip + (outside > 0 ? ' — paid outside payroll: ' + incSt.text : ''))}"` : ''}>
+    /* A417 — from the cutover the amount is shown, dimmed, and is NOT in Gross Pay beside it.
+       A418 — and nothing about accounting: Neil, 29 Nov: "it will only be prompted on the accounting dashboard
+       not here in the payroll pdf and in the cutoff payroll register". */
+    const outside = e.incentiveOutside || 0;
+    const incCell = `<td class="num computed"${incTip ? ` title="${esc(incTip + (outside > 0 ? ' — paid outside payroll, not in this pay' : ''))}"` : ''}>
         ${incentive > 0 ? `<strong>${peso(incentive)}</strong>`
-          : outside > 0 ? `<span class="dh-dim dh-inc-out">${peso(outside)}</span><div class="dh-inc-st ${incSt.cls}">${esc(incSt.short)}</div>`
+          : outside > 0 ? `<span class="dh-dim dh-inc-out">${peso(outside)}</span>`
           : '<span class="dh-dim">—</span>'}
         <button class="btn-sm xs" title="Add an incentive for this cutoff"
           onclick="openIncentiveAdd(${_jsArg(empName)},'${cutoff}')">+</button>
@@ -1699,8 +1699,7 @@ function _buildCutoffHtml(cutoff) {
       _incentiveItemsFor(empName, cutoff).forEach(it => {
         gIncOut += it.amount;
         incOutBody += `<tr><td class="name">${ex(empName)}</td><td>${ex(it.category)}</td>
-          <td class="why">${it.reason ? ex(it.reason) : '—'}</td><td class="num">${p(it.amount)}</td>
-          <td>${it.expNo ? 'In Expenses · ' + ex(it.expNo) : 'Waiting for accounting'}</td></tr>`;
+          <td class="why">${it.reason ? ex(it.reason) : '—'}</td><td class="num">${p(it.amount)}</td></tr>`;
       });
     }
     const incTypes = _incentiveLinesFor(empName, cutoff).map(l => ex(l.category)).join('<br>');   // one type a line
@@ -1837,13 +1836,13 @@ ${incBody ? `
   <tbody>${incBody}<tr class="total"><td colspan="3">TOTAL</td><td class="num">${p(gInc)}</td></tr></tbody>
 </table>` : ''}
 ${incOutBody ? `
-<h3>Incentives paid outside payroll — recorded by accounting in Expenses</h3>
+<h3>Incentives paid outside payroll</h3>
 <table class="incentives">
-  <thead><tr><th>Employee</th><th>Type</th><th>What it is for</th><th class="num">Amount</th><th>Status</th></tr></thead>
-  <tbody>${incOutBody}<tr class="total"><td colspan="3">TOTAL (not in this payroll)</td><td class="num">${p(gIncOut)}</td><td></td></tr></tbody>
+  <thead><tr><th>Employee</th><th>Type</th><th>What it is for</th><th class="num">Amount</th></tr></thead>
+  <tbody>${incOutBody}<tr class="total"><td colspan="3">TOTAL (not in this payroll)</td><td class="num">${p(gIncOut)}</td></tr></tbody>
 </table>
 <div class="note">From the 2nd cutoff of November 2026 incentives are not paid through payroll: they are not in Gross Pay, Net Pay or the
-  withholding tax above. Accounting records each one in Expenses.</div>` : ''}
+  withholding tax above.</div>` : ''}
 
 <h3>Withholding tax</h3>
 ${taxBody ? `<table class="wtax">
@@ -2024,19 +2023,6 @@ async function _refreshIncentives(cutoff) {
   _applyIncentives(cutoff, (res && res.data) || []);
   renderPayGrid(cutoff);
   if (typeof loadRecentIncentives === 'function') loadRecentIncentives();
-}
-
-/* A417 — where an incentive paid outside payroll stands: waiting for accounting, or in Expenses. */
-function _incExpenseStatus(empName, cutoff) {
-  const rows = (((cutoff === 'A' ? _incentiveRowsA : _incentiveRowsB) || {})[empName] || [])
-    .filter(r => String(r.status || 'Active') !== 'Voided' && (parseFloat(r.amount) || 0) > 0);
-  const done = rows.filter(r => r.expNo), waiting = rows.length - done.length;
-  if (!rows.length) return { short: '', text: '', cls: '' };
-  if (!waiting) {
-    const nos = done.map(r => r.expNo).join(', ');
-    return { short: 'In Expenses', text: 'in Expenses as ' + nos, cls: 'ok' };
-  }
-  return { short: 'Waiting for accounting', text: waiting + ' waiting for accounting to record in Expenses', cls: 'wait' };
 }
 
 async function voidIncentive(incentiveId, cutoff, expNo) {

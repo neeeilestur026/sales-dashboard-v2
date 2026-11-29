@@ -183,17 +183,19 @@ const incRow = (period, amt, cat, extra) => Object.assign({ incentiveId: 'INC-' 
   T.inc('B', [incRow('2026-11-B', 8394.28, 'Commission')]);
   T.grid('B');
   let html = byId('payBGrid').innerHTML;
-  ok('grid: the amount is shown dimmed, waiting for accounting', /<span class="dh-dim dh-inc-out">₱8,394\.28<\/span><div class="dh-inc-st wait">Waiting for accounting<\/div>/.test(html));
+  ok('grid: the amount is shown dimmed, and nothing about accounting (A418)', /<span class="dh-dim dh-inc-out">₱8,394\.28<\/span>\s*<button/.test(html) &&
+     !/Waiting for accounting|In Expenses|dh-inc-st/.test(html));
+  ok('  its hover says it is paid outside payroll, not in this pay', /Commission — ₱8,394\.28 — paid outside payroll, not in this pay/.test(html));
   ok('  Gross Pay beside it is without it', /<td class="num computed highlight">₱13,000\.00<\/td>/.test(html));
   T.inc('B', [incRow('2026-11-B', 8394.28, 'Commission', { expNo: 'EXP-0500' })]);
   T.grid('B');
-  ok('  once recorded: "In Expenses", with the number on hover', /<div class="dh-inc-st ok">In Expenses<\/div>/.test(byId('payBGrid').innerHTML) && /in Expenses as EXP-0500/.test(byId('payBGrid').innerHTML));
+  ok('  recorded or not, the register looks the same (no EXP number, no status)', !/EXP-0500|In Expenses/.test(byId('payBGrid').innerHTML));
 
   // the approval PDF
   let b = T.build('B');
   ok('PDF: the register has no Incentive column', !/<th>Incentive<\/th>/.test(b.html) && /<th>Other Inc\.<\/th>\s*<th>Gross Pay<\/th>/.test(b.html));
-  ok('  incentives are listed apart, with their status', /<h3>Incentives paid outside payroll — recorded by accounting in Expenses<\/h3>/.test(b.html) &&
-     /Blones, Kimberlyn<\/td><td>Commission<\/td>[\s\S]*?₱8,394\.28<\/td>\s*<td>In Expenses · EXP-0500<\/td>/.test(b.html));
+  ok('  incentives are listed apart, with no accounting status (A418)', /<h3>Incentives paid outside payroll<\/h3>/.test(b.html) &&
+     /Blones, Kimberlyn<\/td><td>Commission<\/td>[\s\S]*?₱8,394\.28<\/td><\/tr>/.test(b.html) && !/<th>Status<\/th>|In Expenses|Waiting for accounting|Accounting records/.test(b.html));
   ok('  with the plain note', /From the 2nd cutoff of November 2026 incentives are not paid through payroll/.test(b.html));
   ok('  and the "Incentives by type" (in payroll) table is not there', !/<h3>Incentives by type<\/h3>/.test(b.html));
   eq('  gross total 13,000', b.totals.grossPay, 13000);
@@ -217,6 +219,7 @@ const incRow = (period, amt, cat, extra) => Object.assign({ incentiveId: 'INC-' 
   dctx.fetchFromAPI = async () => { throw new Error('x'); };
   eq('  a failed read is null (unknown)', await T.readVer(), null);
   ok('loadPeriod reads it beside the others, outside the pinned Promise.all', /const verP = _readCodeVersion\(\);/.test(SRC) && /_codeVersion = await verP;/.test(SRC) && !/Promise\.all\(\[[^\]]*_readCodeVersion/.test(SRC));
+  ok('A418: no accounting status anywhere on the payroll page (grid, history, PDF)', !/Waiting for accounting|In Expenses|_incExpenseStatus/.test(SRC));
   ok('the add form says where the money goes now', /id="incAddOut"[^>]*>Paid outside payroll — it is not added to this payslip\. Accounting is told and records it in Expenses\./.test(fs.readFileSync(D + 'director-home.html', 'utf8')));
   ok('voiding a recorded incentive names the expense to remove', /It was already recorded in Expenses as ' \+ expNo \+ ' — ask admin or the director to remove that expense\./.test(SRC));
 
