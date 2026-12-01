@@ -853,6 +853,14 @@ function flowPrLinePriced(it, priced) {
   return flowNum((it || {}).finalPrice) > 0;             // pre-breakdown rows: the old signal
 }
 
+/** A420 — the client's own PR / RFQ number on a request (the form's "Client PR no."), or ''. It lives in docJson, which
+ *  no list searched: Neil looked for GNPK's PR-26-902655 and found nothing, though PR-202611-046/047 carry it. */
+function flowPrClientRef(r) {
+  let d = (r || {}).docJson;
+  if (typeof d === 'string') { try { d = JSON.parse(d || '{}'); } catch (e) { d = null; } }
+  return String((d && (d.prNumberClient || d.rfqNo)) || '').trim();
+}
+
 /** What is left on a request: included lines split into ready-to-quote, not-yet-priced, and gone.
  *  `quotable` is preferred when the server answered it; falls back to the local rule otherwise. */
 function flowPrRemaining(rec, quoByNo) {

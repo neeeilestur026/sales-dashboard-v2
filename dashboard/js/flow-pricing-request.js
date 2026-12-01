@@ -667,9 +667,14 @@ function filteredList() {
   return live.filter(r => wanted.includes(r.status));
 }
 
+/** A420 — the client's own PR number under the client's name, quiet, when the rep typed one. */
+function prClientRefSub(r) {
+  const ref = flowPrClientRef(r);
+  return ref ? `<span class="sl2-sub pr-cref">Client PR ${flowEsc(ref)}</span>` : '';
+}
 function prRowHtml(r) {
   const incl = r.items.filter(i => i.included).length;
-  return `<tr${String(r.prNo) === prJustMade ? ' class="pr-new"' : ''}><td>${flowEsc(r.prNo)}</td><td>${flowDate(r.date)}</td><td>${flowEsc(r.customer)}</td>
+  return `<tr${String(r.prNo) === prJustMade ? ' class="pr-new"' : ''}><td>${flowEsc(r.prNo)}</td><td>${flowDate(r.date)}</td><td>${flowEsc(r.customer)}${prClientRefSub(r)}</td>
     <td>${flowEsc(r.requestedBy)}${prOwnerDiffers(r) ? `<div class="fc-dim">for ${flowEsc(r.salesperson)}</div>` : ''}</td><td class="num">${incl}/${r.items.length}</td>
     <td><span class="flow-badge ${BADGE[r.status] || 'b-open'}">${flowEsc(prStatusLabel(r.status))}</span></td>
     <td style="white-space:nowrap;">${rowActions(r)}</td></tr>`;
@@ -783,7 +788,7 @@ function prOrgRow(r) {
   const rem = flowPrRemaining(r), stage = prStageOf(r, rem), names = (r.items || []).map(i => i.itemName || i.itemNo);
   return { key: r.prNo, date: r.date, client: r.customer, clientKey: slmClientKey(r.customer), stage, archived: !!r.archived,
            value: rem.readyValue + rem.quotedValue, updatedAt: r.updatedAt || r.date, rep: r.salesperson || r.requestedBy,
-           hay: [r.prNo, r.customer, r.requestedBy, r.salesperson, r.plantSite, r.clientLocation].concat(names, r.quotationNos || [], [r.quotationNo]).join(' '),
+           hay: [r.prNo, r.customer, r.requestedBy, r.salesperson, r.plantSite, r.clientLocation, flowPrClientRef(r)].concat(names, r.quotationNos || [], [r.quotationNo]).join(' '),   // A420 — the client's PR no. too
            raw: Object.assign({ _rem: rem, _stage: stage }, r) };
 }
 function prChipOf(row) {
@@ -805,7 +810,7 @@ function prRenderOrganized() {
     prOrg = sl2Organizer({ id: 'pr-' + (prIsRequester ? 'mine' : prRole), host: document.getElementById('prOrgHost'), noun: 'request',
       chips, chipOf: prChipOf, groups, defaults: Object.assign({ sort: 'newest' }, dflt), stages: PR_STAGES, today: flowToday(),
       sorts: [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['biggest', 'Biggest first'], ['client', 'By client']],
-      placeholder: 'Search requests, clients, items or quotations', table: prOrgTable, onDraw: prOrgNoteDraw,
+      placeholder: 'Search requests, clients, client PR no., items or quotations', table: prOrgTable, onDraw: prOrgNoteDraw,
       empty: (chip) => chip === 'ready' ? 'Nothing is priced and waiting for a quotation.' : chip === 'archived' ? 'Nothing is archived.'
         : chip === 'waiting' ? 'Nothing is waiting for a price.' : 'No purchase requests here.' });
   }
@@ -842,7 +847,7 @@ function prOrgTable(rows) {
       /* A386 — the item's short name on two lines at most; the whole description is on hover and in Open */
       const more = items.length > 1 ? `<span class="sl2-more">+${items.length - 1} more</span>` : '';
       return `<tr${String(r.prNo) === prJustMade ? ' class="pr-new"' : ''}><td><b>${flowEsc(r.prNo)}</b><span class="sl2-item" title="${flowEsc(String(first).replace(/\s+/g, ' ').trim())}">${flowEsc(slmShortItem(first))}</span>${more}</td>` +
-        `<td>${flowEsc(r.customer)}<span class="sl2-sub">${flowDate(r.date)}</span></td>` +
+        `<td>${flowEsc(r.customer)}<span class="sl2-sub">${flowDate(r.date)}</span>${prClientRefSub(r)}</td>` +
         (owner ? `<td>${flowEsc(r.salesperson || r.requestedBy)}</td>` : '') +
         `<td><span class="flow-badge ${BADGE[r.status] || 'b-open'}">${flowEsc(prStatusLabel(r.status))}</span>` +
           `<span class="sl2-age">${r.archived ? 'archived · ' : ''}updated ${flowEsc(slmAgo(r.updatedAt || r.date, flowToday()) || '')}</span></td>` +
