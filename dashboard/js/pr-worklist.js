@@ -152,6 +152,7 @@ function pricingRequestWorklistStep(pr, links, quotation, cfg, today) {
   const val = prValue(pr);
   const out = {
     prNo: String(pr.prNo || ''), customer: String(pr.customer || ''),
+    clientRef: typeof flowPrClientRef === 'function' ? flowPrClientRef(pr) : '',   // A420 — the client's own PR no.
     owner: String(pr.salesperson || pr.requestedBy || ''),
     status: status, days: days, overdueBy: 0,
     value: val.value, priced: val.priced, lines: val.lines, included: val.included,

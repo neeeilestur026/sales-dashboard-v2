@@ -353,7 +353,8 @@ function mfRenderPricing() {
   let list = mfPricing.slice();
   if (f === 'Migrated') list = list.filter(p => String(p.status) === 'Migrated');
   else if (f === 'active') list = list.filter(p => String(p.status) !== 'Migrated');
-  if (qq) list = list.filter(p => (String(p.prNo) + ' ' + (p.customer || '') + ' ' + (p.items || []).map(i => i.principal).join(' ') + ' ' + (p.requestedBy || '')).toLowerCase().includes(qq));
+  const cref = p => typeof flowPrClientRef === 'function' ? flowPrClientRef(p) : '';   // A420 — the client's own PR no.
+  if (qq) list = list.filter(p => (String(p.prNo) + ' ' + (p.customer || '') + ' ' + cref(p) + ' ' + (p.items || []).map(i => i.principal).join(' ') + ' ' + (p.requestedBy || '')).toLowerCase().includes(qq));
   // newest first by date/PR no
   list.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.prNo).localeCompare(String(a.prNo)));
 

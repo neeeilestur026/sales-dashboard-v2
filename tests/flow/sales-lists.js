@@ -314,6 +314,44 @@ async function prPage(session, settings) {
        /\.sl2-else \{/.test(CSS8) && /#listContainer tr\.pr-new > td \{ background: var\(--hx-navy-soft\); \}/.test(CSS8) && /prefers-reduced-motion: reduce\) \{ #listContainer tr > td \{ transition: none; \}/.test(CSS8));
   }
 
+
+  sec('9 · A420 — a request is found by the client\'s own PR number');
+  {
+    /* Neil, 1 Dec 2026: GNPK's PR-26-902655 and Therma Visayas' 130007002 were "missing". Both were in the portal
+       (PR-202611-046/047 and 048); the client's number sits in docJson and no list searched it. */
+    const gnpk = { prNo: 'PR-202611-047', date: '2026-10-25', customer: 'GNPower Kauswagan Ltd. Co.', requestedBy: 'Kimberlyn Blones', salesperson: 'Kimberlyn Blones',
+      status: 'Mgmt Priced', items: [it(1, 18259.19)], archived: false, updatedAt: '2026-10-28T02:00:00Z', quotationNos: [],
+      docJson: JSON.stringify({ companyName: 'GNPower Kauswagan Ltd. Co.', prNumberClient: 'PR-26-902655' }) };
+    const tvi = { prNo: 'PR-202611-048', date: '2026-10-25', customer: 'Aboitiz Power Corporation - TVI BU', requestedBy: 'Kimberlyn Blones', salesperson: 'Kimberlyn Blones',
+      status: 'Requested', items: [it(1, 0)], archived: false, updatedAt: '2026-10-26T02:00:00Z', quotationNos: [], docJson: '{"prNumberClient":"130007002"}' };
+    const pc = page(['js/sales-lists-model.js', 'js/sales-lists.js', 'js/client-rollup.js', 'js/supplier-list-model.js', 'js/flow-pricing-engine.js', 'js/flow-pricing-request.js'], 'flow-pricing-request.html',
+      { username: 'sales1', name: 'Kimberlyn Blones', role: 'sales' },
+      { withAuth: true, data: { getPricingRequests: JSON.parse(JSON.stringify(PRS.concat([gnpk, tvi]))), getFlowSettings: { prArchiveDays: 30 }, getQuotations: [], getInventory: [], getClients: [] } });
+    pc.els.prOrgHost = fakeHost();
+    pc.els.prOrgNote = { innerHTML: '', querySelector: () => null };
+    pc.run('flowToday = function () { return "' + T + '"; };');
+    await pc.boot();
+    await new Promise(r => setImmediate(r));
+    eq('flowPrClientRef reads the client\'s PR no. from docJson (text or object), and is blank without one',
+       [pc.run('flowPrClientRef(' + JSON.stringify(gnpk) + ')'), pc.run('flowPrClientRef({ docJson: { rfqNo: "RFQ-9" } })'), pc.run('flowPrClientRef({ docJson: "not json" })'), pc.run('flowPrClientRef(null)')],
+       ['PR-26-902655', 'RFQ-9', '', '']);
+    const find = (q) => { pc.run('prOrg.pick("all"); prOrg.state.q = ' + JSON.stringify(q) + '; prOrg.draw()'); return pc.els.prOrgHost.parts['.sl2-groups'].innerHTML; };
+    ok('My Requests: "PR-26-902655" finds the GNPK request', /PR-202611-047/.test(find('PR-26-902655')) && !/PR-202611-048/.test(find('PR-26-902655')));
+    ok('  so do "902655" and the digits typed without dashes', /PR-202611-047/.test(find('902655')) && /PR-202611-047/.test(find('26902655')));
+    ok('  "130007002" finds the Therma Visayas request', /PR-202611-048/.test(find('130007002')) && !/PR-202611-047/.test(find('130007002')));
+    const row = find('902655');
+    ok('  the row shows the client\'s PR no. under the client, quiet', /GNPower Kauswagan Ltd\. Co\.<span class="sl2-sub">[^<]*<\/span><span class="sl2-sub pr-cref">Client PR PR-26-902655<\/span>/.test(row), row.slice(0, 900));
+    ok('  a request without one shows no such line', !/Client PR/.test(find('PR-READY')));
+    const PRJ9 = read('js/flow-pricing-request.js');
+    ok('  the plain table (organizer off) shows it too, and the search box says it searches it',
+       /<td>\$\{flowEsc\(r\.customer\)\}\$\{prClientRefSub\(r\)\}<\/td>/.test(PRJ9) && /placeholder: 'Search requests, clients, client PR no\., items or quotations'/.test(PRJ9));
+    pc.run(read('js/quotation-worklist.js')); pc.run(read('js/pr-worklist.js'));   // the tracker's order
+    eq('the PR tracker\'s rows carry it (pricingRequestWorklistStep → clientRef)', pc.run('pricingRequestWorklistStep(' + JSON.stringify(gnpk) + ', [], null, {}, "' + T + '").clientRef'), 'PR-26-902655');
+    const TRK = read('js/purchase-request-tracker.js'), MF = read('js/management-flow.js');
+    ok('  the tracker searches and shows it; management\'s request list searches it',
+       /String\(r\.clientRef \|\| ''\)\.toLowerCase\(\)\.indexOf\(q\) !== -1/.test(TRK) && /<span class="cref">· \$\{flowEsc\(r\.clientRef\)\}<\/span>/.test(TRK) &&
+       /placeholder="Search PR no\., client PR no\. or client…"/.test(TRK) && /' ' \+ cref\(p\) \+ ' '/.test(MF));
+  }
   console.log(FAIL ? `\n${FAIL} of ${N} FAILED\n` : `\nall ${N} passed\n`);
   process.exit(FAIL ? 1 : 0);
 })().catch(e => { console.log('  FAIL threw: ' + (e && e.stack || e)); process.exit(1); });

@@ -223,6 +223,7 @@ function prtMatches(r) {
   const q = prtSearch.toLowerCase();
   return String(r.prNo).toLowerCase().indexOf(q) !== -1 ||
          String(r.customer).toLowerCase().indexOf(q) !== -1 ||
+         String(r.clientRef || '').toLowerCase().indexOf(q) !== -1 ||   // A420 — the client's own PR no.
          String(r.quotationNo).toLowerCase().indexOf(q) !== -1 ||
          String(r.owner).toLowerCase().indexOf(q) !== -1;
 }
@@ -237,7 +238,7 @@ function prtRailRow(r, lane) {
   return `<button class="prt-row${r.prNo === prtPicked ? ' on' : ''}" onclick="prtPick('${flowEsc(r.prNo)}')">
     <div class="t"><span class="no">${flowEsc(r.prNo)}</span>
       <span class="v">${r.priced ? flowMoney(r.value, 'PHP') : '—'}</span></div>
-    <div class="c">${flowEsc(String(r.customer || '(no client)').slice(0, 40))}</div>
+    <div class="c">${flowEsc(String(r.customer || '(no client)').slice(0, 40))}${r.clientRef ? ` <span class="cref">· ${flowEsc(r.clientRef)}</span>` : ''}</div>
     <div class="s ${lane}">${flowEsc(s.title || r.step)}${age}</div>
   </button>`;
 }
@@ -260,7 +261,7 @@ function prtRail() {
   return `<aside class="prt-rail">
     <div class="prt-searchbox">
       ${PRT_ICON.search}
-      <input class="prt-search" type="search" placeholder="Search PR no. or client…"
+      <input class="prt-search" type="search" placeholder="Search PR no., client PR no. or client…"
              value="${flowEsc(prtSearch)}" oninput="prtFind(this.value)">
     </div>
     ${lanes || '<div class="prt-empty">Nothing matches.</div>'}
