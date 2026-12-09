@@ -357,6 +357,15 @@ function flowStockItems(items) {
   const typed = a.some(i => i && (i.type === 'Stock' || i.type === 'Catalog'));
   return typed ? a.filter(i => i && i.type === 'Stock') : a;
 }
+/** A421 — the currency a payment request's Amount is really in. A222 raises a foreign request in the supplier's
+ *  currency, but older ones (live: PRF-2026-93 EUR, -94 USD, -113 AED) hold the PESO figure under the foreign code:
+ *  their peso estimate equals the amount exactly, which no real exchange rate gives. Those read as pesos. */
+function flowPrAmountCur(r) {
+  const cur = String((r && r.currency) || 'PHP').toUpperCase();
+  if (cur === 'PHP') return 'PHP';
+  const amt = flowNum(r.amount), est = flowNum(r.amountPHPEst);
+  return est > 0 && Math.abs(amt - est) < 0.01 ? 'PHP' : cur;
+}
 function flowMoney(v, cur) {
   const sym = { PHP: '₱', USD: '$', EUR: '€', SGD: 'S$', AUD: 'A$', JPY: '¥', GBP: '£', AED: 'AED ' };
   return (sym[cur] || (cur ? cur + ' ' : '')) + flowNum(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
