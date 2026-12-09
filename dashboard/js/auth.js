@@ -279,6 +279,20 @@ function requirePricingFlowAccess() { return requireQuotationAccess(); }   // A3
  * finder hands off to, so admitting them would only strand them on a dead-end page.
  */
 /** A338 — the website requests inbox: the admin and the director answer what comes in from hiescorp.com. */
+/** A422 — daily time records (hr-dtr.html): HR enters them, the director edits, admin and management read. */
+function requireDtrAccess() {
+  const session = getSession();
+  if (!session) {
+    window.location.href = 'index.html';
+    return null;
+  }
+  if (!['hr', 'director', 'admin', 'management'].includes(session.role)) {
+    window.location.href = _homeForRole(session.role);
+    return null;
+  }
+  return session;
+}
+
 function requireWebRequestsAccess() {
   const session = getSession();
   if (!session) {

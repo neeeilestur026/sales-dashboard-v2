@@ -1,0 +1,30 @@
+/* A422 — the daily time record card on a person's own home (js/dtr-card.js). Tokens only. */
+.dtrc .dtrc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.dtrc h2 { font: 600 15px/1.3 var(--hx-text); color: var(--hx-ink); margin: 0; letter-spacing: -.01em; }
+.dtrc .dtrc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dtrc .dtrc-per { font: 500 13px/1 var(--hx-text); color: var(--hx-ink-3); }
+.dtrc .dtrc-fig { margin: 8px 0 4px; font: 400 14px/1.4 var(--hx-text); color: var(--hx-ink-2); font-variant-numeric: tabular-nums; }
+.dtrc .dtrc-fig b { color: var(--hx-ink); font-weight: 700; }
+.dtrc .dtrc-rem { list-style: none; margin: 6px 0; padding: 0; }
+.dtrc .dtrc-rem li { display: flex; gap: 10px; font: 600 12px/1.6 var(--hx-text); color: var(--hx-red); }
+.dtrc .dtrc-rem li span { color: var(--hx-ink-3); font-weight: 500; min-width: 64px; }
+.dtrc .dtrc-rem .dtrc-more { color: var(--hx-ink-3); font-weight: 500; }
+.dtrc .dtrc-ask-q { margin: 8px 0 10px; font: 400 13px/1.45 var(--hx-text); color: var(--hx-ink-3); }
+.dtrc .dtrc-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.dtrc .dtrc-note { margin-top: 10px; }
+.dtrc .dtrc-note label { display: block; font: 600 12px/1.3 var(--hx-text); color: var(--hx-ink-3); margin-bottom: 4px; }
+.dtrc .dtrc-note textarea { width: 100%; box-sizing: border-box; font: 400 14px/1.4 var(--hx-text); color: var(--hx-ink); background: var(--hx-inset);
+  border: 1px solid var(--hx-hair); border-radius: 10px; padding: 8px 10px; resize: vertical; margin-bottom: 8px; }
+.dtrc .dtrc-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.dtrc .dtrc-line + .dtrc-line { border-top: 1px solid var(--hx-hair-2); }
+.dtrc .dtrc-line p { margin: 0; font: 400 13px/1.45 var(--hx-text); color: var(--hx-ink-2); }
+.dtrc .dtrc-line b { color: var(--hx-ink); }
+.dtrc .dtrc-btn { appearance: none; display: inline-block; text-decoration: none; border: 1px solid var(--hx-hair); background: var(--hx-card); color: var(--hx-ink);
+  font: 600 13px/1 var(--hx-text); padding: 9px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: transform 100ms ease-out, background 150ms ease; }
+.dtrc .dtrc-btn:active { transform: scale(.97); }
+.dtrc .dtrc-btn.pri { background: var(--hx-navy); border-color: var(--hx-navy); color: #fff; }
+.dtrc .dtrc-btn.quiet { border-color: transparent; background: transparent; color: var(--hx-ink-2); }
+.dtrc .dtrc-btn:focus-visible { outline: 2px solid var(--hx-cyan-ring, var(--hx-navy)); outline-offset: 2px; }
+.dtrc.dtrc-done { transition: opacity 200ms ease; }
+@media (max-width: 640px) { .dtrc .dtrc-acts { justify-content: stretch; } .dtrc .dtrc-acts .dtrc-btn { flex: 1 1 auto; text-align: center; } }
+@media (prefers-reduced-motion: reduce) { .dtrc .dtrc-btn, .dtrc.dtrc-done { transition: none; } }

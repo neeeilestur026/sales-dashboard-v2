@@ -86,7 +86,7 @@ function browser(role) {
 
   console.log('\n3 · Code.gs 7 refuses it on the server');
   const CG = fs.readFileSync(path.join(__dirname, '../../apps-script/Code.gs'), 'utf8');
-  ok('CODE_VERSION is 8 (A417 bumped it)', /var CODE_VERSION = 8;/.test(CG));
+  ok('CODE_VERSION is 9 (A422 bumped it)', /var CODE_VERSION = 9;/.test(CG));
   const store = {
     Users: [['Username', 'Password', 'Role', 'Full Name', 'Quotation Sheet ID', 'PR Sheet ID', 'PO Sheet ID', '', '', '', 'MRO Sheet ID', '', 'Training Mode'],
       ['acct', 'x', 'accounting', 'Acct Person', '', '', '', '', '', '', '', '', 'FALSE'],
@@ -98,7 +98,7 @@ function browser(role) {
   const c = makeCtx(store, { USERS_SHEET_ID: 'users-sheet', INTERNAL_SHARED_SECRET: 'server-secret' });
   const post = (body) => JSON.parse(c.doPost({ postData: { contents: JSON.stringify(body) } }).getContent());
   const get = (params) => JSON.parse(c.doGet({ parameter: params }).getContent());
-  eq('getCodeVersion answers 8', get({ action: 'getCodeVersion' }).version, 8);
+  eq('getCodeVersion answers 9', get({ action: 'getCodeVersion' }).version, 9);
   for (const action of ['deleteExpense', 'deleteOrder', 'deleteCollection', 'deleteSalesOrder', 'deleteClient', 'deleteInventoryItem', 'deleteShipmentDoc', 'deleteSupplierQuotation']) {
     r = post({ action, token: 'T-acct', rowIndex: 2 });
     ok('accounting ' + action + ' → refused', r.success === false && r.refused === true && /cannot delete/.test(r.message), r);

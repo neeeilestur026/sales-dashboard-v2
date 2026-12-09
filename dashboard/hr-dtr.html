@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily time records</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/hr-dtr.css">
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body>
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+
+  <main class="main-content dtr-page">
+    <div class="page-header">
+      <h1>Daily time records</h1>
+      <p id="dtrLead">HR enters each hourly employee's time record. The employee confirms it, HR files it with the director, and a filed record fills the payroll hours.</p>
+    </div>
+
+    <section class="chart-card dtr-bar" aria-label="Cutoff">
+      <label class="dtr-cut"><span>Cutoff</span><select id="dtrPeriod"></select></label>
+      <p class="dtr-sum" id="dtrSum" aria-live="polite"></p>
+      <div class="dtr-acts" id="dtrActs"></div>
+    </section>
+
+    <div class="dtr-note" id="dtrNote" hidden></div>
+
+    <section class="chart-card" aria-labelledby="dtrListH">
+      <h2 class="dtr-h" id="dtrListH">Records</h2>
+      <div id="dtrList"><p class="dtr-quiet">Loading…</p></div>
+    </section>
+
+    <section class="chart-card dtr-editor" id="dtrEditor" hidden aria-labelledby="dtrEdH"></section>
+    <section class="chart-card dtr-settings" id="dtrSettings" hidden aria-labelledby="dtrSetH"></section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/dtr-model.js"></script>
+  <script src="js/hr-dtr.js"></script>
+</body>
+</html>

@@ -247,12 +247,12 @@ const hrefs = (html) => [...new Set((html.match(/href="([a-z0-9-]+\.html)"/g) ||
    admitted by its page's own require* guard (checked below), so no role is offered a page it could
    not open before. */
 const HOME_EXTRA = {
-  admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html'],
-  director: ['flow-purchase-orders.html'],
+  admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html', 'hr-dtr.html'],   // A422 — daily time records
+  director: ['flow-purchase-orders.html', 'hr-dtr.html'],
   accounting: ['accounting-billing.html'],
-  management: ['management-sales-orders.html'],
+  management: ['management-sales-orders.html', 'hr-dtr.html'],
   sales: [], marketing: [], leadgen: [],
-  hr: ['hr-accreditations.html', 'hr-campaigns.html', 'hr-content-calendar.html', 'hr-grievances.html', 'hr-reviews.html', 'hr-training.html']
+  hr: ['hr-accreditations.html', 'hr-campaigns.html', 'hr-content-calendar.html', 'hr-grievances.html', 'hr-reviews.html', 'hr-training.html', 'hr-dtr.html']
 };
 function guardAdmits(page, role) {
   const src = read(page), js = [...src.matchAll(/<script src="js\/([^"]+)"/g)].map(m => m[1]).filter(j => !['theme.js', 'api.js', 'auth.js', 'flow-api.js', 'ledger-nav.js'].includes(j));
