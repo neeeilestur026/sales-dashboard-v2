@@ -179,4 +179,16 @@
       var bj = document.createElement('script'); bj.src = 'js/bulletin.js'; document.head.appendChild(bj);
     }
   } catch (e) {}
+  /* A422 — the daily time record card (js/dtr-card.js with js/dtr-model.js, css/dtr-card.css), only on the signed-in
+     person's own home: hourly staff see the record waiting for them, HR/admin/management/director a line on the cutoff. */
+  try {
+    var dw = JSON.parse(localStorage.getItem('session') || 'null'), dr = dw && typeof dw.role === 'string' ? dw.role : '';
+    var DT_ROLES = { sales: 1, admin: 1, hr: 1, leadgen: 1, management: 1, director: 1 };
+    var dhomes = typeof BB_HOMES === 'object' && BB_HOMES ? BB_HOMES : {};
+    if (DT_ROLES[dr] && dw.name && (location.pathname.split('/').pop() || 'index.html') === (dhomes[dr] || 'dashboard.html') && document.head && !window.hxDtrLoaded) {
+      window.hxDtrLoaded = true;
+      var dl = document.createElement('link'); dl.rel = 'stylesheet'; dl.href = 'css/dtr-card.css'; document.head.appendChild(dl);
+      ['js/dtr-model.js', 'js/dtr-card.js'].forEach(function (src) { var dj = document.createElement('script'); dj.src = src; dj.async = false; document.head.appendChild(dj); });
+    }
+  } catch (e) {}
 })();

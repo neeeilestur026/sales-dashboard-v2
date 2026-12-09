@@ -49,8 +49,12 @@
  *       erase / clear action for the accounting role.
  *   8 — A417 incentives leave payroll from cutoff 2026-11-B (INCENTIVES_OUT_OF_PAYROLL_FROM): they are no
  *       longer added into gross, and accounting confirms each one into Expenses (getIncentivesToRecord,
- *       markIncentiveRecorded; Payroll Incentives gains Expense No / Expense By / Expense At). */
-var CODE_VERSION = 8;
+ *       markIncentiveRecorded; Payroll Incentives gains Expense No / Expense By / Expense At).
+ *   9 — A422 daily time records: HR enters each hourly employee's DTR per cutoff, the employee confirms it,
+ *       HR files it with the director and it fills that employee's Payroll Hours (getDtrs, getMyDtrs,
+ *       getDtrForPdf, startDtrs, saveDtr, sendDtr, answerDtr, fileDtrs, saveDtrSettings; sheets DTR,
+ *       DTR Log, DTR Settings; Script Properties dtr=off, dtrCheckedBy, dtrApprovedBy). */
+var CODE_VERSION = 9;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -119,6 +123,9 @@ var ACTION_ROLES = {                                   // the pages behind these
   voidPayrollIncentive: ['director'], submitPayrollForApproval: ['director'],
   // A417 — incentives paid outside payroll: accounting confirms each into Expenses
   getIncentivesToRecord: ['accounting', 'admin', 'director'], markIncentiveRecorded: ['accounting', 'admin', 'director'],
+  // A422 — daily time records: HR enters, the director edits; the employee's own reads/answer check identity inside
+  getDtrs: ['hr', 'director', 'admin', 'management'], startDtrs: ['hr', 'director'], saveDtr: ['hr', 'director'],
+  sendDtr: ['hr', 'director'], fileDtrs: ['hr', 'director'], saveDtrSettings: ['hr', 'director'],
   // salary deductions: the handlers' own lists (attach had none at all)
   saveSalaryDeduction: ['director', 'management', 'admin', 'hr'], cancelSalaryDeduction: ['director', 'management', 'admin', 'hr'],
   activateSalaryDeduction: ['director', 'management', 'admin', 'hr'], attachSalaryDeductionForm: ['director', 'management', 'admin', 'hr'],
@@ -141,7 +148,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -868,6 +875,15 @@ function doGet(e) {
         break;
       case 'getIncentivesToRecord':               // A417 — accounting's list of incentives to put in Expenses
         result = handleGetIncentivesToRecord(params);
+        break;
+      case 'getDtrs':                             // A422 — a cutoff's daily time records (hr, director, admin, management)
+        result = handleGetDtrs(params);
+        break;
+      case 'getMyDtrs':                           // A422 — the signed-in person's own (identity from the token)
+        result = handleGetMyDtrs(params);
+        break;
+      case 'getDtrForPdf':                        // A422 — one record (owner or viewer) or a cutoff (viewer), for the PDF
+        result = handleGetDtrForPdf(params);
         break;
       case 'markIncentiveRecorded':               // A417 — on both doors, like the incentive writes above
         result = handleMarkIncentiveRecorded(params);
@@ -3110,6 +3126,27 @@ function doPost(e) {
         break;
       case 'markIncentiveRecorded':               // A417
         result = handleMarkIncentiveRecorded(body);
+        break;
+      case 'startDtrs':                           // A422 — daily time records (POST only: _GET_MUTATIONS)
+        result = handleStartDtrs(body);
+        break;
+      case 'saveDtr':
+        result = handleSaveDtr(body);
+        break;
+      case 'sendDtr':
+        result = handleSendDtr(body);
+        break;
+      case 'answerDtr':
+        result = handleAnswerDtr(body);
+        break;
+      case 'fileDtrs':
+        result = handleFileDtrs(body);
+        break;
+      case 'saveDtrSettings':
+        result = handleSaveDtrSettings(body);
+        break;
+      case 'getDtrForPdf':                        // A422 — Flask reads it by POST with the viewer's token
+        result = handleGetDtrForPdf(body);
         break;
       case 'submitPayrollForApproval':
         result = handleSubmitPayrollForApproval(body);
@@ -11548,6 +11585,541 @@ function handleMarkIncentiveRecorded(params) {
     } catch (e) { return { success: false, message: e.message }; }
   });
 }
+
+/* ── A422 · the DTR counting rules: dashboard/js/dtr-model.js COPIED VERBATIM between these markers ──
+   (tests/flow/dtr-store.js fails if the two ever differ; change dtr-model.js and re-copy) ── */
+// >>> dtr-model.js
+var DTR_TYPES = ['work', 'rest', 'leave', 'absent', 'holiday'];
+var DTR_STD = { in1: '8:00', out1: '12:00', in2: '13:00', out2: '17:00' };
+var DTR_DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+var DTR_DOW3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+var DTR_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+var DTR_AM = [480, 720], DTR_PM = [780, 1020], DTR_GRACE = 15;
+
+function dtrPad(n) { return (n < 10 ? '0' : '') + n; }
+function dtrYmd(y, m, d) { var t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() + '-' + dtrPad(t.getUTCMonth() + 1) + '-' + dtrPad(t.getUTCDate()); }
+function dtrParts(ymd) { var p = String(ymd || '').split('-'); return { y: +p[0], m: +p[1], d: +p[2] }; }
+function dtrDow(ymd) { var p = dtrParts(ymd); return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay(); }
+
+/** 'YYYY-MM-A' | 'YYYY-MM-B' → { from, to } (inclusive dates), or null. */
+function dtrPeriodRange(period) {
+  var m = /^(\d{4})-(\d{2})-([AB])$/.exec(String(period || '').trim());
+  if (!m) return null;
+  var y = +m[1], mo = +m[2];
+  if (mo < 1 || mo > 12) return null;
+  return m[3] === 'A' ? { from: dtrYmd(y, mo - 1, 26), to: dtrYmd(y, mo, 10) } : { from: dtrYmd(y, mo, 11), to: dtrYmd(y, mo, 25) };
+}
+/** Every date of a cutoff, in order. */
+function dtrDays(period) {
+  var r = dtrPeriodRange(period);
+  if (!r) return [];
+  var out = [], p = dtrParts(r.from), d = new Date(Date.UTC(p.y, p.m - 1, p.d)), end = r.to;
+  for (var i = 0; i < 40; i++) {
+    var s = d.getUTCFullYear() + '-' + dtrPad(d.getUTCMonth() + 1) + '-' + dtrPad(d.getUTCDate());
+    out.push(s);
+    if (s === end) break;
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+/** The cutoff a date belongs to. */
+function dtrPeriodOf(ymd) {
+  var p = dtrParts(ymd);
+  if (!p.y) return '';
+  if (p.d >= 26) { var n = new Date(Date.UTC(p.y, p.m, 1)); return n.getUTCFullYear() + '-' + dtrPad(n.getUTCMonth() + 1) + '-A'; }
+  return p.y + '-' + dtrPad(p.m) + '-' + (p.d <= 10 ? 'A' : 'B');
+}
+
+/** 'H:MM' / 'HH:MM' (24 h) → minutes, or null. */
+function dtrMin(t) {
+  var m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(String(t == null ? '' : t));
+  if (!m) return null;
+  var h = +m[1], mi = +m[2];
+  return h > 23 || mi > 59 ? null : h * 60 + mi;
+}
+/** minutes → 'H:MM' (no leading zero on the hour, as on the printed record). */
+function dtrFmt(min) { return min == null ? '' : Math.floor(min / 60) + ':' + dtrPad(min % 60); }
+/** A typed time tidied to 'H:MM', or '' when it is not a time. */
+function dtrTidy(t) { var m = dtrMin(t); return m == null ? '' : dtrFmt(m); }
+function dtrR2(n) { return Math.round(n * 100) / 100; }
+
+/** One half of the day, counted: [start, end] inside the window [w0, w1], with the grace rule on the start. */
+function _dtrHalf(a, b, w) {
+  if (a == null || b == null) return { mins: 0, late: false };
+  var late = a > w[0] + DTR_GRACE && a < w[1];
+  var s = a < w[1] ? w[0] : a;                // any time in before the half ends counts from its start (Neil, A415)
+  var e = Math.min(b, w[1]);
+  return { mins: Math.max(0, e - Math.max(s, w[0])), late: late };
+}
+
+/** One day's hours and what is wrong with it. day: { type, in1, out1, in2, out2, remark }. */
+function dtrDayHours(day) {
+  day = day || {};
+  var type = DTR_TYPES.indexOf(day.type) >= 0 ? day.type : 'work';
+  var problems = [];
+  if (type === 'rest') return { hours: 0, counted: false, late: false, problems: problems };
+  if (type === 'absent') return { hours: 0, counted: true, late: false, problems: problems };
+  if (type === 'leave') {
+    if (!String(day.remark || '').trim()) problems.push('Say which leave in the remarks.');
+    return { hours: 8, counted: true, late: false, problems: problems };
+  }
+  var t = { in1: dtrMin(day.in1), out1: dtrMin(day.out1), in2: dtrMin(day.in2), out2: dtrMin(day.out2) };
+  ['in1', 'out1', 'in2', 'out2'].forEach(function (k) {
+    if (String(day[k] || '').trim() && t[k] == null) problems.push('"' + day[k] + '" is not a time (use 24-hour, e.g. 8:00 or 13:00).');
+  });
+  var segs = [];
+  // straight through: a time in and a final time out with nothing between
+  if (t.in1 != null && t.out1 == null && t.in2 == null && t.out2 != null) segs.push([t.in1, t.out2]);
+  else {
+    if ((t.in1 == null) !== (t.out1 == null)) problems.push('The morning needs both a time in and a time out.');
+    else if (t.in1 != null) segs.push([t.in1, t.out1]);
+    if ((t.in2 == null) !== (t.out2 == null)) problems.push('The afternoon needs both a time in and a time out.');
+    else if (t.in2 != null) segs.push([t.in2, t.out2]);
+  }
+  var mins = 0, late = false;
+  segs.forEach(function (s) {
+    if (s[1] <= s[0]) { problems.push('Time out ' + dtrFmt(s[1]) + ' is not after time in ' + dtrFmt(s[0]) + '.'); return; }
+    // a segment that starts in the morning window is counted against the morning, the rest against the afternoon
+    var am = s[0] < DTR_AM[1] ? _dtrHalf(s[0], s[1], DTR_AM) : { mins: 0, late: false };
+    var pmStart = s[0] < DTR_PM[0] ? (s[1] > DTR_PM[0] ? DTR_PM[0] : null) : s[0];
+    var pm = pmStart != null && s[1] > DTR_PM[0] ? _dtrHalf(pmStart, s[1], DTR_PM) : { mins: 0, late: false };
+    mins += am.mins + pm.mins;
+    late = late || am.late || (s[0] >= DTR_AM[1] && pm.late);
+  });
+  if (type === 'holiday' && !segs.length) return { hours: 0, counted: false, late: false, problems: problems };
+  if (type === 'work' && !segs.length && !problems.length) problems.push('Enter the times, or choose rest day, leave or absent.');
+  return { hours: dtrR2(Math.min(8, mins / 60)), counted: true, late: late, problems: problems };
+}
+
+/** A day as it is stored: the type, tidy times (none for rest/leave/absent), the remark, and its hours. */
+function dtrNormDay(day) {
+  var d = day || {}, type = DTR_TYPES.indexOf(d.type) >= 0 ? d.type : 'work', timed = type === 'work' || type === 'holiday';
+  var out = { date: String(d.date || ''), type: type, in1: timed ? dtrTidy(d.in1) : '', out1: timed ? dtrTidy(d.out1) : '',
+              in2: timed ? dtrTidy(d.in2) : '', out2: timed ? dtrTidy(d.out2) : '', remark: String(d.remark || '').trim().slice(0, 80) };
+  var h = dtrDayHours(out);
+  out.hours = h.hours; out.late = h.late;
+  return out;
+}
+
+/** 'Mon,Tue,…' → [1,2,…] (Sunday = 0). Blank → Monday to Friday. */
+function dtrWorkDays(s) {
+  var list = String(s || '').split(/[\s,]+/).map(function (x) { return DTR_DOW3.indexOf(x.slice(0, 1).toUpperCase() + x.slice(1, 3).toLowerCase()); })
+    .filter(function (i) { return i >= 0; });
+  return list.length ? list : [1, 2, 3, 4, 5];
+}
+/** A new DTR's days: standard times on work days, rest days off, payroll holidays named. holidays: { 'YYYY-MM-DD': name }. */
+function dtrPrefill(period, workDays, holidays) {
+  var wd = dtrWorkDays(workDays), hol = holidays || {};
+  return dtrDays(period).map(function (ymd) {
+    var work = wd.indexOf(dtrDow(ymd)) >= 0;
+    if (hol[ymd]) return dtrNormDay({ date: ymd, type: 'holiday', remark: String(hol[ymd]).toUpperCase() });
+    return work ? dtrNormDay({ date: ymd, type: 'work', in1: DTR_STD.in1, out1: DTR_STD.out1, in2: DTR_STD.in2, out2: DTR_STD.out2 })
+                : dtrNormDay({ date: ymd, type: 'rest' });
+  });
+}
+/** Totals: hours, days present (days with hours), late days, problems by date. */
+function dtrTotals(days) {
+  var hours = 0, present = 0, late = 0, problems = [];
+  (days || []).forEach(function (d) {
+    var h = dtrDayHours(d);
+    hours += h.hours;
+    if (h.hours > 0) present++;
+    if (h.late) late++;
+    h.problems.forEach(function (p) { problems.push({ date: d.date, problem: p }); });
+  });
+  return { hours: dtrR2(hours), present: present, late: late, problems: problems };
+}
+/** Hours as printed: whole numbers bare (8, 104), otherwise two decimals (6.33). */
+function dtrHoursText(n) { var v = dtrR2(+n || 0); return v === Math.round(v) ? String(Math.round(v)) : v.toFixed(2); }
+
+/** The words a cutoff prints as. */
+function dtrLabels(period) {
+  var r = dtrPeriodRange(period);
+  if (!r) return { pill: '', covered: '', year: '', short: '' };
+  var a = dtrParts(r.from), b = dtrParts(r.to), A = DTR_MONTHS[a.m - 1], B = DTR_MONTHS[b.m - 1];
+  var cross = a.y !== b.y;
+  return {
+    pill: 'ATTENDANCE · ' + (A.slice(0, 3) + ' ' + a.d + (cross ? ', ' + a.y : '') + ' – ' + B.slice(0, 3) + ' ' + b.d + ', ' + b.y).toUpperCase(),
+    covered: (A + ' ' + a.d + ' – ' + B + ' ' + b.d).toUpperCase(),
+    year: cross ? a.y + '–' + b.y : String(b.y),
+    short: A.slice(0, 3) + ' ' + a.d + ' – ' + B.slice(0, 3) + ' ' + b.d + (cross ? ', ' + b.y : '')
+  };
+}
+/** 'DANDAN', 'CRYSTAL GAYLE' → 'Crystal Gayle Dandan'. */
+function dtrPersonName(last, first) {
+  var cap = function (s) { return String(s || '').toLowerCase().replace(/(^|[\s\-'])([a-zñ])/g, function (m0, p, c) { return p + c.toUpperCase(); }).trim(); };
+  return (cap(first) + ' ' + cap(last)).trim();
+}
+/** A date as the record prints it: { weekday: 'Saturday', date: '26 September 2026' }. */
+function dtrDateLabel(ymd) {
+  var p = dtrParts(ymd);
+  return { weekday: DTR_DOW[dtrDow(ymd)], date: p.d + ' ' + DTR_MONTHS[p.m - 1] + ' ' + p.y };
+}
+// <<< dtr-model.js
+
+/* ═══ A422 — DAILY TIME RECORDS (DTR) ════════════════════════════════════════════════════════════════
+   Neil, 9 Dec 2026: HR enters each hourly employee's daily time record for a payroll cutoff; the employee
+   confirms it (or asks HR to correct it); HR files it with the director; a filed DTR fills that employee's
+   rows of Payroll Hours. From filing on only the director edits, until the cutoff's payroll is approved.
+
+   Who is on it: every ACTIVE, HOURLY employee in Payroll Employees with a login (col 12) — read live, never a
+   list in code. Fixed salaries have no DTR.
+
+   Statuses: Draft → With employee → Confirmed | Correction asked → Filed. Locked once Payroll Approvals shows
+   the cutoff Approved. Every write is under _withLock and leaves a DTR Log row (before → after).
+   The counting rules are the dtr-model.js copy just above (tests/flow/dtr-store.js keeps it identical).
+   Switch: Script Property dtr=off answers every DTR action with { off: true }. */
+var DTR_HEADERS = ['DTR No', 'Period', 'Employee', 'Username', 'Position', 'Days JSON', 'Total Hours', 'Days Present', 'Status',
+  'Prepared By', 'Prepared At', 'Sent At', 'Employee Answer', 'Employee Note', 'Answered At', 'Filed By', 'Filed At', 'Updated By', 'Updated At'];
+var DTR_ST = { draft: 'Draft', sent: 'With employee', ok: 'Confirmed', fix: 'Correction asked', filed: 'Filed' };
+var _DTR_VIEW = ['hr', 'director', 'admin', 'management'];
+var _DTR_EDIT = ['hr', 'director'];
+
+function _dtrSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'DTR', DTR_HEADERS); }
+function _dtrLogSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'DTR Log', ['At', 'DTR No', 'Action', 'By', 'Note', 'Before', 'After']); }
+function _dtrSettingsSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'DTR Settings', ['Employee', 'Username', 'Position', 'Work Days']); }
+function _dtrOn() { return String(_prop('dtr') || '').trim().toLowerCase() !== 'off'; }
+function _dtrIso(v) { return v instanceof Date ? v.toISOString() : String(v == null ? '' : v); }
+function _dtrNow() { return new Date().toISOString(); }
+/** The signed-in person, or null for a call that carries no user (the shared secret alone never acts as a person here). */
+function _dtrUser() {
+  if (!_SESSION || _SESSION.backend) return null;
+  return { username: String(_SESSION.username || ''), role: String(_SESSION.role || '').toLowerCase(),
+           name: String(_SESSION.fullName || _SESSION.username || '') };
+}
+function _dtrSame(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
+
+function _dtrRows() {
+  var sh = _dtrSheet(), data = sh.getDataRange().getValues(), out = [];
+  for (var i = 1; i < data.length; i++) {
+    if (!data[i][0]) continue;
+    var o = { rowIndex: i + 1 };
+    DTR_HEADERS.forEach(function (h, k) { o[h] = data[i][k]; });
+    out.push(o);
+  }
+  return out;
+}
+function _dtrOut(r, locked) {
+  var days = [];
+  try { days = JSON.parse(String(r['Days JSON'] || '[]')) || []; } catch (e) { days = []; }
+  return {
+    dtrNo: String(r['DTR No']), period: String(r['Period']), employee: String(r['Employee'] || ''), username: String(r['Username'] || ''),
+    position: String(r['Position'] || ''), days: days, totalHours: parseFloat(r['Total Hours']) || 0, daysPresent: parseInt(r['Days Present'], 10) || 0,
+    status: String(r['Status'] || ''), preparedBy: String(r['Prepared By'] || ''), preparedAt: _dtrIso(r['Prepared At']), sentAt: _dtrIso(r['Sent At']),
+    employeeAnswer: String(r['Employee Answer'] || ''), employeeNote: String(r['Employee Note'] || ''), answeredAt: _dtrIso(r['Answered At']),
+    filedBy: String(r['Filed By'] || ''), filedAt: _dtrIso(r['Filed At']), updatedBy: String(r['Updated By'] || ''), updatedAt: _dtrIso(r['Updated At']),
+    locked: !!locked
+  };
+}
+function _dtrPut(rowIndex, obj) {
+  var vals = DTR_HEADERS.map(function (h) { var v = obj[h]; return v === undefined || v === null ? '' : v; });
+  var sh = _dtrSheet();
+  if (rowIndex) sh.getRange(rowIndex, 1, 1, DTR_HEADERS.length).setValues([vals]);
+  else sh.appendRow(vals);
+}
+function _dtrLog(no, action, by, note, before, after) {
+  try { _dtrLogSheet().appendRow([_dtrNow(), no, action, by, String(note || '').slice(0, 500), String(before || '').slice(0, 2000), String(after || '').slice(0, 2000)]); } catch (e) {}
+}
+/** Is this cutoff's payroll approved? Then its DTRs are locked. */
+function _dtrApproved(period) {
+  try {
+    var data = _payrollApprovalsSheet().getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(period) && String(data[i][4] || '').toLowerCase() === 'approved') return true;
+    }
+  } catch (e) {}
+  return false;
+}
+/** Active hourly employees with a login: { employee: 'LAST, FIRST', username }. */
+function _dtrEligible() {
+  var data = _payrollEmployeesSheet().getDataRange().getValues(), out = [];
+  for (var i = 1; i < data.length; i++) {
+    var r = data[i];
+    if (!r[0] && !r[1]) continue;
+    if (String(r[5] || 'Active') !== 'Active') continue;
+    if (String(r[6] || '') === 'Fixed') continue;
+    var u = String(r[11] || '').trim();
+    if (!u) continue;
+    out.push({ employee: String(r[0] || '') + ', ' + String(r[1] || ''), username: u });
+  }
+  return out;
+}
+function _dtrSettings() {
+  var data = _dtrSettingsSheet().getDataRange().getValues(), out = {};
+  for (var i = 1; i < data.length; i++) {
+    if (!data[i][0]) continue;
+    out[String(data[i][0])] = { rowIndex: i + 1, username: String(data[i][1] || ''), position: String(data[i][2] || ''), workDays: String(data[i][3] || '') };
+  }
+  return out;
+}
+function _dtrSaveSetting(employee, username, position, workDays) {
+  var s = _dtrSettings()[employee], sh = _dtrSettingsSheet();
+  var row = [employee, username || (s && s.username) || '', position != null ? position : (s ? s.position : ''), workDays != null ? workDays : (s ? s.workDays : '')];
+  if (s) sh.getRange(s.rowIndex, 1, 1, 4).setValues([row]); else sh.appendRow(row);
+}
+function _dtrHolidays(period) {
+  var data = _payrollHolidaysSheet().getDataRange().getValues(), out = {}, days = dtrDays(period);
+  for (var i = 1; i < data.length; i++) {
+    var dv = data[i][1], ds = dv instanceof Date ? formatDate(dv) : String(dv || '').slice(0, 10);
+    if (days.indexOf(ds) >= 0) out[ds] = (String(data[i][2] || 'Regular') + ' holiday');
+  }
+  return out;
+}
+function _dtrSignOffs() {
+  return { checkedBy: _prop('dtrCheckedBy') || 'Neil Estur', approvedBy: _prop('dtrApprovedBy') || 'Hilario Estur' };
+}
+/** The days a save may hold: exactly the cutoff's dates, each normalised and counted by the shared rules. */
+function _dtrCleanDays(period, raw) {
+  var want = dtrDays(period), got = {};
+  (raw || []).forEach(function (d) { if (d && d.date) got[String(d.date)] = d; });
+  var missing = want.filter(function (ds) { return !got[ds]; });
+  if (missing.length) return { error: 'The record must cover every day of the cutoff (missing ' + missing.join(', ') + ').' };
+  return { days: want.map(function (ds) { return dtrNormDay(Object.assign({}, got[ds], { date: ds })); }) };
+}
+/** A filed DTR's hours into Payroll Hours: only this employee's rows of this cutoff are replaced. */
+function _dtrFillPayroll(period, employee, days) {
+  var sh = _payrollHoursSheet(), data = sh.getDataRange().getValues();
+  for (var i = data.length; i >= 2; i--) {
+    if (String(data[i - 1][0]) === String(period) && String(data[i - 1][1]) === String(employee)) sh.deleteRow(i);
+  }
+  var rows = days.filter(function (d) { return (parseFloat(d.hours) || 0) > 0; })
+    .map(function (d) { return [period, employee, d.date, 'Regular', parseFloat(d.hours) || 0]; });
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 5).setValues(rows);
+  return rows.length;
+}
+function _dtrSummary(days) {
+  return (days || []).map(function (d) { return d.date.slice(5) + ' ' + d.type + (d.type === 'work' || d.type === 'holiday' ? ' ' + [d.in1, d.out1, d.in2, d.out2].join('/') : '') + ' ' + d.hours + (d.remark ? ' ' + d.remark : ''); }).join('; ');
+}
+function _dtrFind(no) {
+  var rows = _dtrRows();
+  for (var i = 0; i < rows.length; i++) if (String(rows[i]['DTR No']) === String(no)) return rows[i];
+  return null;
+}
+function _dtrRefuse(msg, extra) { var o = { success: false, message: msg }; if (extra) Object.keys(extra).forEach(function (k) { o[k] = extra[k]; }); return o; }
+
+/** getDtrs({period}) — hr, director, admin, management: the cutoff's records, who is eligible, settings. */
+function handleGetDtrs(params) {
+  try {
+    if (!_dtrOn()) return { success: true, off: true, data: [] };
+    var me = _dtrUser();
+    if (!me || _DTR_VIEW.indexOf(me.role) < 0) return _dtrRefuse('Daily time records are for HR, admin, management and the director.');
+    var period = String((params && params.period) || '').trim();
+    if (!dtrPeriodRange(period)) return _dtrRefuse('Choose a cutoff (e.g. 2026-12-A).');
+    var locked = _dtrApproved(period), settings = _dtrSettings();
+    var data = _dtrRows().filter(function (r) { return String(r['Period']) === period; }).map(function (r) { return _dtrOut(r, locked); });
+    var have = {}; data.forEach(function (d) { have[d.employee] = 1; });
+    var eligible = _dtrEligible().map(function (e) {
+      var s = settings[e.employee] || {};
+      return { employee: e.employee, username: e.username, position: s.position || '', workDays: s.workDays || '', hasDtr: !!have[e.employee] };
+    });
+    return { success: true, period: period, locked: locked, data: data, eligible: eligible, holidays: _dtrHolidays(period),
+             signOffs: _dtrSignOffs(), canEdit: _DTR_EDIT.indexOf(me.role) >= 0, role: me.role };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/** getMyDtrs — the signed-in person's own records (never a draft), newest first. Identity from the token only. */
+function handleGetMyDtrs(params) {
+  try {
+    if (!_dtrOn()) return { success: true, off: true, data: [] };
+    var me = _dtrUser();
+    if (!me) return _dtrRefuse('Sign in again.');
+    var rows = _dtrRows().filter(function (r) { return _dtrSame(r['Username'], me.username) && String(r['Status']) !== DTR_ST.draft; });
+    var out = rows.map(function (r) { return _dtrOut(r, _dtrApproved(String(r['Period']))); })
+      .sort(function (a, b) { return b.period.localeCompare(a.period); }).slice(0, 6);
+    return { success: true, data: out };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/** getDtrForPdf({dtrNo} | {period}) — one record (its owner, or the four roles), or a whole cutoff (the four roles). */
+function handleGetDtrForPdf(params) {
+  try {
+    if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+    var me = _dtrUser();
+    if (!me) return _dtrRefuse('Sign in again.');
+    var viewer = _DTR_VIEW.indexOf(me.role) >= 0;
+    if (params && params.period && !params.dtrNo) {
+      if (!viewer) return _dtrRefuse('Only HR, admin, management and the director can print a whole cutoff.');
+      var p = String(params.period);
+      var list = _dtrRows().filter(function (r) { return String(r['Period']) === p; }).map(function (r) { return _dtrOut(r, false); })
+        .sort(function (a, b) { return a.employee.localeCompare(b.employee); });
+      return { success: true, data: list, signOffs: _dtrSignOffs() };
+    }
+    var r = _dtrFind(params && params.dtrNo);
+    if (!r) return _dtrRefuse('That daily time record was not found.');
+    var own = _dtrSame(r['Username'], me.username) && String(r['Status']) !== DTR_ST.draft;
+    if (!viewer && !own) return _dtrRefuse('This is not your daily time record.');
+    return { success: true, data: [_dtrOut(r, false)], signOffs: _dtrSignOffs() };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/** startDtrs({period}) — hr, director: a draft for every eligible employee who has none yet, prefilled. */
+function handleStartDtrs(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me || _DTR_EDIT.indexOf(me.role) < 0) return _dtrRefuse('Only HR or the director can start daily time records.');
+      var period = String((params && params.period) || '').trim();
+      if (!dtrPeriodRange(period)) return _dtrRefuse('Choose a cutoff (e.g. 2026-12-A).');
+      if (_dtrApproved(period)) return _dtrRefuse('This cutoff\'s payroll is already approved.');
+      var have = {}; _dtrRows().forEach(function (r) { if (String(r['Period']) === period) have[String(r['Employee'])] = 1; });
+      var settings = _dtrSettings(), hol = _dtrHolidays(period), made = [], now = _dtrNow();
+      var seq = _dtrRows().length;
+      _dtrEligible().forEach(function (e) {
+        if (have[e.employee]) return;
+        var s = settings[e.employee] || {};
+        var days = dtrPrefill(period, s.workDays || '', hol), t = dtrTotals(days);
+        seq++;
+        var no = 'DTR-' + period + '-' + ('00' + seq).slice(-3);
+        _dtrPut(null, { 'DTR No': no, 'Period': period, 'Employee': e.employee, 'Username': e.username, 'Position': s.position || '',
+          'Days JSON': JSON.stringify(days), 'Total Hours': t.hours, 'Days Present': t.present, 'Status': DTR_ST.draft,
+          'Prepared By': me.name, 'Prepared At': now, 'Updated By': me.name, 'Updated At': now });
+        _dtrLog(no, 'started', me.name, '', '', _dtrSummary(days));
+        made.push(no);
+      });
+      return { success: true, made: made, message: made.length ? made.length + ' record(s) started.' : 'Everyone already has a record for this cutoff.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** saveDtr({dtrNo, days, position}) — HR while Draft / Correction asked; the director at any stage until locked. */
+function handleSaveDtr(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me || _DTR_EDIT.indexOf(me.role) < 0) return _dtrRefuse('Only HR or the director can change a daily time record.');
+      var r = _dtrFind(params && params.dtrNo);
+      if (!r) return _dtrRefuse('That daily time record was not found.');
+      var period = String(r['Period']), st = String(r['Status']);
+      if (_dtrApproved(period)) return _dtrRefuse('This cutoff\'s payroll is approved — the record is locked.', { locked: true });
+      if (me.role !== 'director' && st !== DTR_ST.draft && st !== DTR_ST.fix) {
+        return _dtrRefuse(st === DTR_ST.filed ? 'Filed with the director — only the director can change it now.' : 'It is ' + st.toLowerCase() + ' — HR can change it only before it is sent, or after a correction is asked.');
+      }
+      var raw; try { raw = typeof params.days === 'string' ? JSON.parse(params.days) : params.days; } catch (e) { return _dtrRefuse('Could not read the days.'); }
+      var clean = _dtrCleanDays(period, raw);
+      if (clean.error) return _dtrRefuse(clean.error);
+      var t = dtrTotals(clean.days), before = _dtrSummary(JSON.parse(String(r['Days JSON'] || '[]')));
+      var pos = params.position != null ? String(params.position).trim().slice(0, 60) : String(r['Position'] || '');
+      var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+      obj['Days JSON'] = JSON.stringify(clean.days); obj['Total Hours'] = t.hours; obj['Days Present'] = t.present; obj['Position'] = pos;
+      obj['Updated By'] = me.name; obj['Updated At'] = _dtrNow();
+      _dtrPut(r.rowIndex, obj);
+      if (pos !== String(r['Position'] || '')) _dtrSaveSetting(String(r['Employee']), String(r['Username']), pos, null);
+      var filled = st === DTR_ST.filed ? _dtrFillPayroll(period, String(r['Employee']), clean.days) : null;
+      _dtrLog(String(r['DTR No']), me.role === 'director' && st === DTR_ST.filed ? 'edited by the director' : 'saved', me.name, '', before, _dtrSummary(clean.days));
+      return { success: true, totals: t, payrollRows: filled, message: filled !== null ? 'Saved — the payroll hours were updated too.' : 'Saved.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** sendDtr({dtrNo}) — HR (or the director): to the employee for confirmation. Refused while the days have problems. */
+function handleSendDtr(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me || _DTR_EDIT.indexOf(me.role) < 0) return _dtrRefuse('Only HR or the director can send a daily time record.');
+      var r = _dtrFind(params && params.dtrNo);
+      if (!r) return _dtrRefuse('That daily time record was not found.');
+      var st = String(r['Status']);
+      if (st !== DTR_ST.draft && st !== DTR_ST.fix) return _dtrRefuse('Only a draft, or one sent back for a correction, can be sent.');
+      if (_dtrApproved(String(r['Period']))) return _dtrRefuse('This cutoff\'s payroll is already approved.');
+      var t = dtrTotals(JSON.parse(String(r['Days JSON'] || '[]')));
+      if (t.problems.length) return _dtrRefuse('Fix ' + t.problems.length + ' day(s) first: ' + t.problems.slice(0, 3).map(function (p) { return p.date + ' ' + p.problem; }).join(' '), { problems: t.problems });
+      var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+      obj['Status'] = DTR_ST.sent; obj['Sent At'] = _dtrNow(); obj['Employee Answer'] = ''; obj['Answered At'] = '';
+      obj['Updated By'] = me.name; obj['Updated At'] = obj['Sent At'];
+      _dtrPut(r.rowIndex, obj);
+      _dtrLog(String(r['DTR No']), 'sent to the employee', me.name, '', st, DTR_ST.sent);
+      return { success: true, status: DTR_ST.sent, message: 'Sent to ' + String(r['Employee']) + '.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** answerDtr({dtrNo, answer: 'confirm'|'correct', note}) — the employee, on their own record only. */
+function handleAnswerDtr(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me) return _dtrRefuse('Sign in again.');
+      var r = _dtrFind(params && params.dtrNo);
+      if (!r || !_dtrSame(r['Username'], me.username)) return _dtrRefuse('This is not your daily time record.');
+      if (String(r['Status']) !== DTR_ST.sent) return _dtrRefuse('This record is not waiting for you (it is ' + String(r['Status']).toLowerCase() + ').');
+      var ans = String((params && params.answer) || ''), note = String((params && params.note) || '').trim().slice(0, 500);
+      if (ans !== 'confirm' && ans !== 'correct') return _dtrRefuse('Confirm it, or ask HR to correct it.');
+      if (ans === 'correct' && !note) return _dtrRefuse('Say what HR should correct.');
+      var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+      obj['Status'] = ans === 'confirm' ? DTR_ST.ok : DTR_ST.fix; obj['Employee Answer'] = ans === 'confirm' ? 'confirmed' : 'correction';
+      obj['Employee Note'] = note; obj['Answered At'] = _dtrNow(); obj['Updated By'] = me.name; obj['Updated At'] = obj['Answered At'];
+      _dtrPut(r.rowIndex, obj);
+      _dtrLog(String(r['DTR No']), ans === 'confirm' ? 'confirmed by the employee' : 'correction asked', me.name, note, DTR_ST.sent, obj['Status']);
+      return { success: true, status: obj['Status'], message: ans === 'confirm' ? 'Confirmed — HR files it with the director.' : 'Sent back to HR with your note.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** fileDtrs({dtrNos}) — HR (or the director): confirmed records go to the director and fill Payroll Hours. */
+function handleFileDtrs(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me || _DTR_EDIT.indexOf(me.role) < 0) return _dtrRefuse('Only HR or the director can file daily time records.');
+      var nos; try { nos = typeof params.dtrNos === 'string' ? JSON.parse(params.dtrNos) : (params.dtrNos || []); } catch (e) { nos = []; }
+      if (!nos.length) return _dtrRefuse('Choose the records to file.');
+      var rows = nos.map(_dtrFind), bad = [];
+      rows.forEach(function (r, i) {
+        if (!r) bad.push(nos[i] + ' was not found');
+        else if (String(r['Status']) !== DTR_ST.ok) bad.push(r['Employee'] + ' is ' + String(r['Status']).toLowerCase() + ', not confirmed');
+        else if (_dtrApproved(String(r['Period']))) bad.push(r['Employee'] + ': the cutoff is approved');
+      });
+      if (bad.length) return _dtrRefuse('Nothing was filed: ' + bad.join('; ') + '.');
+      var now = _dtrNow(), filed = [];
+      rows.forEach(function (r) {
+        var days = JSON.parse(String(r['Days JSON'] || '[]'));
+        var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+        obj['Status'] = DTR_ST.filed; obj['Filed By'] = me.name; obj['Filed At'] = now; obj['Updated By'] = me.name; obj['Updated At'] = now;
+        _dtrPut(r.rowIndex, obj);
+        var n = _dtrFillPayroll(String(r['Period']), String(r['Employee']), days);
+        _dtrLog(String(r['DTR No']), 'filed with the director', me.name, n + ' payroll day(s) written', DTR_ST.ok, DTR_ST.filed);
+        filed.push(String(r['DTR No']));
+      });
+      return { success: true, filed: filed, message: filed.length + ' record(s) filed with the director — their payroll hours are filled in.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** saveDtrSettings({rows: [{employee, position, workDays}], checkedBy?, approvedBy?}) — HR and the director; sign-off names: the director. */
+function handleSaveDtrSettings(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me || _DTR_EDIT.indexOf(me.role) < 0) return _dtrRefuse('Only HR or the director can change these settings.');
+      var rows; try { rows = typeof params.rows === 'string' ? JSON.parse(params.rows) : (params.rows || []); } catch (e) { rows = []; }
+      var known = {}; _dtrEligible().forEach(function (e) { known[e.employee] = e.username; });
+      var n = 0;
+      rows.forEach(function (x) {
+        var emp = String((x && x.employee) || '');
+        if (!known[emp]) return;
+        var wd = dtrWorkDays(x.workDays).map(function (i) { return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]; }).join(',');
+        _dtrSaveSetting(emp, known[emp], String(x.position || '').trim().slice(0, 60), wd);
+        n++;
+      });
+      if (params.checkedBy !== undefined || params.approvedBy !== undefined) {
+        if (me.role !== 'director') return _dtrRefuse('Only the director changes the sign-off names.');
+        var props = PropertiesService.getScriptProperties();
+        if (params.checkedBy !== undefined) props.setProperty('dtrCheckedBy', String(params.checkedBy).trim().slice(0, 60));
+        if (params.approvedBy !== undefined) props.setProperty('dtrApprovedBy', String(params.approvedBy).trim().slice(0, 60));
+      }
+      return { success: true, saved: n, signOffs: _dtrSignOffs(), message: 'Saved.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+/* ═══ end A422 ═══════════════════════════════════════════════════════════════════════════════════════ */
+
 
 function handleGetPayrollEmployees() {
   try {

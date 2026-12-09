@@ -97,6 +97,10 @@ const _PAGIBIG_MANDATORY = 200;
 const INCENTIVES_OUT_OF_PAYROLL_FROM = '2026-11-B';
 const _INC_MIN_CODE_VERSION = 8;          // the Code.gs that stops adding incentives into gross
 let _codeVersion = null;                  // read once by loadPeriod; null = not known yet
+/* A422 — each cutoff's FILED daily time records: { 'LAST, FIRST': { dtrNo, hours: { 'YYYY-MM-DD': h } } }, or null
+   until read (and on a backend before Code.gs v9). Filing writes these hours into Payroll Hours itself; the grid only
+   tags whose hours came from a DTR, and marks a cell the director has typed over. */
+let _dtrByCut = { A: null, B: null };
 function _incInPayroll(period) { return String(period || '') < INCENTIVES_OUT_OF_PAYROLL_FROM; }
 function _incInPayrollCut(cutoff) { return _incInPayroll(_currentYear + '-' + _currentMonth + '-' + cutoff); }
 /** Old backend + a cutoff from the cutover on: saving would put the incentives back into gross. */
@@ -302,6 +306,44 @@ async function loadPeriod() {
   renderPayGrid('A');
   renderPayGrid('B');
   _prefillEmployerShare(periodA, periodB, states.rows);   // A288 — fire-and-forget; never delays the grids
+  _readDtrs(periodA, periodB);                             // A422 — fire-and-forget too; tags the hours grids when it lands
+}
+
+/* A422 — the filed DTRs of both cutoffs, read after the grids draw (never inside the pinned Promise.all above). */
+async function _readDtrs(periodA, periodB) {
+  _dtrByCut = { A: null, B: null };
+  if (typeof apiGetDtrs !== 'function') return;
+  const map = r => {
+    if (!r || !r.success || r.off) return null;
+    const m = {};
+    (r.data || []).filter(d => d.status === 'Filed').forEach(d => {
+      const h = {}; (d.days || []).forEach(x => { h[x.date] = parseFloat(x.hours) || 0; });
+      m[d.employee] = { dtrNo: d.dtrNo, hours: h };
+    });
+    return m;
+  };
+  const [a, b] = await Promise.all([apiGetDtrs(periodA).catch(() => null), apiGetDtrs(periodB).catch(() => null)]);
+  _dtrByCut = { A: map(a), B: map(b) };
+  _dtrDecorate('A');
+  _dtrDecorate('B');
+}
+/** A422 — on the hours grid: a DTR tag on each employee whose record is filed, a dot on any day that differs from it. */
+function _dtrDecorate(cutoff) {
+  const m = _dtrByCut[cutoff], table = document.getElementById('hoursTable' + cutoff);
+  if (!m || !table) return;
+  table.querySelectorAll('tr[data-emp]').forEach(tr => {
+    const rec = m[tr.getAttribute('data-emp')];
+    const first = tr.querySelector('td.sticky');
+    const old = first && first.querySelector('.dh-dtr-tag');
+    if (old) old.remove();
+    tr.querySelectorAll('td.dh-dtr-diff').forEach(td => { td.classList.remove('dh-dtr-diff'); td.removeAttribute('title'); });
+    if (!rec || !first) return;
+    first.insertAdjacentHTML('beforeend', `<span class="dh-dtr-tag" title="Daily time record ${esc(rec.dtrNo)} is filed — these hours came from it">DTR</span>`);
+    tr.querySelectorAll('input.dh-hrs').forEach(inp => {
+      const want = rec.hours[inp.dataset.date] || 0, got = parseFloat(inp.value) || 0;
+      if (Math.abs(want - got) > 0.005) { const td = inp.closest('td'); td.classList.add('dh-dtr-diff'); td.title = 'The DTR says ' + want; }
+    });
+  });
 }
 
 /* A417 — the Code.gs version, the way payroll-books.js reads it. Never rejects; null = unknown, which is
@@ -896,6 +938,7 @@ function renderHoursGrid(cutoff) {
 
   html += `</tbody></table>`;
   container.innerHTML = html;
+  _dtrDecorate(cutoff);   // A422
 }
 
 function _empKey(name) {
@@ -1049,6 +1092,7 @@ function _onHoursInput(input) {
     delete hoursMap[key];
   }
   _recomputeEmpTotals(empName, cutoff);
+  _dtrDecorate(cutoff);   // A422 — the dot follows what the director types
 }
 
 /* A259 — cycle a date through ordinary -> Special 130% -> Regular 200% -> ordinary.

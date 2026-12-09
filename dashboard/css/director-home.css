@@ -171,6 +171,10 @@ body.dh .dh-table-wrap, body.dh #hoursAGrid, body.dh #hoursBGrid, body.dh #payAG
 body.dh .dh-num-in { width: 78px; text-align: right; }
 body.dh .dh-hrs { width: 100%; text-align: center; min-width: 46px; box-sizing: border-box; }
 body.dh td.dh-hrs-cell { padding: 4px 3px; }
+/* A422 — hours from a filed daily time record, and a day the director has typed over */
+body.dh .dh-dtr-tag { display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 999px; font: 700 10px/1.2 var(--hx-text); letter-spacing: .04em; color: var(--hx-ok); background: var(--hx-ok-soft); vertical-align: middle; }
+body.dh td.dh-dtr-diff { position: relative; }
+body.dh td.dh-dtr-diff::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--hx-warn); }
 body.dh .dh-sd-link { font-weight: 700; text-decoration: none; color: var(--dh-navy-text); }
 body.dh .dh-sd-link.prov { font-style: italic; opacity: .75; }
 /* the hours grid: day headers and the quick-fill strip */

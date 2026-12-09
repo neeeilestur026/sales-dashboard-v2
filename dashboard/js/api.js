@@ -153,12 +153,13 @@ function clearApiCache() {
 // five actions POSTed and every other save went out as a GET (payroll hours: a 400 for URL length).
 const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSales', 'saveQuotationPDF', 'submitDailyReport', 'submitAdminDailyReport', 'updateTrackerRow', 'changePassword', 'setTargets', 'addOrder', 'updateOrder', 'deleteOrder', 'addExpense', 'updateExpense', 'deleteExpense', 'addSupplierQuotation', 'updateSupplierQuotation', 'deleteSupplierQuotation', 'uploadSQDocuments', 'updateSQDriveLink', 'addClient', 'updateClient', 'deleteClient', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'updatePaymentRequestStatus', 'markBillPaid', 'saveCashVoucher', 'addInventoryItem', 'updateInventoryItem', 'deleteInventoryItem', 'approveQuotation', 'updateQuotationDriveLink', 'reviseQuotation', 'updatePRPricing', 'finalizeQuotation', 'getQuotationApprovalStatus', 'createSalesOrder', 'updateSOStatus', 'deleteSalesOrder', 'uploadSODocument', 'savePORecord', 'approvePO', 'sendPOEmail', 'sendAdminEmail', 'sendAcctEmail', 'savePOPDF', 'savePRPDF', 'savePricingSubmission', 'forwardPRToPricing', 'applyPricingToPR', 'submitHRDailyReport', 'addCandidate', 'updateCandidate', 'deleteCandidate', 'addHRTask', 'updateHRTask', 'deleteHRTask', 'addEmployee', 'updateEmployee', 'deleteEmployee', 'addLeaveRequest', 'updateLeaveRequest', 'deleteLeaveRequest', 'addPerformanceReview', 'updatePerformanceReview', 'deletePerformanceReview', 'addTrainingProgram', 'updateTrainingProgram', 'deleteTrainingProgram', 'addMemo', 'updateMemo', 'deleteMemo', 'addGrievance', 'updateGrievance', 'deleteGrievance', 'addCampaign', 'updateCampaign', 'deleteCampaign', 'addContentItem', 'updateContentItem', 'deleteContentItem', 'addAccreditation', 'updateAccreditation', 'deleteAccreditation', 'submitAccountingDailyReport', 'addCollection', 'deleteCollection', 'updateCollection', 'saveProfitReport', 'updateProfitReportEntry', 'saveShipment', 'uploadShipmentDoc', 'deleteShipmentDoc', 'advanceShipmentStage', 'restoreShipmentDoc', 'migrateShipmentDocs', 'exportAuditLogCsv', 'archiveHistoryNow', 'backfillHistory', 'savePayrollEmployee', 'deletePayrollEmployee', 'savePayrollHours', 'savePayrollRegister', 'submitPayrollForApproval', 'decidePayrollApproval', 'saveBankAccount', 'addBankTransaction', 'deleteBankTransaction', 'saveDirectorPayable', 'markDirectorPayablePaid', 'unmarkDirectorPayablePaid', 'deleteDirectorPayable', 'savePayrollIncentive', 'voidPayrollIncentive', 'markIncentiveRecorded', 'savePayrollHolidays', 'saveSalaryDeduction', 'attachSalaryDeductionForm', 'activateSalaryDeduction', 'cancelSalaryDeduction', 'voidSalaryDeductionPosting', 'skipSalaryDeductionCutoff',
   'releasePayslips',   // A312
-  'markPayrollPaid', 'savePayrollContributionTables'   // A321
+  'markPayrollPaid', 'savePayrollContributionTables',   // A321
+  'startDtrs', 'saveDtr', 'sendDtr', 'answerDtr', 'fileDtrs', 'saveDtrSettings'   // A422 — daily time records
 ];
 
 // Read-only actions that must always fetch fresh data (use GET, skip cache).
 // Stale cache caused approved quotations to revert to "Pending" on refresh.
-const NO_CACHE_READS = ['getMyPayslips', 'getIncentivesToRecord', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
+const NO_CACHE_READS = ['getMyPayslips', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
 
 /**
  * General-purpose fetch wrapper with caching.
@@ -1328,6 +1329,40 @@ function apiVoidPayrollIncentive(incentiveId, actorName) {
 
 /* A417 — incentives paid outside payroll (from cutoff 2026-11-B): accounting's list, and the mark that
    ties one to the expense that recorded it. */
+/* A422 — daily time records. HR enters, the employee answers (their own only: Code.gs takes who they are from the
+   session), HR files with the director, and a filed record fills Payroll Hours. */
+function apiGetDtrs(period) { return fetchFromAPI({ action: 'getDtrs', period: period }, { noCache: true }); }
+function apiGetMyDtrs() { return fetchFromAPI({ action: 'getMyDtrs' }, { noCache: true }); }
+function apiStartDtrs(period) { return fetchFromAPI({ action: 'startDtrs', period: period }, { noCache: true }); }
+function apiSaveDtr(dtrNo, days, position) {
+  return fetchFromAPI({ action: 'saveDtr', dtrNo: dtrNo, days: JSON.stringify(days || []), position: position }, { noCache: true });
+}
+function apiSendDtr(dtrNo) { return fetchFromAPI({ action: 'sendDtr', dtrNo: dtrNo }, { noCache: true }); }
+function apiAnswerDtr(dtrNo, answer, note) { return fetchFromAPI({ action: 'answerDtr', dtrNo: dtrNo, answer: answer, note: note || '' }, { noCache: true }); }
+function apiFileDtrs(dtrNos) { return fetchFromAPI({ action: 'fileDtrs', dtrNos: JSON.stringify(dtrNos || []) }, { noCache: true }); }
+function apiSaveDtrSettings(p) {
+  const q = { action: 'saveDtrSettings', rows: JSON.stringify((p && p.rows) || []) };
+  if (p && p.checkedBy !== undefined) q.checkedBy = p.checkedBy;
+  if (p && p.approvedBy !== undefined) q.approvedBy = p.approvedBy;
+  return fetchFromAPI(q, { noCache: true });
+}
+/** A422 — open a DTR as a PDF in a new tab: { dtrNo } for one person, { period } for the whole cutoff. Drawn by Flask
+ *  as the signed-in person, so it shows only what their role may see. The tab opens first (a pop-up blocker allows
+ *  that on the click) and is filled when the PDF arrives. */
+async function apiOpenDtrPdf(body) {
+  const win = window.open('', '_blank');
+  try {
+    const resp = await fetch('/payroll/dtr-pdf', { method: 'POST', headers: hxAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body || {}) });
+    if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw new Error(j.message || 'The PDF could not be made.'); }
+    const url = URL.createObjectURL(await resp.blob());
+    if (win) win.location.href = url; else window.open(url, '_blank');
+    return { success: true };
+  } catch (e) {
+    if (win) win.close();
+    return { success: false, message: e.message };
+  }
+}
+
 function apiGetIncentivesToRecord() {
   return fetchFromAPI({ action: 'getIncentivesToRecord' }, { noCache: true });
 }
