@@ -47,3 +47,7 @@
 .hx-payslip-host .hx-ticket-clip.feed.short .hx-stamp  { animation-delay:.6s; }
 .hx-payslip-host:has(.hx-ticket-clip.feed) .hx-led { animation:hxLed .32s linear 5; }
 .hx-payslip-host:has(.hx-ticket-clip.feed.short) .hx-led { animation-iteration-count:2; }
+
+/* A423 — Payslip · Incentive slip: the house segmented control, centred over the printer it feeds */
+.hx-payslip-host .hx-ps-seg { margin:0 auto 8px; }
+.hx-payslip-host .hx-ps-seg .hx-tab:active { transform:scale(.97); transition:transform .1s var(--hx-ease); }

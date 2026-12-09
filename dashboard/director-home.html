@@ -245,7 +245,7 @@
               <button type="button" class="btn-sm primary" onclick="saveRegister('A')">Save Pay A</button>
               <button type="button" class="btn-sm" onclick="exportCutoff('A')">Export PDF</button>
               <button type="button" class="btn-sm" onclick="downloadAllPayslips('A')">Payslips (all)</button>
-              <button type="button" class="btn-sm" onclick="releaseAllPayslips('A')" title="Put every hourly employee's payslip on their own dashboard">Release all</button>
+              <button type="button" class="btn-sm" onclick="releaseAllPayslips('A')" title="Put every hourly employee's payslip on their own dashboard, with the incentive slip when they were given one">Release all</button>
               <button type="button" class="btn-sm" id="submitApprovalABtn" onclick="submitCutoffForApproval('A')">Submit for Approval</button>
               <span id="savePayAMsg" class="save-msg" style="display:none;">Saved</span>
             </div>
@@ -271,7 +271,7 @@
               <button type="button" class="btn-sm primary" onclick="saveRegister('B')">Save Pay B</button>
               <button type="button" class="btn-sm" onclick="exportCutoff('B')">Export PDF</button>
               <button type="button" class="btn-sm" onclick="downloadAllPayslips('B')">Payslips (all)</button>
-              <button type="button" class="btn-sm" onclick="releaseAllPayslips('B')" title="Put every hourly employee's payslip on their own dashboard">Release all</button>
+              <button type="button" class="btn-sm" onclick="releaseAllPayslips('B')" title="Put every hourly employee's payslip on their own dashboard, with the incentive slip when they were given one">Release all</button>
               <button type="button" class="btn-sm" id="submitApprovalBBtn" onclick="submitCutoffForApproval('B')">Submit for Approval</button>
               <span id="savePayBMsg" class="save-msg" style="display:none;">Saved</span>
             </div>
@@ -401,7 +401,7 @@
         </select>
       </div>
       <div class="dh-field">
-        <label for="incReason">Reason <span class="lc">(shows in this employee's history)</span></label>
+        <label for="incReason">Reason <span class="lc">(shows in this employee's history and on their incentive slip)</span></label>
         <input type="text" id="incReason" maxlength="120" placeholder="e.g. no absences for the whole cutoff">
       </div>
       <p class="dh-note">This is paid once, in this cutoff only. It will not carry over to the next one. It adds to gross pay and take-home, and does not change SSS or PhilHealth.</p>

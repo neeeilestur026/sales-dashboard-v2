@@ -18,6 +18,8 @@
  * both here (Earlier/Later). "Download PDF" produces the director's own file through the shared
  * renderer.
  *
+ * A423 — with an incentive, a Payslip · Incentive slip switch picks the slip printed and saved.
+ *
  * MOTION: one load moment. The paper feeds out of the slot once when the card appears (a stepped
  * transform, the way a thermal printer advances), the LED blinks while it does, then the stamp
  * lands. Earlier/Later replays a shorter feed because it answers a click. The settled state is the
@@ -25,7 +27,7 @@
  */
 (function () {
   const CARD = 'myPayslipCard';
-  let rows = [], idx = 0;
+  let rows = [], idx = 0, view = 'pay';   // A423 — 'pay' | 'inc'
 
   function esc(v) { return hxEsc(v); }
   function cssOnce() {
@@ -53,14 +55,19 @@
     if (!r || !r.slip || !r.slip.s) { el.style.display = 'none'; el.innerHTML = ''; return; }
     const stamp = when(r.releasedAt);
     const pr = r.slip.pr || { label: r.period, range: '' };
+    const hasInc = typeof hxHasIncentiveSlip === 'function' && hxHasIncentiveSlip(r.slip.s);
+    if (!hasInc) view = 'pay';
+    const foot = { footer: 'Released ' + stamp + (r.releasedBy ? ' by ' + r.releasedBy : '') };
+    const tab = (v, label) => `<button type="button" role="tab" class="hx-tab${view === v ? ' active' : ''}" aria-selected="${view === v}" data-view="${v}">${label}</button>`;
     el.classList.add('hx-payslip-host');
     el.innerHTML = `
       <div class="hx-head"><h2>My payslip</h2><span class="hx-meta">${esc(pr.label || r.period)}</span>
         <div class="hx-actions"><button type="button" class="btn btn-sm" data-pdf>Download PDF</button><a href="my-payslips.html" class="btn btn-sm">All my payslips</a></div></div>
+      ${hasInc ? `<div class="hx-seg hx-ps-seg" role="tablist" aria-label="Which slip">${tab('pay', 'Payslip')}${tab('inc', 'Incentive slip')}</div>` : ''}
       <div class="hx-printer" aria-hidden="true"><span class="hx-led"></span><span class="hx-slit"></span></div>
       <div class="hx-ticket-clip">
         <div class="hx-ticket">
-          ${hxPayslipHtml(r.slip.s, pr, { footer: 'Released ' + stamp + (r.releasedBy ? ' by ' + r.releasedBy : '') })}
+          ${view === 'inc' ? hxIncentiveSlipHtml(r.slip.s, pr, foot) : hxPayslipHtml(r.slip.s, pr, foot)}
           <div class="hx-stamp">Released<small>${esc(stamp)}</small></div>
         </div>
       </div>
@@ -75,11 +82,22 @@
         const next = idx + Number(b.dataset.step);
         if (next < 0 || next >= rows.length) return;
         idx = next;
+        view = 'pay';
         render(el, false);
       });
     });
     el.querySelectorAll('[data-pdf]').forEach(b => {
-      b.addEventListener('click', () => { if (typeof hxPayslipDownload === 'function') hxPayslipDownload(rows[idx]); });
+      b.addEventListener('click', () => {
+        if (view === 'inc' && typeof hxIncentiveSlipDownload === 'function') hxIncentiveSlipDownload(rows[idx]);
+        else if (typeof hxPayslipDownload === 'function') hxPayslipDownload(rows[idx]);
+      });
+    });
+    el.querySelectorAll('.hx-ps-seg .hx-tab').forEach(b => {   // A423 — the click prints the other slip
+      b.addEventListener('click', () => {
+        if (b.dataset.view === view) return;
+        view = b.dataset.view === 'inc' ? 'inc' : 'pay';
+        render(el, false);
+      });
     });
     const clip = el.querySelector('.hx-ticket-clip');
     clip.classList.add('feed');
@@ -102,7 +120,7 @@
       const res = await apiGetMyPayslips();
       if (!res || !res.success) return;              // signed out, old backend or unreachable — silent
       rows = todays(res.data);
-      idx = 0;
+      idx = 0; view = 'pay';
       if (!rows.length) return;
       cssOnce();
       render(el, true);
@@ -111,5 +129,5 @@
 
   document.addEventListener('DOMContentLoaded', function () { setTimeout(load, 400); });
   window.reloadMyPayslips = load;
-  window.__myPayslipRender = function (el, list) { rows = todays(list); idx = 0; cssOnce(); render(el, true); };   // tests
+  window.__myPayslipRender = function (el, list) { rows = todays(list); idx = 0; view = 'pay'; cssOnce(); render(el, true); };   // tests
 })();

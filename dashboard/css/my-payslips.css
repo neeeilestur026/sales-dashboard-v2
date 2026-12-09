@@ -20,8 +20,18 @@ body.mp .mp-chev { color: var(--hx-ink-3); transition: transform .15s var(--hx-e
 body.mp .mp-row[aria-expanded="true"] .mp-chev { transform: rotate(180deg); }
 body.mp .mp-pdf { align-self: center; white-space: nowrap; }
 body.mp .mp-slip { padding: 10px 0 4px; }
+/* A423 — incentive chip; two receipts side by side (stacked on a phone) */
+body.mp .mp-mid { display: flex; align-items: center; gap: 8px; min-width: 0; }
+body.mp .mp-inc { flex: none; padding: 2px 8px; border-radius: var(--hx-r-pill); background: var(--hx-inset); color: var(--hx-ink-2);
+  font: 600 11.5px/1.5 var(--hx-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.mp .mp-slip.two:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; }
+body.mp .mp-col { min-width: 0; }
+body.mp .mp-incbar { display: flex; justify-content: center; padding: 2px 0 6px; }
 body.mp .mp-slip[hidden] { display: none; }
 @media (max-width: 720px) {
   body.mp .mp-row { grid-template-columns: 80px minmax(0, 1fr) auto 14px; }
   body.mp .mp-rel { display: none; }
+  body.mp .mp-slip.two:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
+body.mp .mp-slip.two .hx-ticket-clip { padding: 0 8px 14px; }
+@media (max-width: 960px) { body.mp .mp-mid:has(.mp-inc) .mp-range { display: none; } }
