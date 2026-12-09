@@ -548,6 +548,23 @@ function prIsOpen(r) {
    the footer's total stays at index 3 and only the span moves. */
 const PR_COLS = 9;
 
+/* A421 — Neil, 9 Dec 2026: "PRF-2026-124 should be in USD, not in peso". A foreign request is owed in the supplier's
+   currency (A222), but the list printed every amount with ₱: USD 5,776.16 read as ₱5,776.16. Each request now shows in
+   its own currency with the peso estimate under it, and the totals add pesos: the estimate for a foreign request, or
+   what the bank actually settled once it is paid (debited less the bank charge, as markPaymentRequestPaid books it). */
+function prCurOf(r) { return flowPrAmountCur(r); }   // the currency the amount is really in (older rows: pesos under a foreign code)
+function prPhpValue(r) {
+  if (prCurOf(r) === 'PHP') return flowNum(r.amount);
+  const debited = flowNum(r.actualDebitedPHP);
+  return debited > 0 ? debited - flowNum(r.bankChargePHP) : flowNum(r.amountPHPEst);
+}
+function prAmountCell(r) {
+  const cur = prCurOf(r), coded = String((r && r.currency) || 'PHP').toUpperCase();
+  if (cur === 'PHP') return flowMoney(r.amount, 'PHP') + (coded !== 'PHP' ? `<div class="pr-amt-php">entered in pesos (${flowEsc(coded)} order)</div>` : '');
+  const php = prPhpValue(r), paid = flowNum(r.actualDebitedPHP) > 0;
+  return flowMoney(r.amount, cur) + (php > 0 ? `<div class="pr-amt-php">${paid ? '' : '≈ '}${flowMoney(php, 'PHP')}${paid ? ' paid' : ' est.'}</div>` : '');
+}
+
 function prHead() {
   return `<thead><tr><th>PR No</th><th>PO</th><th>Payee</th><th class="num">Amount</th><th>Portion</th><th>Status</th><th>Approvals</th><th>PDF</th><th></th></tr></thead>`;
 }
@@ -578,7 +595,7 @@ function renderPRs() {
   const { open, history } = flowLedgerSplit(rows, prIsOpen);
 
   const openTable = open.length
-    ? `<table class="flow-table">${prHead()}<tbody>${open.map(prRow).join('')}${flowLedgerFootRow([{ at: 3, value: flowMoney(open.reduce((t, r) => t + flowNum(r.amount), 0), 'PHP') }], PR_COLS)}</tbody></table>`
+    ? `<table class="flow-table">${prHead()}<tbody>${open.map(prRow).join('')}${flowLedgerFootRow([{ at: 3, value: flowMoney(open.reduce((t, r) => t + prPhpValue(r), 0), 'PHP') }], PR_COLS)}</tbody></table>`
     : '<p class="flow-empty">No open payment requests in this period.</p>';
   const histTable = history.length
     ? `<table class="flow-table">${prHead()}<tbody>${history.map(prRow).join('')}</tbody></table>` : '';
@@ -590,7 +607,7 @@ function renderPRs() {
         title: 'Paid & rejected requests',
         count: history.length,
         subtotalLabel: 'paid',
-        subtotal: history.filter(r => String(r.status) === 'Paid').reduce((t, r) => t + flowNum(r.amount), 0),
+        subtotal: history.filter(r => String(r.status) === 'Paid').reduce((t, r) => t + prPhpValue(r), 0),   // A421 — pesos
         tableHtml: histTable
       });
   prUpdateKpis(open);
@@ -605,7 +622,7 @@ function prUpdateKpis(open) {
   set('kpiMgmt', (open || []).filter(r => st(r) === 'pending management' || st(r) === 'pending final').length);
   set('kpiDir', (open || []).filter(r => st(r) === 'pending director').length);
   set('kpiApproved', (open || []).filter(r => st(r) === 'approved').length);
-  set('kpiOpenVal', flowMoney((open || []).reduce((t, r) => t + flowNum(r.amount), 0), 'PHP'));
+  set('kpiOpenVal', flowMoney((open || []).reduce((t, r) => t + prPhpValue(r), 0), 'PHP'));   // A421 — pesos, foreign at the estimate
   const sub = document.getElementById('kpiOpenValSub');
   if (sub) sub.textContent = (open || []).length + ' open request(s)';
   set('kpiPaidCount', prList.filter(r => String(r.status) === 'Paid').length);
@@ -620,7 +637,7 @@ function prRow(r) {
     r.paidBy ? 'Paid ✓' : '']
     .filter(Boolean).join(' · ') || '<span style="color:var(--hx-ink-3);">—</span>';
   return `<tr><td>${flowEsc(r.prNo)}</td><td>${flowEsc(r.poNo)}</td><td>${flowEsc(r.payee)}</td>
-    <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${prPortionCell(r)}</td>
+    <td class="num">${prAmountCell(r)}</td><td>${prPortionCell(r)}</td>
     <td>${flowStatusBadge(st)}${note}</td>
     <td style="font-size:0.74rem;color:var(--hx-ink-2);">${appr}</td>
     <td>${r.pdfLink ? `<a href="${flowEsc(r.pdfLink)}" target="_blank" class="link-btn">View</a>` : '<span style="color:var(--hx-ink-3);">—</span>'}</td>

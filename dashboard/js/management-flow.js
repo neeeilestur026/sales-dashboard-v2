@@ -8,7 +8,8 @@
    ═══════════════════════════════════════════════ */
 
 function _mfe(s) { return hxEsc(s); }
-function _mfm(v) { return (typeof flowMoney === 'function') ? flowMoney(v, 'PHP') : '₱' + Number(v || 0).toFixed(2); }
+function _mfCur(x) { return typeof flowPrAmountCur === 'function' ? flowPrAmountCur(x) : String((x && x.currency) || 'PHP').toUpperCase(); }   // A421
+function _mfm(v, cur) { const c = String(cur || 'PHP').toUpperCase(); return (typeof flowMoney === 'function') ? flowMoney(v, c) : (c === 'PHP' ? '₱' : c + ' ') + Number(v || 0).toFixed(2); }   // A421 — in its own currency
 function _mfn(v) { return hxNum(v); }
 
 let mfPrByNo = {};   // A183: prNo → pricing record, for the quotation approval review
@@ -156,14 +157,14 @@ async function mfLoadApprovals() {
     const pRows = pos.map(x => `<tr>
       <td><span class="flow-badge b-pending">Purchase Order</span></td>
       <td>${_mfe(x.poNo)}</td><td>${_mfe(x.supplier)}</td>
-      <td class="num">${_mfm(x.total)} ${_mfe(x.currency || '')}</td>
+      <td class="num">${_mfm(x.total, x.currency)}</td>
       <td class="num" style="white-space:nowrap;">
         <button class="link-btn" onclick="mfApprove('approvePO','${_mfe(x.poNo)}','poNo')">Approve</button>
         <button class="link-btn del-btn" onclick="mfReject('rejectPO','${_mfe(x.poNo)}','poNo')">Reject</button></td></tr>`).join('');
     const prRows = prs.map(x => `<tr>
       <td><span class="flow-badge b-pending">Payment Req</span></td>
       <td>${_mfe(x.prNo)}</td><td>${_mfe(x.payee || x.supplier)}</td>
-      <td class="num">${_mfm(x.amount)}</td>
+      <td class="num">${_mfm(x.amount, _mfCur(x))}${_mfCur(x) !== 'PHP' && Number(x.amountPHPEst) > 0 ? `<div style="font-size:0.72rem;color:var(--hx-ink-3);">≈ ${_mfm(x.amountPHPEst)} est.</div>` : ''}</td>
       <td class="num" style="white-space:nowrap;">
         <button class="link-btn" onclick="mfApprove('approvePaymentRequest','${_mfe(x.prNo)}','prNo')">Approve</button>
         <button class="link-btn del-btn" onclick="mfReject('rejectPaymentRequest','${_mfe(x.prNo)}','prNo')">Reject</button></td></tr>`).join('');

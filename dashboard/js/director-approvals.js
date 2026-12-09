@@ -25,7 +25,8 @@ function _daCommLive() {
 }
 
 function _dae(s) { return hxEsc(s); }
-function _dam(v) { return (typeof flowMoney === 'function') ? flowMoney(v, 'PHP') : '₱' + Number(v || 0).toFixed(2); }
+function _daCur(x) { return typeof flowPrAmountCur === 'function' ? flowPrAmountCur(x) : String((x && x.currency) || 'PHP').toUpperCase(); }   // A421
+function _dam(v, cur) { const c = String(cur || 'PHP').toUpperCase(); return (typeof flowMoney === 'function') ? flowMoney(v, c) : (c === 'PHP' ? '₱' : c + ' ') + Number(v || 0).toFixed(2); }   // A421 — in its own currency
 /** A407 — "Wed 26 Nov" from a yyyy-mm-dd day (the visit's own day, not a moment, so read in UTC). */
 const _DA_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], _DA_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function _daDay(ymd) {
@@ -116,7 +117,7 @@ async function daLoad() {
       <td class="da-type"><span class="flow-badge b-pending">Payment Req</span></td>
       <td class="da-no">${_dae(x.prNo)}</td>
       <td class="da-who">${_dae(x.payee || x.supplier)}</td>
-      <td class="da-amt num">${_dam(x.amount)}</td>
+      <td class="da-amt num">${_dam(x.amount, _daCur(x))}${_daCur(x) !== 'PHP' && Number(x.amountPHPEst) > 0 ? `<div class="da-sub">≈ ${_dam(x.amountPHPEst)} est.</div>` : ''}</td>
       <td class="da-age">${_daAge(x.acctApprovedAt || x.createdAt)}</td>
       <td class="da-act">
         <button class="link-btn" onclick="daApprove('approvePaymentRequest','${_dae(x.prNo)}','prNo')">Approve</button>
