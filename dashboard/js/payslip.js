@@ -33,6 +33,7 @@ const HX_PAYSLIP_CSS = `
 .payslip .ps-sign { margin-top:22px; font-size:9px; text-align:center; }
 .payslip .ps-sign .ln { border-top:1px solid #000; margin:0 6px; padding-top:2px; }
 .payslip .ps-foot { text-align:center; font-size:8px; color:#333; margin-top:8px; }
+.payslip .ps-how { text-align:center; font-size:9px; margin-top:4px; }
 `;
 
 /* The director page's peso(), copied exactly (locale undefined) so both renders format alike. */
@@ -40,6 +41,22 @@ function hxPeso(value) {
   return '₱' + (Number(value) || 0).toLocaleString(undefined, {
     minimumFractionDigits: 2, maximumFractionDigits: 2
   });
+}
+
+/* A423 — the paper both receipts share: the company head with the document's name, who and when; and
+   the signature line with the footer. */
+function hxSlipHead(doc, s, pr) {
+  return `<div class="ps-head"><div class="ps-co">H.O ESTUR CORPORATION</div>
+      <img class="ps-logo" src="${location.origin}/images/logo-login-2x.png" alt="" onerror="this.style.display='none'">
+      <div class="ps-doc">${doc}</div></div>
+    <div class="ps-sep"></div>
+    <div class="ps-kv"><b>Employee:</b> ${hxEscBlank(s.empName)}</div>
+    <div class="ps-kv"><b>Period:</b> ${hxEscBlank(pr.label)}</div>
+    <div class="ps-kv"><b>Coverage:</b> ${hxEscBlank(pr.range)}</div>`;
+}
+function hxSlipTail(s, footer, what) {
+  return `<div class="ps-sign"><div class="ln">Received by &mdash; ${hxEscBlank(s.empName)}</div></div>
+    <div class="ps-foot">${hxEscBlank(footer)}<br>System-generated ${what}</div>`;
 }
 
 function hxPayslipHtml(s, pr, opts) {
@@ -111,13 +128,7 @@ function hxPayslipHtml(s, pr, opts) {
       ? String(s.wtaxNote).split('\n').filter(Boolean)
           .map(l => `<tr><td class="ps-note" colspan="2">${hxEscBlank(l)}</td></tr>`).join('') : '');
   return `<div class="payslip">
-    <div class="ps-head"><div class="ps-co">H.O ESTUR CORPORATION</div>
-      <img class="ps-logo" src="${location.origin}/images/logo-login-2x.png" alt="" onerror="this.style.display='none'">
-      <div class="ps-doc">PAYSLIP</div></div>
-    <div class="ps-sep"></div>
-    <div class="ps-kv"><b>Employee:</b> ${hxEscBlank(s.empName)}</div>
-    <div class="ps-kv"><b>Period:</b> ${hxEscBlank(pr.label)}</div>
-    <div class="ps-kv"><b>Coverage:</b> ${hxEscBlank(pr.range)}</div>
+    ${hxSlipHead('PAYSLIP', s, pr)}
     ${s.isFixed
       ? `<div class="ps-kv"><b>Rate:</b> ${hxPeso(s.fixedAmount)} fixed / cutoff</div>
          <div class="ps-kv" style="font-weight:700;">FIXED SALARY &mdash; hours not applied</div>`
@@ -156,8 +167,66 @@ function hxPayslipHtml(s, pr, opts) {
     <div class="ps-sep"></div>
     <table class="ps-t ps-net-t"><tbody><tr><td class="l">NET PAY</td><td class="r">${hxPeso(s.netPay)}</td></tr></tbody></table>
     <div class="ps-sep"></div>
-    <div class="ps-sign"><div class="ln">Received by &mdash; ${hxEscBlank(s.empName)}</div></div>
-    <div class="ps-foot">${hxEscBlank(footer)}<br>System-generated payslip</div>
+    ${hxSlipTail(s, footer, 'payslip')}
+  </div>`;
+}
+
+/* A423 — THE INCENTIVE SLIP, released in the payslip's own row (drawn from s.incentiveItems in the
+ * stored JSON, so no backend change). Every type prints, given or not (Code.gs order), with what each
+ * entry was for, the total, and how it is paid (outside payroll from 2026-11-B, A417). Older slips
+ * fall back to the A398 per-type lines; one released before A398 gets no incentive slip. */
+const HX_INCENTIVE_TYPES = ['Perfect Attendance', 'Sales Incentive', 'Performance Bonus', 'Commission', 'Referral', 'Other'];
+
+/* What an entry was for. A note naming an INC- id is the office's correction trail: never printed. */
+function hxIncentiveReason(v) {
+  const t = String(v || '').replace(/\s+/g, ' ').trim();
+  return /\bINC-\d/.test(t) ? '' : t;
+}
+
+/* The entries: A423 items, else the A398 lines (outside, else inside payroll). [] = no slip. */
+function hxIncentiveItems(s) {
+  if (!s) return [];
+  const pos = l => l && (Number(l.amount) || 0) > 0;
+  const tidy = l => ({ category: String(l.category || '').trim() || 'Other', amount: Number(l.amount) || 0,
+                       reason: hxIncentiveReason(l.reason) });
+  if (Array.isArray(s.incentiveItems) && s.incentiveItems.some(pos)) return s.incentiveItems.filter(pos).map(tidy);
+  if ((Number(s.incentiveOutside) || 0) > 0) return (s.incentiveOutsideLines || []).filter(pos).map(tidy);
+  if ((Number(s.incentive) || 0) > 0) return (s.incentiveLines || []).filter(pos).map(tidy);
+  return [];
+}
+function hxHasIncentiveSlip(s) { return hxIncentiveItems(s).length > 0; }
+function hxIncentiveTotal(s) {
+  return Math.round(hxIncentiveItems(s).reduce((t, l) => t + l.amount, 0) * 100) / 100;
+}
+
+function hxIncentiveSlipHtml(s, pr, opts) {
+  const footer = (opts && opts.footer) || ('Generated ' + new Date().toLocaleString('en-PH'));
+  const items = hxIncentiveItems(s);
+  const row = (label, val, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td class="l">${hxEscBlank(label)}</td><td class="r">${hxPeso(val)}</td></tr>`;
+  const note = t => `<tr><td class="ps-note" colspan="2">${hxEscBlank(t)}</td></tr>`;
+  const types = HX_INCENTIVE_TYPES.concat(items.map(l => l.category).filter((c, i, a) => HX_INCENTIVE_TYPES.indexOf(c) === -1 && a.indexOf(c) === i));
+  const lines = types.map(t => {
+    const mine = items.filter(l => l.category === t);
+    const sum = Math.round(mine.reduce((x, l) => x + l.amount, 0) * 100) / 100;
+    // two entries of one type: a sub-line each with its amount; a lone entry: only its reason
+    const subs = mine.length > 1
+      ? mine.map(l => note((l.reason || t) + ' · ' + hxPeso(l.amount))).join('')
+      : (mine.length && mine[0].reason ? note(mine[0].reason) : '');
+    return row(t, sum) + subs;
+  }).join('');
+  const separate = (Number(s.incentiveOutside) || 0) > 0;
+  return `<div class="payslip incslip">
+    ${hxSlipHead('INCENTIVE SLIP', s, pr)}
+    <div class="ps-sep"></div>
+    <div class="ps-sec">Incentives</div>
+    <table class="ps-t"><tbody>${lines}</tbody></table>
+    <div class="ps-sep"></div>
+    <table class="ps-t ps-net-t"><tbody><tr><td class="l">TOTAL INCENTIVE</td><td class="r">${hxPeso(hxIncentiveTotal(s))}</td></tr></tbody></table>
+    <div class="ps-kv ps-how">${separate
+      ? 'Paid separately, not included in your payslip.'
+      : 'Included in your payslip for this cutoff (gross pay).'}</div>
+    <div class="ps-sep"></div>
+    ${hxSlipTail(s, footer, 'incentive slip')}
   </div>`;
 }
 
@@ -299,4 +368,14 @@ function hxPayslipDownload(row) {
   const safe = String(s.empName || row.employee || 'payslip').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
   const footer = 'Released ' + String(row.releasedAt || '').slice(0, 16) + (row.releasedBy ? ' by ' + row.releasedBy : '');
   hxRenderPayslipPdf(hxPayslipHtml(s, pr, { footer }), 'Payslip_' + safe + '_' + String(row.period || '') + '.pdf', true);
+}
+
+/* A423 — the same row's incentive slip, as its own one-receipt PDF. */
+function hxIncentiveSlipDownload(row) {
+  if (!row || !row.slip || !row.slip.s || !hxHasIncentiveSlip(row.slip.s)) return;
+  const s = row.slip.s, pr = row.slip.pr || { label: row.period, range: '' };
+  const safe = String(s.empName || row.employee || 'incentive').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
+  const footer = 'Released ' + String(row.releasedAt || '').slice(0, 16) + (row.releasedBy ? ' by ' + row.releasedBy : '');
+  hxRenderPayslipPdf(hxIncentiveSlipHtml(s, pr, { footer }), 'Incentive_Slip_' + safe + '_' + String(row.period || '') + '.pdf', true,
+    { what: 'incentive slip' });
 }

@@ -6,6 +6,8 @@
  * js/payslip.js from the released figures, so it is the director's payslip to the glyph — and the
  * PDF button produces the director's own file through the shared renderer.
  *
+ * A423 — a cutoff with an incentive says so and opens both receipts.
+ *
  * MOTION answers the click only: opening a receipt feeds it out with the short printer step; the
  * page itself has no entrance animation. The settled state is the base rule (reduced motion).
  */
@@ -37,23 +39,25 @@
     const half = String(r.period || '').slice(-1);
     const stamp = when(r.releasedAt);
     const range = String(pr.range || '').replace(/\s+to\s+/, ' – ');
+    const hasInc = typeof hxHasIncentiveSlip === 'function' && hxHasIncentiveSlip(s);
+    const foot = { footer: 'Released ' + stamp + (r.releasedBy ? ' by ' + r.releasedBy : '') };
+    const ticket = html => `<div class="hx-ticket-clip"><div class="hx-ticket">${html}<div class="hx-stamp">Released<small>${esc(stamp)}</small></div></div></div>`;
     return `
       <div class="mp-item">
         <div class="mp-line">
           <button type="button" class="mp-row" aria-expanded="false" data-period="${esc(r.period)}">
             <span class="mp-cut">${half === 'A' ? '1st cutoff' : '2nd cutoff'}</span>
-            <span class="mp-range hx-dim">${esc(range)}</span>
+            <span class="mp-mid"><span class="mp-range hx-dim">${esc(range)}</span>${hasInc ? `<span class="mp-inc">Incentive ${hxPeso(hxIncentiveTotal(s))}</span>` : ''}</span>
             <span class="mp-net num">${hxPeso(s.netPay)}</span>
             <span class="mp-rel hx-meta">Released ${esc(stamp)}</span>
             ${CHEV}
           </button>
           <button type="button" class="btn btn-sm mp-pdf" data-period="${esc(r.period)}" title="Download this payslip as PDF">PDF</button>
         </div>
-        <div class="hx-payslip-host mp-slip" hidden>
-          <div class="hx-ticket-clip"><div class="hx-ticket">
-            ${hxPayslipHtml(s, pr, { footer: 'Released ' + stamp + (r.releasedBy ? ' by ' + r.releasedBy : '') })}
-            <div class="hx-stamp">Released<small>${esc(stamp)}</small></div>
-          </div></div>
+        <div class="hx-payslip-host mp-slip${hasInc ? ' two' : ''}" hidden>
+          <div class="mp-col">${ticket(hxPayslipHtml(s, pr, foot))}</div>
+          ${hasInc ? `<div class="mp-col">${ticket(hxIncentiveSlipHtml(s, pr, foot))}
+            <div class="mp-incbar"><button type="button" class="btn btn-sm mp-incpdf" data-period="${esc(r.period)}">Download incentive slip PDF</button></div></div>` : ''}
         </div>
       </div>`;
   }
@@ -83,12 +87,19 @@
         const open = !!slip.hidden;
         slip.hidden = !open;
         btn.setAttribute('aria-expanded', String(open));
-        const clip = slip.querySelector('.hx-ticket-clip');
-        if (clip) { clip.classList.remove('feed', 'short'); if (open) { void clip.offsetWidth; clip.classList.add('feed', 'short'); } }
+        const clips = slip.querySelectorAll ? Array.prototype.slice.call(slip.querySelectorAll('.hx-ticket-clip')) : [slip.querySelector('.hx-ticket-clip')];
+        clips.forEach(clip => { if (clip) { clip.classList.remove('feed', 'short'); if (open) { void clip.offsetWidth; clip.classList.add('feed', 'short'); } } });
       });
     });
     pdfs.forEach((btn, i) => {
       btn.addEventListener('click', (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); if (typeof hxPayslipDownload === 'function') hxPayslipDownload(rows[i]); });
+    });
+    // A423 — by period: only some rows carry an incentive slip
+    el.querySelectorAll('.mp-incpdf').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r = rows.filter(x => String(x.period) === String(btn.dataset ? btn.dataset.period : btn.period))[0];
+        if (r && typeof hxIncentiveSlipDownload === 'function') hxIncentiveSlipDownload(r);
+      });
     });
   }
 

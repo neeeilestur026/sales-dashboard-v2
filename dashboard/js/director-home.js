@@ -190,6 +190,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 // ── Tab switching ─────────────────────────────────────────────
 const _TAB_MAP = { ee: 'EE', hoursA: 'HoursA', payA: 'PayA', hoursB: 'HoursB', payB: 'PayB', thirteenth: 'Thirteenth', deductions: 'Deductions' };
 // A285 — the payslip download glyph, as an icon rather than a "⬇" that fell back to whatever font had it.
+/* A423 — the incentive slip's download: a ribbon, so it never reads as a second payslip button */
+const _ICO_INC = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/></svg>';
 const _ICO_DL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>';
 // A312 — release to the employee's dashboard (a paper plane, same stroke as the download glyph).
 const _ICO_SEND = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>';
@@ -984,6 +986,11 @@ function _computePaySlip(emp, cutoff) {
     // A417 — from the cutover an incentive is paid outside payroll: the payslip says so instead of adding it
     incentiveOutside: e.incentiveOutside || 0,
     incentiveOutsideLines: e.incentiveOutside > 0 ? _incentiveLinesFor(empName, cutoff) : [],
+    /* A423 — each entry, for the incentive slip released in the same row: its type, amount and what it
+       was for (never the office's correction notes, hxIncentiveReason). */
+    incentiveItems: (e.incentive > 0 || e.incentiveOutside > 0)
+      ? _incentiveItemsFor(empName, cutoff).map(it => ({ category: it.category, amount: it.amount, reason: typeof hxIncentiveReason === 'function' ? hxIncentiveReason(it.reason) : '' }))
+      : [],
     pagibig, sss, philhealth, advances, wtax, salaryDeduction, salaryDeductionLines,
     totalDed, netPay: grossPay - totalDed,
     // A412 — how the tax was reached, printed under it and released with the slip
@@ -1029,13 +1036,32 @@ function downloadPayslip(empName, cutoff) {
   _renderPayslipPdf(_payslipHtml(emp, cutoff), fn, true);
 }
 
+/* A423 — one employee's incentive slip for a cutoff, drawn from the same figures as the payslip. */
+function _incentiveSlipHtml(emp, cutoff) {
+  const s = _computePaySlip(emp, cutoff);
+  return hxHasIncentiveSlip(s) ? hxIncentiveSlipHtml(s, _payslipPeriod(cutoff)) : '';
+}
+function downloadIncentiveSlip(empName, cutoff) {
+  if (!_currentYear || !_currentMonth) { alert('Load a period first.'); return; }
+  const emp = _employees.find(e => (e.lastName + ', ' + e.firstName) === empName);
+  if (!emp) { alert('Employee not found.'); return; }
+  const html = _incentiveSlipHtml(emp, cutoff);
+  if (!html) { alert('No incentive for ' + empName + ' in this cutoff.'); return; }
+  const fn = 'Incentive_Slip_' + (emp.lastName + '_' + emp.firstName).replace(/[^a-z0-9]/gi, '_') +
+    '_' + _currentYear + '-' + _currentMonth + '_' + cutoff + '.pdf';
+  _renderPayslipPdf(html, fn, true, { what: 'incentive slip' });
+}
+
 // Download all active employees' payslips for a cutoff as one multi-page PDF (one per page).
+// A423 — an employee given an incentive has the incentive slip on the page right after the payslip.
 function downloadAllPayslips(cutoff) {
   if (!_currentYear || !_currentMonth) { alert('Load a period first.'); return; }
   const list = _employees || [];
   if (!list.length) { alert('No employees to generate payslips for.'); return; }
-  const html = list.map((emp, i) =>
-    `<div style="${i < list.length - 1 ? 'page-break-after:always;' : ''}">${_payslipHtml(emp, cutoff)}</div>`).join('');
+  const pages = [];
+  list.forEach(emp => { pages.push(_payslipHtml(emp, cutoff)); const inc = _incentiveSlipHtml(emp, cutoff); if (inc) pages.push(inc); });
+  const html = pages.map((pg, i) =>
+    `<div style="${i < pages.length - 1 ? 'page-break-after:always;' : ''}">${pg}</div>`).join('');
   const fn = 'Payslips_' + _currentYear + '-' + _currentMonth + '_' + cutoff + '.pdf';
   _renderPayslipPdf(html, fn, false);
 }
@@ -1048,7 +1074,8 @@ function downloadAllPayslips(cutoff) {
  * Releasing again simply overwrites the cutoff's row, so a correction is one more click. */
 function _releaseBtn(empName, cutoff) {
   const rel = (cutoff === 'A' ? _releasedA : _releasedB)[empName];
-  const title = rel ? 'Released ' + rel + ' — click to release again' : 'Release to ' + empName + "'s dashboard";
+  const incSlip = _incentiveItemsFor(empName, cutoff).length ? ' (with the incentive slip)' : '';   // A423
+  const title = rel ? 'Released ' + rel + incSlip + ' — click to release again' : 'Release to ' + empName + "'s dashboard" + incSlip;
   return `<button class="btn-sm xs${rel ? ' released' : ''}" title="${esc(title)}" onclick="releasePayslip(${_jsArg(empName)},'${cutoff}')">${_ICO_SEND}</button>`;
 }
 function _releaseRows(list, cutoff) {
@@ -1385,7 +1412,9 @@ function renderPayGrid(cutoff) {
       <td class="num computed" id="wtax_${cutoff}_${k}" title="${esc(_wtaxTip(cutoff, d))}">${_wtaxInner(d)}</td>
       <td class="num computed" id="totalDed_${cutoff}_${k}">${peso(totalDed)}</td>
       <td class="num highlight" id="netPay_${cutoff}_${k}">${peso(netPay)}</td>
-      <td class="ps-actions"><button class="btn-sm xs" title="Download payslip PDF" onclick="downloadPayslip(${_jsArg(empName)},'${cutoff}')">${_ICO_DL}</button>${_isFixedPay(emp) ? '' : _releaseBtn(empName, cutoff)}</td>
+      <td class="ps-actions"><button class="btn-sm xs" title="Download payslip PDF" onclick="downloadPayslip(${_jsArg(empName)},'${cutoff}')">${_ICO_DL}</button>${
+        /* A423 — only for someone given an incentive this cutoff, fixed salary included (their slip is downloaded, never released) */
+        _incentiveItemsFor(empName, cutoff).length ? `<button class="btn-sm xs" title="Download incentive slip PDF" onclick="downloadIncentiveSlip(${_jsArg(empName)},'${cutoff}')">${_ICO_INC}</button>` : ''}${_isFixedPay(emp) ? '' : _releaseBtn(empName, cutoff)}</td>
     </tr>`;
   });
 
