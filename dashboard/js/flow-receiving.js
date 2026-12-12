@@ -13,7 +13,6 @@ let rcViewer = false;        // A231: management looks, does not touch
    in the page when there are several), and an unapproved PO or a date rule needs a recorded reason. With the
    switch off nothing here draws or asks: the page is what it was. */
 let rcO2c = false;
-let rcWays = {};             // SO No → 'new' | 'legacy', read only while the switch is on
 
 document.addEventListener('DOMContentLoaded', async () => {
   /* A268 — collapse the form so the list below can own the screen and be the only thing that
@@ -34,7 +33,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('date').value = flowToday();
   await Promise.all([loadPOOptions(), loadAP()]);
   if (rcO2c) {   // A426 — the cost rule the server now uses, said above the table and followed by the preview
-    rcLoadWays();
     const r = document.getElementById('rcReceiptRate'); if (r) r.addEventListener('input', recalc);
     const ex = [...document.querySelectorAll('#formCard p')].find(x => /^Purchase\/unit \(PHP\) = AP Paid/.test(x.textContent));
     if (ex) ex.textContent = ex.textContent.replace(/^[^.]*\./, 'Purchase/unit (PHP): what was paid by the day received, at the pesos paid; the rest at the PO price × the rate on the day received.');
@@ -62,23 +60,17 @@ async function loadAP() {
   catch (e) { rcAP = []; }
 }
 
-/* A426 — which way each order is recorded. Read only with the switch on. */
-async function rcLoadWays() {
-  try { const r = await fetchFlow('getSalesOrders'); ((r && r.data) || []).forEach(s => { rcWays[String(s.soNo)] = s.orderWay; }); }
-  catch (e) { return; }
-  if (rcCurrent) rcRateNote(rcCurrent);
-}
 function rcRateNow() {
   return String((rcCurrent && rcCurrent.currency) || 'PHP').toUpperCase() === 'PHP' ? 1 : flowNum(document.getElementById('rcReceiptRate').value);
 }
-function rcIsNew(p) { return rcO2c && !!p && rcWays[String(p.soNo || '')] === 'new'; }
 
-/* A426 — a new order's foreign PO: the rate is pesos per 1 unit of the PO's currency on the day the goods
-   arrived, prefilled with the PO's own rate. Any other PO keeps the A320 label as it was. */
+/* A426 — with the switch on, every foreign PO (old orders too: the server costs every receipt this way, so
+   no receipt is ₱0) asks the rate in pesos per 1 unit of its currency on the day the goods arrived,
+   prefilled with the PO's own rate. A peso PO, or the switch off, keeps the A320 label as it was. */
 function rcRateNote(p) {
   const blk = document.getElementById('rcRateBlock'), lab = blk && blk.querySelector('label');
   if (!rcO2c || !lab) return;
-  const cur = String((p && p.currency) || 'PHP').toUpperCase(), on = rcIsNew(p) && cur !== 'PHP';
+  const cur = String((p && p.currency) || 'PHP').toUpperCase(), on = !!p && cur !== 'PHP';
   if (!lab.dataset.base) lab.dataset.base = lab.textContent;
   lab.textContent = on ? 'Rate on the day received (pesos per 1 ' + cur + ')' : lab.dataset.base;
   let hint = document.getElementById('rcRateHint');

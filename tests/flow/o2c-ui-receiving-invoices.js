@@ -6,8 +6,8 @@
  *
  *   R · receiving
  *     R1. Switch off: no order read, the rate label and the no-payment warning are as before, nothing new is sent.
- *     R2. Switch on: a NEW order's foreign PO names the rate in pesos per 1 unit of its currency (PO rate prefilled);
- *         a legacy order or a peso PO keeps the old label. The rate goes only with a foreign PO. Unpaid goods
+ *     R2. Switch on: every foreign PO, old orders too (the server costs every receipt this way), names the rate in
+ *         pesos per 1 unit of its currency (PO rate prefilled); a peso PO keeps the old label. The rate goes only with a foreign PO. Unpaid goods
  *         preview at the PO price × the day's rate (the server's rule), not ₱0.
  *     R3. needsShipment: an in-page choice, one button per shipment; the pick goes again as shipmentId (same
  *         clientRef); Go back sends nothing more.
@@ -147,7 +147,7 @@ function boot(html, src, session, srv) {
   {
     const t = rc(true);
     await t.boot(); await tick();
-    ok('the switch is on, and the orders\' ways are read', t.run('rcO2c') === true && t.calls.includes('getSalesOrders') && t.run('rcIsNew({ soNo: "SO-NEW" })') === true);
+    ok('the switch is on, and no order is read for its way (the rule is the same for every order)', t.run('rcO2c') === true && !t.calls.includes('getSalesOrders'));
     await pickPO(t, PO_USD);
     ok('a new order\'s USD PO: "Rate on the day received (pesos per 1 USD)"', t.label.textContent === 'Rate on the day received (pesos per 1 USD)', t.label.textContent);
     ok('  with the PO rate prefilled and said', String(t.els.rcReceiptRate.value) === '56.2' && t.els.rcRateHint && t.els.rcRateHint.hidden === false &&
@@ -159,7 +159,7 @@ function boot(html, src, session, srv) {
     t.els.rcReceiptRate.value = '57'; t.run('recalc()');
     ok('  a different rate for the day moves it (₱28,500.00)', cost() === '28,500.00', cost());
     await pickPO(t, PO_OLD);
-    ok('a legacy order\'s foreign PO keeps the old label, hint hidden', t.label.textContent === 'Exchange rate on the day received' && t.els.rcRateHint.hidden === true);
+    ok('a legacy order\'s foreign PO says the same (the server costs it the same way)', t.label.textContent === 'Rate on the day received (pesos per 1 USD)' && t.els.rcRateHint.hidden === false, t.label.textContent);
     await pickPO(t, PO_PHP);
     ok('a peso PO on a new order: the old label, no rate', t.label.textContent === 'Exchange rate on the day received' && t.els.rcRateHint.hidden === true && t.els.rcReceiptRate.value === '');
     ok('  its unpaid goods preview at the PO price in pesos (₱500.00)', t.rows()[0].querySelector('.purchasePHP').textContent === '500.00', t.rows()[0].querySelector('.purchasePHP'));
