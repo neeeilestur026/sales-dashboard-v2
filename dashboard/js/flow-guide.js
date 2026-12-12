@@ -48,7 +48,7 @@ const FG_STEPS = [
     gate: 'A non-PHP PO cannot be saved with a blank FX rate. Submit-for-approval requires a supporting document.' },
 
   { n: 10, who: 'Accounting', title: 'AP Aging + Payment Request', page: 'flow-ap-aging.html',
-    body: 'Each PO gets an AP payable. A Payment Request (PO-type: Director → Management) draws the supplier’s bank details from the Supplier master. Marking an AP row Paid sets the payable to the actual pesos paid.',
+    body: 'Each PO gets an AP payable. A Payment Request (Admin → Management → Director, then marked Paid) draws the supplier’s bank details from the Supplier master. Marking an AP row Paid sets the payable to the actual pesos paid.',
     status: 'Payment: <code>Draft</code> → <code>Pending Director</code> → <code>Pending Management</code> → <code>Approved</code>.',
     gate: 'A payment request is hard-stopped when its PO has more than one amount-bearing AP row (prevents doubled amounts). Submit requires a document.' },
 

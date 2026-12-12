@@ -939,6 +939,7 @@ var _SECURED = {
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — the director: an order's way, the month lock
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B — role-checked writes
   setInvoiceReceived: 1, previewDueDates: 1,                            // A426 D4 — previewDueDates reads by role
+  recordCashPurchase: 1,                                                // A426 F3 — the director only
   dispatchByScan: 1, linkBarcode: 1, receiveByScan: 1, saveScanCount: 1,   // A316
   uploadScanPhoto: 1, setItemTracking: 1, registerAssets: 1, returnByScan: 1, ensureItemLabels: 1, logLabelPrint: 1,   // A318
   createItemByScan: 1,   // A319
@@ -1040,7 +1041,7 @@ function _dispatch(params) {
   _ROWS_MEMO = MUTATIONS[action] ? null : {};      // AS-2 — reads memoise each tab for this execution
   _BOOKS_CFG = _BOOKS_ACCTS = _BOOKS_PERIODS = _BOOKS_EVX = _BOOKS_IBX = null;   // A320 — the books caches live for one call
   _SG_CFG = null; _SG_INTERNAL = false;           // A331 — the safeguard switches are read once per call
-  _O2C_CFG = _O2C_MODES = null;                  // A426 — the order-to-collection switches and order ways, once per call
+  _O2C_CFG = _O2C_MODES = null; _O2C_CASH_INTERNAL = false;                  // A426 — the order-to-collection switches and order ways, once per call
   try {
     var handler = HANDLERS[action];
     if (!handler) return _json({ success: false, message: 'Unknown action: ' + action });
@@ -6453,6 +6454,9 @@ function updateAPAging(p) {
   if (p.paidPHP !== undefined && _num(p.paidPHP) !== _num(cur[8]) && _booksOn()) {
     return { success: false, message: 'With the books on, a supplier payment is recorded through a payment request (it needs the bank, the value date and the proof).' };   // A320
   }
+  if (p.paidPHP !== undefined && _num(p.paidPHP) !== _num(cur[8]) && _o2cOn() && !_o2cRoleIn(p, ['director', 'admin'])) {
+    return { success: false, message: 'Only the director or admin records a payment made outside the system.' };   // A426 F2
+  }
   if (p.paidPHP !== undefined && _num(p.paidPHP) !== _num(cur[8])) {
     var _why = String(p.externalPaymentReason || '').trim();
     if (!p.externalPayment || !_why) {
@@ -10430,8 +10434,8 @@ function updateShipment(p) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-//  PAYMENT REQUESTS  (Type 'PO' supplier PRF: Director → Management;
-//                     Type 'Other' payables: Accounting → then Management & Director)
+//  PAYMENT REQUESTS  (both types, A156 + A426 F5 one wording: Admin → Management → Director, then
+//                     marked Paid with proof)
 // ════════════════════════════════════════════════════════════════════════════
 function _prRow(no) {
   return _rows('PaymentRequests').filter(function (r) { return String(r['PR No']) === String(no); })[0];
@@ -10637,9 +10641,11 @@ function _prPerPOProblem(poNo, excludePrNo) {
  * first use. Measured before writing: all 7 live PO requests were created by 'accounting', so this
  * refuses nothing that has actually happened. */
 var _PR_PO_CREATE_ROLES = ['admin', 'accounting'];
+var _O2C_CASH_INTERNAL = false;   // A426 F3 — true only while recordCashPurchase raises the director's own request
 function _prPORoleProblem(actorRole) {
   var who = String(actorRole || '').trim().toLowerCase();
   if (_PR_PO_CREATE_ROLES.indexOf(who) !== -1) return '';
+  if (_O2C_CASH_INTERNAL && who === 'director') return '';
   return 'Only admin or accounting can raise a payment request against a purchase order (this request says "' +
     (who || 'no role') + '").';
 }
@@ -11363,6 +11369,7 @@ function markPaymentRequestPaid(p) {
   if (charge > 0) prPatch['Bank Charge (PHP)'] = charge;
   if (p.valueDate) prPatch['Value Date'] = p.valueDate;
   _prSet(p.prNo, prPatch);
+  if (_o2cIsNew(r['SO No'])) _o2cRefreshSafe(r['SO No']);   // A426 — a new order's cost follows its payments
   if (p.paidFrom || p.account || p.supplierTin || p.siNo || p.vatAmount !== undefined || p.ewtAmount !== undefined) {   // A320
     _docMetaSet('PaymentRequest', p.prNo, { paidFrom: p.paidFrom, account: p.account, supplierTin: p.supplierTin, siNo: p.siNo,
       vatAmount: p.vatAmount, ewtAtc: p.ewtAtc, ewtBase: p.ewtBase, ewtAmount: p.ewtAmount }, p.actorName);
@@ -18724,7 +18731,7 @@ var _MODULE_MAP = {
   setOrderMode: ['Sales Order', 'Way changed'], setPeriodLock: ['Month check', 'Month lock'],   // A426
   createShipment: ['Shipment', 'Created'], voidShipment: ['Shipment', 'Voided'], deleteShipment: ['Shipment', 'Deleted'],
   createDelivery: ['Delivery', 'Created'], voidDelivery: ['Delivery', 'Voided'],
-  setInvoiceReceived: ['Invoice', 'Received date'],
+  setInvoiceReceived: ['Invoice', 'Received date'], recordCashPurchase: ['Payment Request', 'Cash purchase'],
   convertWebRequest: ['Website request', 'Pricing request made'],    // A338
   setWebRequestStatus: ['Website request', 'Status changed'], eraseWebRequest: ['Website request', 'Personal data erased'],
   peSaveTables: ['Pricing engine', 'Tables saved'], peSetApprovalCode: ['Pricing engine', 'Approval code set'],   // A340
@@ -25243,12 +25250,65 @@ function _o2cPOProblems(p, items, total, currency) {
   return out;
 }
 
+// ── F3 · A LOCAL CASH PURCHASE THE DIRECTOR PAYS HIMSELF ───────────────────────────────────────────
+/* One entry: the PO, amount, date, method (cash, GCash, bank transfer), who paid, and the supplier's receipt
+   (already uploaded to the PO). It becomes an ordinary payment request on that PO, approved by the director
+   and marked paid at once with the receipt as its proof — so it lands in the payment register, the AP row and
+   the payment journal exactly as any other payment. No list of its own: Director Payables stays the
+   director's list for his other bills. */
+var _O2C_CASH_METHODS = { 'cash': 'Cash', 'gcash': 'Online', 'bank transfer': 'Bank Transfer' };
+function recordCashPurchase(p) {
+  if (!_o2cOn()) return { success: false, message: 'The cash purchase entry is not switched on.' };
+  if (_o2cRole(p) !== 'director') return { success: false, message: 'Only the director records a purchase he paid himself.' };
+  var seen = _refSeen('recordCashPurchase', p.clientRef);
+  if (seen) return { success: true, duplicate: true, prNo: seen, refNo: seen, message: 'Already recorded (' + seen + ').' };
+  var po = _o2cPO(p.poNo);
+  if (!po) return { success: false, message: 'PO ' + p.poNo + ' not found.' };
+  if (String(po['Status']) === 'Rejected') return { success: false, message: 'PO ' + p.poNo + ' was rejected.' };
+  if (String(po['Currency'] || 'PHP').toUpperCase() !== 'PHP') return { success: false, message: 'A cash purchase is in pesos; ' + p.poNo + ' is a ' + po['Currency'] + ' order.' };
+  var amount = Number(p.amount);
+  if (!isFinite(amount) || !(amount > 0)) return { success: false, message: 'Enter the amount paid.' };
+  var mKey = String(p.method || '').trim().toLowerCase(), method = _O2C_CASH_METHODS[mKey];
+  if (!method) return { success: false, message: 'Choose cash, GCash or bank transfer.' };
+  var day = _o2cValidDay(p.date);
+  if (!day) return { success: false, message: '"' + String(p.date || '') + '" is not a date. Enter it as yyyy-mm-dd.' };
+  if (day > _dateStr(_now())) return { success: false, message: 'A payment already made cannot be dated after today.' };
+  if (!_o2cPeriodOpen(day)) return _o2cPeriodRefusal(day);
+  var paidBy = String(p.paidBy || p.actorName || '').trim().slice(0, 80);
+  var receipt = _rows('Documents').filter(function (d) { return String(d['Doc ID']) === String(p.receiptDocId || ''); })[0];
+  if (!receipt) return { success: false, message: "Attach the supplier's receipt first." };
+  var payable = _rows('APAging').filter(function (a) { return String(a['PO No']) === String(p.poNo); })
+    .reduce(function (s, a) { return s + _num(a['Amount (PHP)']) - _num(a['Paid (PHP)']); }, 0);
+  if (amount > payable + 0.005 && !p.confirmOverPay) return { success: false, needsConfirm: 'overPay', payable: _o2cR2(payable),
+    message: 'That is ' + amount.toFixed(2) + ' against ' + payable.toFixed(2) + ' still owed on ' + p.poNo + '. Record it anyway?' };
+  var ref = (mKey === 'gcash' ? 'GCash ' : '') + String(p.ref || '').trim().slice(0, 60);
+  var made;
+  _O2C_CASH_INTERNAL = true;
+  try { made = createPaymentRequest({ type: 'PO', poNo: p.poNo, soNo: po['SO No'], supplier: po['Supplier'], currency: 'PHP', amount: amount,
+    paymentMethod: method, dueDate: day, purpose: 'Local purchase paid on the spot by ' + paidBy, remarks: 'Cash purchase (A426): paid by ' + paidBy,
+    actorName: p.actorName, actorRole: p.actorRole, createdBy: p.actorName, clientRef: p.clientRef ? p.clientRef + ':pr' : '' }); }
+  finally { _O2C_CASH_INTERNAL = false; }
+  if (!made || !made.success) return { success: false, message: (made && made.message) || 'The payment request could not be created.' };
+  var prNo = made.prNo;
+  _prSet(prNo, { 'Status': 'Approved', 'Dir Approved By': p.actorName || '', 'Dir Approved At': _now(),
+                 'Approval Note': 'Paid on the spot by ' + paidBy + ' (' + day + '); approved by the director who paid it.' });
+  _append('Documents', [_nextNumber('Documents', 1, 'DOC'), 'Payment Request', prNo, 'proof of payment', receipt['File Name'] || '',
+    receipt['Drive Link'] || '', receipt['File ID'] || '', p.actorName || '', _now()]);
+  var paid = markPaymentRequestPaid({ prNo: prNo, actorRole: 'director', actorName: p.actorName, paymentRef: ref || method, valueDate: day, actualDebitedPHP: amount });
+  if (!paid || !paid.success) return { success: false, partial: prNo, message: prNo + ' was created and approved but not marked paid: ' + ((paid && paid.message) || '') + ' Finish it on Payment requests.' };
+  _setCellByKey('PaymentRequests', 'PR No', prNo, 'Paid By', paidBy);
+  _refStore('recordCashPurchase', p.clientRef, prNo);
+  if (_o2cIsNew(po['SO No'])) _o2cRefreshSafe(po['SO No']);
+  return { success: true, prNo: prNo, refNo: prNo, apNo: paid.apNo, apStatus: paid.apStatus, message: prNo + ' recorded: ' + amount.toFixed(2) + ' paid by ' + paidBy + ' (' + (mKey === 'gcash' ? 'GCash' : method) + ').' };
+}
+
 var HANDLERS = {
   getVersion: getVersion,
   setOrderMode: setOrderMode, setPeriodLock: setPeriodLock, getPeriodLocks: getPeriodLocks, getO2COrder: getO2COrder,   // A426
   createShipment: createShipment, voidShipment: voidShipment, deleteShipment: deleteShipment,   // A426 B
   createDelivery: createDelivery, voidDelivery: voidDelivery, getDeliveries: getDeliveries,
   setInvoiceReceived: setInvoiceReceived, previewDueDates: previewDueDates,   // A426 D4
+  recordCashPurchase: recordCashPurchase,                                     // A426 F3
   getSuppliers: getSuppliers, saveSupplier: saveSupplier, deleteSupplier: deleteSupplier,
   getClients: getClients, saveClient: saveClient, deleteClient: deleteClient,
   getInventory: getInventory, addInventoryItem: addInventoryItem,
@@ -25466,6 +25526,7 @@ var MUTATIONS = {
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — an order's way; the month lock
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B
   setInvoiceReceived: 1,                                                // A426 D4
+  recordCashPurchase: 1,                                                // A426 F3 — pays a supplier
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334: voids and deleteRow()s, so the lock matters
   convertWebRequest: 1, setWebRequestStatus: 1, eraseWebRequest: 1,   // A338 (collectWebsiteRequestsNow takes its own lock)
   peSaveTables: 1, peSetApprovalCode: 1, peSaveRecord: 1,             // A340
