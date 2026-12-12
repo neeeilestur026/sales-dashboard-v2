@@ -104,16 +104,22 @@ function cpNewPayload(f, tiers) {
 }
 
 /** Read the rep's book for a picker. Before FlowAPI 204, or when it cannot be read, { ok: false }: the page keeps the
- *  form it had and says nothing. */
+ *  form it had and says nothing. A424: a read that fails is tried once more; o.force skips the version check (the
+ *  server has just asked for the client, so it is 204 or later whatever this page read when it opened). */
 async function cpLoadBook(o) {
   const post = _cpPost(o);
   if (!post) return { ok: false };
   try {
-    if (typeof flowVersionAtLeast === 'function' && !(await flowVersionAtLeast(204))) return { ok: false, old: true };
-    const r = await post('getClientBook', {});
-    if (!r || !r.success) return { ok: false };
-    return { ok: true, clients: cpLive(r.clients), lists: r.lists || {} };
+    if (!(o && o.force) && typeof flowVersionAtLeast === 'function' && !(await flowVersionAtLeast(204))) return { ok: false, old: true };
   } catch (e) { return { ok: false }; }
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await post('getClientBook', {});
+      if (r && r.success) return { ok: true, clients: cpLive(r.clients), lists: r.lists || {} };
+      if (r) return { ok: false };                    // the server answered no (a role, a switch): asking again changes nothing
+    } catch (e) { /* a dropped read: once more */ }
+  }
+  return { ok: false };
 }
 
 /** Add a client to the rep's book: { ok, client } · { duplicate, existing, fresh, message } · { error }. A twin the

@@ -331,6 +331,126 @@ const NEED = 'Choose the client from your Client Book. A client that is not ther
     ok('  a hand-made quotation goes without a clientNo', made && !('clientNo' in made.params), made);
   }
 
+  sec('4b · A424 — the picker always reaches the rep (Gerald, 12 Dec 2026)');
+  const GERALD = { username: 'sales2', name: 'Gerald Lucena', role: 'sales' };
+  /* The builder as the page has it before qcInit (early: no role yet) or after; the book read can drop `drops` times;
+     `version` is what this page read when it opened (an older FlowAPI then, 204 on the server now). */
+  const qbRaw = (session, o) => {
+    o = o || {};
+    const p = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/client-pick.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html', session, { withAuth: true });
+    p.els.qcClientPickRow = fakeEl('qcClientPickRow'); p.els.qcClientPickRow.hidden = true;
+    p.els.qcCustomer = fakeEl('qcCustomer');
+    p.ctx.__drops = o.drops || 0;
+    p.ctx.__answers = { getClientBook: function () { if (p.ctx.__drops > 0) { p.ctx.__drops--; throw new Error('Request timed out.'); } return { success: true, clients: BOOK, lists: LISTS }; },
+                        createQuotation: { success: true, quotationNo: 'Q-1' } };
+    p.ctx.__pr = null;
+    p.run('var qCfg = {}; qcSession = ' + JSON.stringify(o.early ? null : session) + '; qcRole = ' + JSON.stringify(o.early ? '' : session.role) + ';' +
+      'postFlow = function (a, q) { __calls.push("POST:" + a); __params.push({ action: a, params: q || {} }); var x = __answers[a]; return Promise.resolve(typeof x === "function" ? x(q) : (x || { success: true })); };' +
+      'fetchFlow = function (a) { return Promise.resolve({ success: false, data: [] }); };' +
+      'flowVersionAtLeast = function (n) { return Promise.resolve(' + (o.version || 204) + ' >= n); };' +
+      'qcRenderItems = function () {}; qcOnChange = function () {}; qcSchedulePreview = function () {}; qcSyncBlocks = function () {};' +
+      'qcSavePdf = function () { return Promise.resolve(""); }; qcAfterSave = function () { return Promise.resolve(); };');
+    return p;
+  };
+  const books = (p) => p.calls.filter(c => c === 'POST:getClientBook').length;
+  {
+    const p = qbRaw(GERALD, { early: true });
+    await p.run('qcEnsureClientPick()'); await tick(); await tick();
+    ok('New Quotation pressed before the page has started (no role yet): the role comes from the session and the picker is shown, required',
+       p.run('!!qcPick') && p.run('qcPick.isRequired()') === true && p.els.qcClientPickRow.hidden === false && p.run('qcPickFor') === 'new');
+  }
+  {
+    const p = qbRaw({ username: 'neil', name: 'Neil Estur', role: 'director' }, { early: true });
+    await p.run('qcEnsureClientPick()'); await tick();
+    ok('  the director, early: still no picker and no book read', p.run('qcPick') === null && books(p) === 0);
+  }
+  {
+    const p = qbRaw(GERALD, { drops: 2 });
+    await p.run('qcEnsureClientPick()'); await tick(); await tick();
+    ok('a book read that drops is tried once more; both dropped: no picker yet', p.run('qcPick') === null && books(p) === 2);
+    await p.run('qcEnsureClientPick()'); await tick(); await tick();
+    ok('  and the next open reads it again, so the picker comes (it used to stay away until a reload)', p.run('!!qcPick') && books(p) === 3 && p.els.qcClientPickRow.hidden === false);
+  }
+  {
+    const p = qbRaw(GERALD, { drops: 1 });
+    await p.run('qcEnsureClientPick()'); await tick(); await tick();
+    ok('  one dropped read: the second try mounts the picker at once', p.run('!!qcPick') && books(p) === 2);
+  }
+  {
+    // Gerald's case: the page never showed the picker (here: it was opened before FlowAPI 204), the server asks for the client.
+    const p = qbRaw(GERALD, { version: 203 });
+    await p.run('qcEnsureClientPick()'); await tick();
+    ok('a page that read an older FlowAPI when it opened: no picker, no book read', p.run('qcPick') === null && books(p) === 0);
+    let n = 0;
+    p.ctx.__answers.createQuotation = function () { n++; return n === 1 ? { success: false, needClient: true, message: NEED } : { success: true, quotationNo: 'Q-9' }; };
+    p.els.qcCustomer.value = 'ACME CEMENT CORPORATION';
+    const first = await finalize(p, '2026-648-GL-ACME'); await tick(); await tick();
+    ok('  the server asks for the client: the book is read now (no version check) and the picker appears', p.run('!!qcPick') && books(p) === 1 && p.els.qcClientPickRow.hidden === false);
+    ok('  the customer typed in capitals is that book client: it is chosen, the customer takes the book\'s spelling',
+       p.run('qcPick.value()') === 'CB-1' && p.els.qcCustomer.value === 'ACME Cement Corporation');
+    ok('  and the builder says so in green, naming the button to press again; the button is free',
+       /Chosen from your Client Book: ACME Cement Corporation\. Check the client, then press .+ again\./.test(p.els.qcMsg.innerHTML) && /hx-ok-soft/.test(p.els.qcMsg.innerHTML) && p.els.qcFinalizeBtn.disabled === false);
+    ok('  one create was tried, and refused', first.filter(x => x.action === 'createQuotation').length === 1 && n === 1);
+    const again = (await finalize(p, '2026-648-GL-ACME')).filter(x => x.action === 'createQuotation')[0];
+    eq('  pressing again saves it on the client', again && [again.params.clientNo, again.params.customer], ['CB-1', 'ACME Cement Corporation']);
+  }
+  {
+    const p = qbRaw(GERALD, { version: 203 });
+    await p.run('qcEnsureClientPick()'); await tick();
+    p.ctx.__answers.createQuotation = { success: false, needClient: true, message: NEED };
+    p.els.qcCustomer.value = 'Unknown Plant Inc';
+    await finalize(p, '2026-649-GL-X'); await tick(); await tick();
+    ok('  a customer that is not in the book: the picker asks, with the name waiting in its search box',
+       p.run('!!qcPick') && p.run('qcPick.value()') === '' && p.run('qcPick.error()') === NEED && part(p.els.qcClientPickRow, 'q').value === 'Unknown Plant Inc' &&
+       p.els.qcMsg.innerHTML.indexOf('Choose the client from your Client Book.') >= 0);
+  }
+  {
+    const p = qbRaw(GERALD);
+    await p.run('qcEnsureClientPick()'); await tick();
+    p.els.qcCustomer.value = 'acme cement';
+    const none = await finalize(p, '2026-650-GL-ACME');
+    ok('a required picker left empty, the customer typed is a book client (another spelling): chosen at Save, nothing sent yet',
+       !none.some(x => x.action === 'createQuotation') && p.run('qcPick.value()') === 'CB-1' && /Chosen from your Client Book/.test(p.els.qcMsg.innerHTML));
+    const made = (await finalize(p, '2026-650-GL-ACME')).filter(x => x.action === 'createQuotation')[0];
+    eq('  and the next press sends it with its client', made && made.params.clientNo, 'CB-1');
+  }
+  {
+    const p = qbRaw(GERALD);
+    await p.run('qcEnsureClientPick()'); await tick();
+    p.run('qcMsg("before", false)'); const before = p.els.qcMsg.innerHTML;
+    p.els.qcCustomer.value = 'TAGANITO MINING';
+    (p.els.qcCustomer.handlers.change || []).forEach(f => f());
+    ok('typing (or the browser filling in) a book client\'s name in Customer chooses it quietly when the box is left',
+       p.run('qcPick.value()') === 'CB-2' && p.els.qcCustomer.value === 'Taganito Mining' && p.els.qcMsg.innerHTML === before);
+    p.run('qcPick.clear()'); p.els.qcCustomer.value = 'Taganito';
+    (p.els.qcCustomer.handlers.change || []).forEach(f => f());
+    ok('  a name that is only part of one is not guessed', p.run('qcPick.value()') === '');
+  }
+  {
+    const src = read('js/flow-api.js');
+    const fn = src.slice(src.indexOf('function flowVersionAtLeast'), src.indexOf('\n}\n', src.indexOf('function flowVersionAtLeast')) + 2);
+    const c = vm.createContext({ flowNum: Number, __n: 0, __replies: [] });
+    vm.runInContext('let _flowVerPromise = null; function fetchFlow(a) { __n++; var r = __replies.shift(); return r instanceof Error ? Promise.reject(r) : Promise.resolve(r); }\n' + fn, c);
+    c.__replies.push(new Error('dropped'), { success: true, version: 204 });
+    const a = await vm.runInContext('flowVersionAtLeast(204)', c), b = await vm.runInContext('flowVersionAtLeast(204)', c), d = await vm.runInContext('flowVersionAtLeast(204)', c);
+    eq('flowVersionAtLeast: a failed version read is read again next time; a good one is kept', [a, b, d, c.__n], [false, true, true, 2]);
+  }
+  {
+    let n = 0;
+    const flaky = (a) => { n++; if (n === 1) return Promise.reject(new Error('Request timed out.')); return Promise.resolve({ success: true, clients: BOOK, lists: LISTS }); };
+    const r1 = await CP.cpLoadBook({ post: flaky });
+    ok('cpLoadBook: a dropped read is tried once more', r1.ok && n === 2);
+    let m = 0;
+    const no = () => { m++; return Promise.resolve({ success: false, message: 'The Client Book is in a trial.' }); };
+    const r2 = await CP.cpLoadBook({ post: no });
+    ok('  a server that says no is not asked again', !r2.ok && m === 1);
+    const c = vm.createContext({ console, flowVersionAtLeast: () => Promise.resolve(false) });
+    vm.runInContext(read('js/client-pick.js'), c);
+    c.__post = () => Promise.resolve({ success: true, clients: BOOK, lists: LISTS });
+    const old = await vm.runInContext('cpLoadBook({ post: __post })', c), forced = await vm.runInContext('cpLoadBook({ post: __post, force: true })', c);
+    ok('  force skips the version this page read (the server has just asked for the client)', old.ok === false && old.old === true && forced.ok === true);
+  }
+
   sec('5 · the files');
   {
     const PH = read('flow-pricing-request.html'), QH = read('flow-quotations.html'), JS = read('js/client-pick.js'), CSS = read('css/client-pick.css');
