@@ -134,7 +134,9 @@
     doc.body.appendChild(stack);
     return stack;
   }
-  /** Show a toast. o = { tone: 'ok'|'info'|'warn'|'error' (default: from the words), duration (ms) }. */
+  /** Show a toast. o = { tone: 'ok'|'info'|'warn'|'error' (default: from the words), duration (ms), sticky }.
+   *  A426 H3 — a warning or an error stays until it is dismissed (×, swipe): one missed in passing was a save
+   *  someone thought had gone through. sticky: false lets one time out; good news still goes by itself. */
   function toast(text, o) {
     o = o || {};
     var t = String(text == null ? '' : text).trim();
@@ -151,7 +153,8 @@
       el.innerHTML = '<span class="hx-ticon">' + icon(kind) + '</span><span class="hx-tbody"><span class="hx-ttitle">' + esc(title) + '<span class="hx-tcount" hidden></span></span>' +
         '<span class="hx-ttext">' + esc(said) + '</span></span>' +
         '<button type="button" class="hx-tclose" aria-label="Dismiss">' + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7l10 10M17 7L7 17" /></svg></button>';
-      var rec = { el: el, text: t, kind: kind, count: 1, at: Date.now(), left: o.duration || lasts(t, kind), timer: 0, started: 0, running: false, held: 0 };
+      var rec = { el: el, text: t, kind: kind, count: 1, at: Date.now(), left: o.duration || lasts(t, kind), timer: 0, started: 0, running: false, held: 0,
+                  sticky: o.sticky != null ? !!o.sticky : loud };
       var gone = false;
       rec.close = function (v, spring) {
         if (gone) return; gone = true;
@@ -162,7 +165,7 @@
         else if (still()) bye();
         else { el.style.animation = ''; el.classList.add('hx-out'); setTimeout(bye, 240); }   // out the way it came in: right
       };
-      rec.run = function () { if (gone || rec.held) return; rec.started = Date.now(); rec.running = true; clearTimeout(rec.timer); rec.timer = setTimeout(function () { rec.close(); }, rec.left); };
+      rec.run = function () { if (gone || rec.held || rec.sticky) return; rec.started = Date.now(); rec.running = true; clearTimeout(rec.timer); rec.timer = setTimeout(function () { rec.close(); }, rec.left); };
       rec.pause = function () { if (!rec.running) return; clearTimeout(rec.timer); rec.left = Math.max(1200, rec.left - (Date.now() - rec.started)); rec.running = false; };
       rec.restart = function () { rec.left = o.duration || lasts(t, kind); rec.pause(); rec.run(); };
       var hold = function (on) { rec.held += on ? 1 : -1; if (rec.held < 0) rec.held = 0; if (rec.held) rec.pause(); else rec.run(); };

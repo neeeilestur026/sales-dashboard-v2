@@ -128,7 +128,13 @@ sec('2 · toasts');
   w.tick(300);
   ok('at most three are up; the oldest goes first', w.toasts().length === 3 && w.toasts().every(x => x !== t1) && w.toasts()[2].querySelector('.hx-ttext').textContent === 'Two.');
   w.tick(20000);
-  ok('they leave in time', w.toasts().length === 0);
+  // A426 H3 (Neil, 12 Dec 2026: "keep warnings on screen until dismissed") — notes and good news go by themselves;
+  // a warning or an error stays until it is dismissed, and its × still closes it.
+  ok('notes leave in time; the error stays until dismissed', w.toasts().length === 1 && w.toasts()[0].className === 'hx-toast hx-error');
+  w.toasts()[0].querySelector('.hx-tclose').fire('click'); w.tick(300);
+  ok('  its dismiss button closes it', w.toasts().length === 0);
+  { const q = world(); q.ctx.hxToast('Could not reach the sheet.', { sticky: false }); q.tick(20000);
+    ok('  sticky: false lets an error time out', q.toasts().length === 0); }
   const h = world();
   const e = h.ctx.hxToast('Could not save the client.');
   h.tick(5000);
