@@ -308,6 +308,13 @@ async function savePO() {
       payload[CONFIRM[res.needsConfirm]] = true;
       res = await postFlow(action, payload);
     }
+    /* A426 — with the new way on, a new-way order's second PO, a quantity above the order or a cost above the
+       selling price is saved only with a recorded reason. The reason window (js/flow-reason.js) is fetched the
+       first time one is needed, so with the switch off this page loads exactly what it always did. */
+    if (!res.success && res.needsReason) {
+      if (typeof flowWithReason !== 'function' && typeof loadLib === 'function') { try { await loadLib('js/flow-reason.js'); } catch (e) { /* below */ } }
+      if (typeof flowWithReason === 'function') res = await flowWithReason(res, extra => postFlow(action, Object.assign({}, payload, extra)));
+    }
     if (!res.success) throw new Error(res.message);
     let msg = `${res.message} (${res.poNo || poNo})`;
     if (res.apNo) msg += ` · AP entry ${res.apNo} created`;

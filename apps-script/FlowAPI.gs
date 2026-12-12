@@ -5899,7 +5899,7 @@ function createPurchaseOrder(p) {
   if (_poFx && !p.confirmAmount) {
     return { success: false, needsConfirm: 'poAmount', impliedFx: _poFx.impliedFx, message: _poFx.message };
   }
-  if (_o2cOn()) {   // A426 E3 — a second PO, more than ordered, or a cost above the price: a reason, on new POs only
+  if (_o2cOn() && p.soNo && _o2cIsNew(p.soNo)) {   // A426 E3 — a new-way order's second PO, more than ordered, or a cost above the price: a reason (new POs only; old orders as before)
     var o2cPoBlock = _o2cResolve(_o2cPOProblems(p, items, total, currency), p, 'createPurchaseOrder', String(p.soNo || no));
     if (o2cPoBlock) return o2cPoBlock;
   }
@@ -25289,8 +25289,8 @@ function _o2cNegatives(items, priceKey) {
   }
   return '';
 }
-/** createPurchaseOrder, new POs while o2c is on: a second PO on the order, a quantity above the order's, or a
- *  unit cost above the selling price each need a reason. */
+/** createPurchaseOrder, new POs on a NEW-WAY order while o2c is on: a second PO on the order, a quantity above the
+ *  order's, or a unit cost above the selling price each need a reason. Old orders keep raising POs as before. */
 function _o2cPOProblems(p, items, total, currency) {
   var soNo = String(p.soNo || ''), out = [];
   if (!soNo) return out;
