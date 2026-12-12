@@ -26,11 +26,27 @@ const FLOW_REASON_RULES = {
   reinvoice:          'This sales order is already invoiced',
   vatTypeMismatch:    'The VAT type differs from the sales order',
   unknownCustomer:    'The customer is not on the Clients list',
-  bulkImport:         'Bulk import of payments'
+  bulkImport:         'Bulk import of payments',
+  // A426 — the new way of recording orders (FlowAPI 205)
+  futureDate:              'The date is in the future',
+  dateBeforeOrder:         'Dated before the sales order',
+  dateBeforeGoods:         'Invoiced before the goods arrived',
+  dateBeforeInvoice:       'Paid before the invoice date',
+  beyondReceived:          'More is billed than was received',
+  invoiceWithoutDelivery:  'No delivery receipt is named',
+  deliveryBilledTwice:     'This delivery is already on an invoice',
+  deliveredAboveOrdered:   'More is delivered than was ordered',
+  deliveredBeforeReceived: 'More is delivered than has come in',
+  unapprovedPO:            'The purchase order is not approved yet',
+  secondPO:                'The order already has a purchase order',
+  poQtyAboveOrder:         'The PO quantity is above the order',
+  poCostAbovePrice:        'The PO cost is above the selling price'
 };
 
-function _flowReasonVal(v) {
+function _flowReasonVal(v, kind) {
   if (v === '' || v == null) return '—';
+  if (kind === 'text') return String(v);   // A426: a date, an invoice count or a status, never money ("₱2.00" for "invoice no. 2")
+  if (kind === 'qty') return typeof v === 'number' ? v.toLocaleString() : String(v);
   return typeof v === 'number' ? flowMoney(v, 'PHP') : String(v);
 }
 
@@ -73,8 +89,8 @@ function flowAskReason(res) {
     return `<div style="border:1px solid var(--hx-glass-line);border-radius:var(--hx-r-md, 10px);padding:.6rem .75rem;margin-top:.5rem;">
       <div style="font-weight:700;">${flowEsc(FLOW_REASON_RULES[p.rule] || p.rule || 'Check this')}${p.ref ? ` <span style="font-weight:400;color:var(--hx-ink-3);">· ${flowEsc(p.ref)}</span>` : ''}</div>
       ${showFig ? `<div style="display:grid;grid-template-columns:auto 1fr;gap:.15rem .75rem;margin-top:.35rem;font-variant-numeric:tabular-nums;">
-        <span style="color:var(--hx-ink-3);">Expected</span><span>${flowEsc(_flowReasonVal(p.expected))}</span>
-        <span style="color:var(--hx-ink-3);">Entered</span><span>${flowEsc(_flowReasonVal(p.entered))}</span></div>` : ''}
+        <span style="color:var(--hx-ink-3);">Expected</span><span>${flowEsc(_flowReasonVal(p.expected, p.kind))}</span>
+        <span style="color:var(--hx-ink-3);">Entered</span><span>${flowEsc(_flowReasonVal(p.entered, p.kind))}</span></div>` : ''}
       <div style="font-size:12.5px;color:var(--hx-ink-2, var(--hx-ink-3));margin-top:.35rem;">${flowEsc(p.message || '')}</div>
     </div>`;
   }).join('');

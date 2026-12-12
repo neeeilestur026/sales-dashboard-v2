@@ -680,6 +680,12 @@ SECURED_ACTIONS = [
     "verifyReturnToSales", "voidCollection", "voidInvoice", "retireDuplicateReceivables",
     "removeReceivable",   # A342
     "restateAPPaid",   # A372 — a director correction
+    "setOrderMode", "setPeriodLock",   # A426 — the director: an order's way, the month lock
+    "createShipment", "voidShipment", "deleteShipment", "createDelivery", "voidDelivery",   # A426 B
+    "setInvoiceReceived", "previewDueDates",   # A426 D4
+    "recordCashPurchase",   # A426 F3
+    "recordCollectionBatch", "recordCustomerAdvance", "applyCustomerAdvance", "voidCustomerAdvance",   # A426 G
+    "previewCleanup", "applyCleanup", "undoCleanup", "getCleanups",   # A426 section 6
     "archiveSupplierBookSupplier", "getSupplierBook", "importSupplierBookHistory", "importSupplierBookList", "mergeSupplierBookSupplier", "saveSupplierBookSupplier",   # A374 — the supplier list
     # A316 — the warehouse scanner (dashboard/scan.html)
     "dispatchByScan", "linkBarcode", "receiveByScan", "saveScanCount", "uploadScanPhoto", "setItemTracking", "registerAssets", "returnByScan", "ensureItemLabels", "logLabelPrint", "getScanContext", "getScanLookup", "getLabels", "getStockInOptions", "getScanPhotos", "createItemByScan", "saveAccount", "saveAccountRule", "resolveBooksInboxItem", "getBooksCoverage", "syncBooks", "ingestBookEvents", "getBooksStatus", "getAccounts", "getAccountRules", "getTaxCodes", "getGLEntries", "getGLTrialBalance", "getBooksInbox", "recordFieldCollection", "recordNotCollected", "acknowledgeFieldCollection", "undoFieldCollection", "uploadCollectionPhoto", "getCollectorQueue", "getFieldCollectionNotices",
@@ -697,6 +703,7 @@ SECURED_ACTIONS = [
 # A324 — the books jobs that walk a whole year. FlowAPI stops starting new work 35-40 s into its own run and
 # says what is left; the longer wait covers the script lock and a cold start. Under gunicorn's 120 s.
 LONG_ACTIONS = {"syncBooks": 90, "getBooksCoverage": 90}
+LONG_ACTIONS["recordCollectionBatch"] = 90   # A426 G1 — one recordCollection per invoice in the payment
 
 # A399 — accounting may not delete any record (Neil, 14 Nov 2026). Every FlowAPI delete is a secured action, so
 # this one check covers them all; Code.gs 7 refuses its own deletes the same way, and api.js says it first.

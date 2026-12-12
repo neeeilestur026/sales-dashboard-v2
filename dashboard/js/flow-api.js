@@ -175,6 +175,12 @@ const FLOW_SECURED_ACTIONS = [
   'verifyReturnToSales', 'voidCollection', 'voidInvoice', 'retireDuplicateReceivables',
   'removeReceivable',   // A342
   'restateAPPaid',   // A372 — a director correction
+  'setOrderMode', 'setPeriodLock',   // A426 — the director: an order's way, the month lock
+  'createShipment', 'voidShipment', 'deleteShipment', 'createDelivery', 'voidDelivery',   // A426 B
+  'setInvoiceReceived', 'previewDueDates',   // A426 D4
+  'recordCashPurchase',   // A426 F3
+  'recordCollectionBatch', 'recordCustomerAdvance', 'applyCustomerAdvance', 'voidCustomerAdvance',   // A426 G
+  'previewCleanup', 'applyCleanup', 'undoCleanup', 'getCleanups',   // A426 section 6
   'archiveSupplierBookSupplier', 'getSupplierBook', 'importSupplierBookHistory', 'importSupplierBookList', 'mergeSupplierBookSupplier', 'saveSupplierBookSupplier',   // A374 — the supplier list
   // A316 — the warehouse scanner (scan.html)
   'dispatchByScan', 'linkBarcode', 'receiveByScan', 'saveScanCount', 'uploadScanPhoto', 'setItemTracking', 'registerAssets', 'returnByScan', 'ensureItemLabels', 'logLabelPrint', 'getScanContext', 'getScanLookup', 'getLabels', 'getStockInOptions', 'getScanPhotos', 'createItemByScan', 'saveAccount', 'saveAccountRule', 'resolveBooksInboxItem', 'getBooksCoverage', 'syncBooks', 'ingestBookEvents', 'getBooksStatus', 'getAccounts', 'getAccountRules', 'getTaxCodes', 'getGLEntries', 'getGLTrialBalance', 'getBooksInbox', 'recordFieldCollection', 'recordNotCollected', 'acknowledgeFieldCollection', 'undoFieldCollection', 'uploadCollectionPhoto', 'getCollectorQueue', 'getFieldCollectionNotices',

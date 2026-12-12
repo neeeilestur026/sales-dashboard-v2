@@ -5,6 +5,7 @@
 
 let prSession = null, prCanCreate = false, prPOs = [], prList = [], prAP = {}, prAPCount = {};
 let prAPPaid = {};   // A158: per-PO paid-to-date
+let prPaidFC = {};   // A426 F4 — per foreign PO: paid requests in the PO's own currency
 /* A180: open requests are kept as ROWS, not a per-PO total, because the amount calculator has to be
    able to exclude the request currently being edited. A pre-summed map cannot answer "what is left
    ignoring this record", and without that a revised request counts its own amount against itself —
@@ -33,6 +34,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   await prInitPayGate();   // A156: Mark Paid only once the backend is v92
   await loadPRs();
+  if (String(prSession.role || '').toLowerCase() === 'director') prCashInit();   // A426 F3
   hxDeepLink(() => flowOpenNew('loadPO'));   // A378 — the phone app's + button
 });
 
@@ -58,6 +60,7 @@ async function loadPOOptions() {
     prAP = {};
     prAPCount = {};
     prAPPaid = {};
+    prPaidFC = {};
     prOpenReqRows = [];
     ((ap && ap.data) || []).forEach(a => {
       const k = String(a.poNo);
@@ -70,10 +73,13 @@ async function loadPOOptions() {
     // defaults to the REMAINING amount instead of re-requesting the whole payable.
     ((reqs && reqs.data) || []).forEach(r => {
       const st = String(r.status || '');
+      if (String(r.type) === 'PO' && st === 'Paid' && String(r.currency || 'PHP').toUpperCase() === prPOCurrency(r.poNo))
+        prPaidFC[String(r.poNo)] = (prPaidFC[String(r.poNo)] || 0) + flowNum(r.amount);   // A426 F4
       if (String(r.type) !== 'PO' || st === 'Rejected' || st === 'Paid') return;
       // A225: `status` rides along for the one-per-PO gate. The filter above already excludes exactly
       // the pair the rule treats as finished, so no second pass and no second fetch is needed.
-      prOpenReqRows.push({ poNo: String(r.poNo), prNo: String(r.prNo), status: st, amount: flowNum(r.amount) });
+      prOpenReqRows.push({ poNo: String(r.poNo), prNo: String(r.prNo), status: st, amount: flowNum(r.amount),
+        currency: String(r.currency || 'PHP').toUpperCase() });
     });
     /* A225 — mark a PO that already carries a live request, so the refusal is visible BEFORE the
        form is filled in. ANNOTATE, never `disabled`: a blocked PO must stay selectable so
@@ -96,10 +102,20 @@ async function loadPOOptions() {
  *  edited, or its own amount counts against itself and every edit sees remaining 0. */
 function prRemaining(poNo, excludePrNo) {
   const k = String(poNo), skip = String(excludePrNo || '');
+  /* A426 F4 — a foreign PO's request is in the PO's currency, so its portions are too: the order's own
+     foreign total, the paid requests in that currency, and the open ones. The peso payable used to fill
+     the USD box (50% of ₱56,000 typed as USD 28,000). */
+  const cur = prPOCurrency(k);
+  if (cur !== 'PHP') {
+    const po = prPOs.find(x => String(x.poNo) === k) || {};
+    const amountFC = flowNum(po.total), paidFC = prPaidFC[k] || 0;
+    const openFC = prOpenReqRows.reduce((t, r) => (r.poNo === k && r.prNo !== skip && r.currency === cur) ? t + r.amount : t, 0);
+    return { amount: amountFC, paid: paidFC, open: openFC, remaining: amountFC - paidFC - openFC, currency: cur };
+  }
   const amount = prAP[k] || 0, paid = prAPPaid[k] || 0;
   const open = prOpenReqRows.reduce((t, r) =>
     (r.poNo === k && r.prNo !== skip) ? t + r.amount : t, 0);
-  return { amount, paid, open, remaining: amount - paid - open };
+  return { amount, paid, open, remaining: amount - paid - open, currency: 'PHP' };
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -213,7 +229,7 @@ function prSyncPortionUi() {
     const blocked = poNo ? prPortionBlocked(poNo, portion, editing) : 'Load a purchase order first.';
     btn.disabled = !!blocked;
     btn.setAttribute('aria-pressed', active === portion ? 'true' : 'false');
-    btn.title = blocked || `${portion} — ${flowMoney(prPortionAmount(poNo, portion, editing) || 0, 'PHP')}`;
+    btn.title = blocked || `${portion} — ${flowMoney(prPortionAmount(poNo, portion, editing) || 0, poNo ? prPOCurrency(poNo) : 'PHP')}`;
   });
 }
 
@@ -261,13 +277,13 @@ function prRefreshBreakdown(poNo, excludePrNo) {
   const rem = prRemaining(poNo, excludePrNo);
   bd.style.display = rem.amount > 0 ? '' : 'none';
   if (!(rem.amount > 0)) { bd.innerHTML = ''; return; }
-  bd.innerHTML = `Payable ${flowMoney(rem.amount, 'PHP')}` +
-    (rem.paid > 0 ? ` · paid ${flowMoney(rem.paid, 'PHP')}` : '') +
-    (rem.open > 0 ? ` · other open requests ${flowMoney(rem.open, 'PHP')}` : '') +
-    ` → <strong>remaining ${flowMoney(Math.max(0, rem.remaining), 'PHP')}</strong>` +
-    `<br>50% DP ${flowMoney(prRound2(rem.amount / 2), 'PHP')} · ` +
-    `balance ${flowMoney(Math.max(0, prRound2(rem.remaining)), 'PHP')} · ` +
-    `full ${flowMoney(prRound2(rem.amount), 'PHP')}`;
+  bd.innerHTML = `Payable ${flowMoney(rem.amount, rem.currency)}` +
+    (rem.paid > 0 ? ` · paid ${flowMoney(rem.paid, rem.currency)}` : '') +
+    (rem.open > 0 ? ` · other open requests ${flowMoney(rem.open, rem.currency)}` : '') +
+    ` → <strong>remaining ${flowMoney(Math.max(0, rem.remaining), rem.currency)}</strong>` +
+    `<br>50% DP ${flowMoney(prRound2(rem.amount / 2), rem.currency)} · ` +
+    `balance ${flowMoney(Math.max(0, prRound2(rem.remaining)), rem.currency)} · ` +
+    `full ${flowMoney(prRound2(rem.amount), rem.currency)}`;
 }
 
 /* The portion is stored by FlowAPI v101. Below that the buttons still work — they are a useful amount
@@ -455,10 +471,10 @@ async function savePR() {
   {
     const rem = prRemaining(poNo, editing);
     if (rem.amount > 0 && amount > rem.remaining + 0.005) {
-      flowMsg('formMsg', `That exceeds what is still owed on ${poNo}: payable ${flowMoney(rem.amount, 'PHP')}` +
-        (rem.paid > 0 ? ` less paid ${flowMoney(rem.paid, 'PHP')}` : '') +
-        (rem.open > 0 ? ` less other open requests ${flowMoney(rem.open, 'PHP')}` : '') +
-        ` = ${flowMoney(Math.max(0, rem.remaining), 'PHP')} remaining.`, false);
+      flowMsg('formMsg', `That exceeds what is still owed on ${poNo}: payable ${flowMoney(rem.amount, rem.currency)}` +
+        (rem.paid > 0 ? ` less paid ${flowMoney(rem.paid, rem.currency)}` : '') +
+        (rem.open > 0 ? ` less other open requests ${flowMoney(rem.open, rem.currency)}` : '') +
+        ` = ${flowMoney(Math.max(0, rem.remaining), rem.currency)} remaining.`, false);
       return;
     }
   }
@@ -771,4 +787,14 @@ async function prGenPdf(no) {
     await postFlow('savePaymentRequestPDF', { prNo: r.prNo, pdfBase64: b64, fileName: 'Payment_Request_' + r.prNo + '.pdf' }).catch(() => {});
     loadPRs();
   } catch (e) { alert(e.message); }
+}
+
+/* A426 F3 — the director's "I paid this supplier myself" lives in js/flow-pr-cash.js. It is read and drawn only for the
+   director, and only while o2c is on (getAPAging says so); off, or for anyone else, the page is exactly as it was. */
+async function prCashInit() {
+  const ap = await fetchFlow('getAPAging').catch(() => null);
+  if (!ap || !ap.o2c || typeof loadLib !== 'function') return;
+  /* this page has no reason dialog of its own (js/flow-reason.js): it comes with the form, for a save the server questions */
+  const libs = ['js/flow-pr-cash.js'].concat(typeof flowWithReason === 'function' ? [] : ['js/flow-reason.js']);
+  if (await Promise.all(libs.map(u => loadLib(u))).then(() => true, () => false)) prCashStart(ap.data || []);
 }

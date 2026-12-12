@@ -28,6 +28,7 @@ const read = (f) => fs.readFileSync(D + f, 'utf8');
 /* Pages that have had the full pass (hex → token, fallbacks stripped, chrome emoji gone). Each family
    commit appends its pages; the burn-down is a hard fail for these and a metric for the rest. */
 const PASSED = ['index.html', 'change-password.html', 'email-setup.html', 'leave-request.html', 'hr-dtr.html',   // A422
+  'order-recording.html',   // A426
   'director-home.html', 'director-expenses.html', 'director-sales-orders.html', 'director-emails.html',
   'leadgen-home.html', 'leadgen-daily-report.html',
   // A290 — the sales family

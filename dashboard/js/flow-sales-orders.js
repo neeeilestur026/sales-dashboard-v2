@@ -20,6 +20,20 @@ let soClients = [];    // [{ customer, vatType, zeroRatingRef }] — for the sug
 let soVatAuto = '';    // the VAT type last filled in from the client, so a later client change may replace it
 let soZeroAuto = '';
 let soOrigCustomer = '';   // the customer of the order being edited: keeping it asks no reason (updateSalesOrder)   // likewise the zero-rating reference: one client's certificate never stays on another's order
+/* A426 — the new way of recording an order (FlowAPI 205). Its screens live in js/flow-o2c-orders.js, fetched only
+   once getSalesOrders says the switch is on; off (or if the file cannot load) this page is exactly as before. */
+let soO2c = false;
+const soIsNew = s => soO2c && !!s && s.orderWay === 'new';
+function soO2cLoad() {
+  if (typeof o2cWayTag === 'function') return Promise.resolve(true);
+  return new Promise(done => {
+    const sc = document.createElement('script');
+    sc.src = 'js/flow-o2c-orders.js';
+    sc.onload = () => done(typeof o2cWayTag === 'function');
+    sc.onerror = () => done(false);
+    (document.head || document.body).appendChild(sc);
+  });
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   soSession = requireFlowOperations();                  // A231 — management admitted as a viewer
@@ -491,6 +505,7 @@ function resetForm() {
   const vn = document.getElementById('soVatNote'); if (vn) vn.textContent = '';
   soVatAuto = ''; soZeroAuto = ''; soOrigCustomer = '';
   document.getElementById('status').value = 'Open';
+  if (soO2c) o2cStatusField(null);                       // A426
   const st = document.getElementById('soSupplierType'); if (st) st.value = '';
   document.getElementById('date').value = flowToday();
   // A186 — deliberately NOT defaulted to today. The received date has to be a date someone
@@ -529,6 +544,7 @@ async function loadSOs() {
       fetchFlow('getDispatchSummary').catch(() => ({ data: {} })),   // A316: what the scanner saw leave
     ]);
     soList = (res && res.data) || [];
+    soO2c = !!(res && res.o2c) && await soO2cLoad();   // A426
     soDispBy = (dsRes && dsRes.data && typeof dsRes.data === 'object') ? dsRes.data : {};
     soCds = {};
     ((cdRes && cdRes.data) || []).forEach(cd => { soCds[String(cd.soNo)] = cd; });
@@ -595,8 +611,8 @@ function soViewItems(no) {
   document.getElementById('soItemsTitle').textContent = s.soNo;
   const cd = soCds[String(s.soNo)];
   document.getElementById('soItemsSub').innerHTML =
-    `${flowEsc(s.customer)} · ${flowDate(s.date)} · ${soStatusBadge(s.status)} ` +
-    `${soTypeBadge(s.supplierType)}` +
+    `${flowEsc(s.customer)} · ${flowDate(s.date)} · ${soIsNew(s) ? o2cSOStatus(s.status) : soStatusBadge(s.status)} ` +
+    `${soTypeBadge(s.supplierType)}${soO2c ? o2cWayTag(s.orderWay) : ''}` +
     (s.quotationNo ? ` · from quotation ${flowEsc(s.quotationNo)}` : '') +
     (cd ? ` · recorded COGS ${flowMoney(cd.totalCOGS, 'PHP')}` : '');
   const body = document.getElementById('soItemsBody');
@@ -624,6 +640,7 @@ function soViewItems(no) {
         <td class="num">${flowMoney(total, 'PHP')}</td></tr>${drift}</tbody></table>`;
   }
   document.getElementById('soItemsModal').classList.add('open');
+  if (soO2c) o2cOrderSheet(s);   // A426 — a new order's lines, cost and deliveries (flow-o2c-orders.js)
 }
 
 function closeSoItems() { document.getElementById('soItemsModal').classList.remove('open'); }
@@ -723,10 +740,10 @@ function renderSOs() {
   if (!soList.length) { c.innerHTML = '<p class="flow-empty">No sales orders yet.</p>'; return; }
   if (!rows.length) { c.innerHTML = '<p class="flow-empty">No sales orders match the filters.</p>'; return; }
   c.innerHTML = `<table class="flow-table"><thead><tr><th>SO No</th><th>Quotation</th><th>Date</th><th>PO received</th><th>Customer</th><th>Status</th><th>Process</th><th>Supplier</th><th class="num">Total</th><th class="num">COGS</th><th>Items</th><th></th></tr></thead><tbody>${rows.map(s => `
-    <tr><td><button class="link-btn" style="font-weight:600;" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${flowEsc(s.soNo)}</button>${!soHasPO[String(s.soNo)] ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="No purchase order raised for this sales order yet">no PO</span>` : ''}</td><td>${flowEsc(s.quotationNo)}</td><td>${flowDate(s.date)}</td><td>${soReceivedCell(s)}</td><td>${flowEsc(s.customer)}</td>
-    <td>${soStatusBadge(s.status)}</td><td>${(p => `<span class="flow-badge ${p.cls}" title="${flowEsc(p.title)}">${p.label}</span>`)(soProcessState(s.soNo))}${soDispatchBadge(s.soNo)}</td><td>${soTypeBadge(s.supplierType)}</td><td class="num">${flowMoney(s.total, 'PHP')}</td><td class="num">${soCogsCell(s)}</td><td><button class="link-btn" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${s.items.length}</button></td>
-    <td style="white-space:nowrap;">${`<button class="link-btn" onclick='soEditCost("${flowEsc(s.soNo)}")'>${soViewer ? 'View costs' : 'Costs'}</button>`}
-    <button class="link-btn" onclick='openDocsModal("Sales Order","${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Docs</button>${soViewer ? '' : `
+    <tr><td><button class="link-btn" style="font-weight:600;" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${flowEsc(s.soNo)}</button>${!soHasPO[String(s.soNo)] ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="No purchase order raised for this sales order yet">no PO</span>` : ''}${soO2c ? o2cWayTag(s.orderWay) : ''}</td><td>${flowEsc(s.quotationNo)}</td><td>${flowDate(s.date)}</td><td>${soReceivedCell(s)}</td><td>${flowEsc(s.customer)}</td>
+    <td>${soIsNew(s) ? o2cSOStatus(s.status) : soStatusBadge(s.status)}</td><td>${(p => `<span class="flow-badge ${p.cls}" title="${flowEsc(p.title)}">${p.label}</span>`)(soProcessState(s.soNo))}${soDispatchBadge(s.soNo)}</td><td>${soTypeBadge(s.supplierType)}</td><td class="num">${flowMoney(s.total, 'PHP')}</td><td class="num">${soCogsCell(s)}</td><td><button class="link-btn" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${s.items.length}</button></td>
+    <td style="white-space:nowrap;">${`<button class="link-btn" onclick='soEditCost("${flowEsc(s.soNo)}")'>${soViewer || soIsNew(s) ? 'View costs' : 'Costs'}</button>`}
+    <button class="link-btn" onclick='openDocsModal("Sales Order","${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Docs</button>${soIsNew(s) ? `<button class="link-btn" onclick='soViewItems("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;" title="Lines, cost and deliveries of this order">Deliveries</button>` : ''}${soViewer ? '' : `
     <button class="link-btn" onclick='editSO("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Edit</button>
     ${hxMayDelete() ? `<button class="link-btn del-btn" onclick='deleteSO("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Delete</button>` : ''}`}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -755,7 +772,8 @@ function editSO(no) {
     soVatChanged();                                        // also says where the type came from
   }
   document.getElementById('date').value = flowDate(s.date);
-  document.getElementById('status').value = s.status || 'Open';
+  document.getElementById('status').value = (soIsNew(s) ? s.statusSaved : s.status) || 'Open';
+  if (soO2c) o2cStatusField(s);                          // A426 — a new order's status is worked out: no picker
   document.getElementById('soSupplierType').value = s.supplierType || '';
   // A186 — flowDate() returns '' for an empty cell, which is what a date input wants.
   ['clientPoDate', 'poReceivedDate'].forEach(id => {
@@ -819,6 +837,9 @@ function soEditCost(no) {
      made of. A231's rule is "management looks, does not touch" — removing the button denied the
      looking too. postFlow already refuses the save for a viewer, so the read costs nothing.
      No onSaved callback in that mode: there is nothing to save and therefore nothing to reload. */
-  if (soViewer) { openSoCostEditor(prefill, null, { readOnly: true }); return; }
+  /* A426 — a new order's cost sheet is worked out from its receivings, payments and invoices (getSOCostDetails says
+     readOnly), so it opens to read, with a line saying so, whoever opens it. */
+  const records = soIsNew(s) || !!(cd && cd.readOnly);
+  if (soViewer || records) { openSoCostEditor(prefill, null, records ? { readOnly: true, records: true } : { readOnly: true }); return; }
   openSoCostEditor(prefill, () => loadSOs());
 }

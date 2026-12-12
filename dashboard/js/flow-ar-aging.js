@@ -14,6 +14,13 @@ const arMayCollect = () => !arSg || AR_PAY_ROLES.includes(String((arSession && a
 const AR_CD_ROLES = ['accounting', 'admin', 'director'];
 const arCdView = () => AR_CD_ROLES.includes(String((arSession && arSession.role) || '').toLowerCase());
 let arBook = null;
+/* A426 — FlowAPI 205's new way of recording orders, on when getARAging says o2c. Then each receivable shows the day the
+   client received its invoice (accounting, admin and the director enter it), why its due date is what it is, and how
+   many days late it is; one payment can settle several invoices of a customer; and money received before an invoice is
+   kept as a customer advance until it is applied. Off, the page is exactly as it was and reads nothing more. */
+let arO2C = false;
+let arAdv = [];   // getCustomerAdvances, read only while o2c is on
+const arO2CPay = () => arO2C && AR_PAY_ROLES.includes(String((arSession && arSession.role) || '').toLowerCase());
 
 document.addEventListener('DOMContentLoaded', async () => {
   arSession = requireOversight();
@@ -132,6 +139,12 @@ async function loadAR() {
     arData = (res && res.data) || [];
     arRemovedInv = (res && res.removedInvoices) || [];   // A342
     arInvoices = (invs && invs.data) || null;
+    arO2C = !!(res && res.o2c);   // A426
+    if (arO2C) {
+      const [adv, ok] = await Promise.all([fetchFlow('getCustomerAdvances').catch(() => null), arO2CLoad()]);
+      arAdv = (adv && adv.data) || [];
+      if (!ok) { arO2C = false; flowMsg('msg', 'The new receivables tools could not load. Refresh the page to try again.', false); }
+    }
     render();
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }
 }
@@ -261,7 +274,7 @@ function render() {
     c.innerHTML = arReconcileBanner() +
       '<p class="flow-empty">No receivables recorded' +
       (arInvoices && arInvoices.length ? ' — even though there are invoices on the book.' : ' yet.') +
-      '</p>';
+      '</p>' + (arO2C ? arO2CBar() + arAdvHtml() : '');   // A426: an advance can come before any invoice
     updateKpis([]); return;
   }
   // A157: filter on Due Date — every AR carries one and it spreads across the real business months,
@@ -273,13 +286,14 @@ function render() {
   open.sort(arNewestFirst); history.sort(arNewestFirst);
 
   const openTable = open.length
-    ? `<table class="flow-table flow-items" style="min-width:880px;">${arHead()}${flowLedgerGroupedBody(open, rowHtml, { due: r => r.dueDate, owed: r => flowNum(r.outstanding), cols: 11, foot: arFoot(open) })}</table>`
+    ? `<table class="flow-table flow-items" style="min-width:${arO2C ? 1100 : 880}px;">${arHead()}${flowLedgerGroupedBody(open, rowHtml, { due: r => r.dueDate, owed: r => flowNum(r.outstanding), cols: arCols(), foot: arFoot(open) })}</table>`
     : '<p class="flow-empty">No open receivables in this period.</p>';
   const histTable = history.length
-    ? `<table class="flow-table flow-items" style="min-width:880px;">${arHead()}<tbody>${history.map(rowHtml).join('')}</tbody></table>` : '';
+    ? `<table class="flow-table flow-items" style="min-width:${arO2C ? 1100 : 880}px;">${arHead()}<tbody>${history.map(rowHtml).join('')}</tbody></table>` : '';
 
   c.innerHTML =
     arReconcileBanner()
+    + (arO2C ? arO2CBar() : '')
     + `<div class="lv-sec-title">Open receivables <span class="lv-sub">· ${open.length} listed · the totals above cover exactly these</span></div>`
     + openTable
     + flowLedgerHistoryBlock({
@@ -288,7 +302,8 @@ function render() {
         subtotalLabel: 'collected',
         subtotal: history.reduce((t, r) => t + flowNum(r.collectedPHP), 0),
         tableHtml: histTable
-      });
+      })
+    + (arO2C ? arAdvHtml() : '');
   updateKpis(open);
 }
 
@@ -300,7 +315,7 @@ function arOverCollected(r) { return Math.max(0, flowNum(r.collectedPHP) - flowN
 function arHead() {
   return `<thead><tr>
     <th>AR No</th><th>INV</th><th>SO</th><th>Customer</th><th class="num">Amount</th><th class="num">Collected</th>
-    <th class="num">Outstanding</th><th>Status</th><th style="width:140px;">Due Date</th><th style="width:150px;">Notes</th><th></th></tr></thead>`;
+    <th class="num">Outstanding</th><th>Status</th>${arO2C ? '<th style="width:140px;">Client received</th>' : ''}<th style="width:140px;">Due Date</th>${arO2C ? '<th class="num">Days late</th>' : ''}<th style="width:150px;">Notes</th><th></th></tr></thead>`;
 }
 
 /** Totals footer — the Outstanding column visibly adds to the Outstanding KPI. */
@@ -309,7 +324,7 @@ function arFoot(open) {
     { at: 4, value: flowMoney(open.reduce((t, r) => t + flowNum(r.amountPHP), 0), 'PHP') },
     { at: 5, value: flowMoney(open.reduce((t, r) => t + flowNum(r.collectedPHP), 0), 'PHP') },
     { at: 6, value: flowMoney(open.reduce((t, r) => t + flowNum(r.outstanding), 0), 'PHP') }
-  ], 11);
+  ], arCols());
 }
 
 /* A323 — the director's latest "not collected" from his phone (collect.html): the reason, when, and
@@ -337,8 +352,8 @@ function rowHtml(r) {
     <td class="num">${flowMoney(r.amountPHP, 'PHP')}</td>
     <td class="num">${flowMoney(r.collectedPHP, 'PHP')}${warn}</td>
     <td class="num">${flowMoney(r.outstanding, 'PHP')}</td>
-    <td>${flowStatusBadge(r.status)}</td>
-    <td><input type="date" class="f-due" value="${flowDate(r.dueDate)}"></td>
+    <td>${flowStatusBadge(r.status)}</td>${arO2C ? `<td>${arRecvCell(r)}</td>` : ''}
+    <td><input type="date" class="f-due" value="${flowDate(r.dueDate)}">${arO2C && !done && r.dueFlag ? `<div style="font-size:11.5px;color:var(--hx-ink-3);margin-top:2px;"${r.dueByRule ? ` title="By the rule it is due ${flowEsc(r.dueByRule)}"` : ''}>${flowEsc(arDueNote(r.dueFlag))}</div>` : ''}</td>${arO2C ? `<td class="num">${done ? '' : arLate(r.daysLate)}</td>` : ''}
     <td><input type="text" class="f-notes" value="${flowEsc(r.notes)}"></td>
     <td style="white-space:nowrap;">
       ${done || !arMayCollect() ? '' : `<button class="link-btn" onclick='openCollect("${flowEsc(r.arNo)}")'>Collect</button>`}
@@ -591,4 +606,13 @@ async function submitCollection() {
     setTimeout(closeCollect, 800);
   } catch (e) { flowMsg('collectMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Record'; }
+}
+
+/* A426 — the columns, and the script that draws everything new. flow-ar-o2c.js is fetched only once the server says o2c
+   is on, so with the switch off this page loads and draws exactly what it did. If it cannot load, the page stays the old
+   way and says so rather than drawing half a table. */
+function arCols() { return arO2C ? 13 : 11; }
+function arO2CLoad() {
+  if (typeof arAdvHtml === 'function') return Promise.resolve(true);
+  return (typeof loadLib === 'function' ? loadLib('js/flow-ar-o2c.js') : Promise.reject(new Error('no loader'))).then(() => true, () => false);
 }

@@ -11,6 +11,7 @@ let _scePrefill = null;
 let _sceOnSaved = null;
 let _sceBank = null;      // A224: getSOBankCharges for the order currently open, or null
 let _sceReadOnly = false; // A244: opened to READ the breakdown, not to change it
+let _sceRecords = false;  // A426: a new-way order's cost sheet — a read-out of its records, never typed
 
 const _SCE_FIELDS = [
   ['purchaseOfGoods', 'Purchase of Goods', 'both'],
@@ -68,6 +69,9 @@ function _sceEl() {
  *   deliveryToOffice, deliveryToClient }
  * onSaved: callback(result) after a successful save.
  * opts:    { readOnly: true } opens the same breakdown to READ.
+ *          { records: true } (or prefill.readOnly, as getSOCostDetails gives it) — A426: the order is recorded the
+ *          new way, so its cost sheet is worked out from its receivings, payments and invoices. Read-only, with one
+ *          line saying so. Every other order opens exactly as before.
  *
  * A244 — WHY A READ-ONLY MODE EXISTS. flow-sales-orders.js rendered the Costs button only when the
  * viewer flag was false, so management — who are viewer-only on every flow page by A231 — had no way
@@ -82,7 +86,8 @@ function _sceEl() {
 function openSoCostEditor(prefill, onSaved, opts) {
   _scePrefill = prefill || {};
   _sceOnSaved = onSaved || null;
-  _sceReadOnly = !!(opts && opts.readOnly);
+  _sceRecords = !!((opts && opts.records) || _scePrefill.readOnly === true);   // A426
+  _sceReadOnly = !!(opts && opts.readOnly) || _sceRecords;
   const el = _sceEl();
   document.getElementById('sceSub').textContent =
     `${flowEsc(_scePrefill.soNo || '')}${_scePrefill.customer ? ' · ' + flowEsc(_scePrefill.customer) : ''}`;
@@ -121,6 +126,18 @@ function _sceApplyMode() {
   if (save) save.style.display = ro ? 'none' : '';
   const cancel = el.querySelector('.flow-modal-foot .btn-secondary');
   if (cancel) cancel.textContent = ro ? 'Close' : 'Cancel';
+  /* A426 — the line that says why a new-way order's figures cannot be typed. Made on first need, so an editor
+     that never opens such an order is the same markup as before. */
+  let note = document.getElementById('sceRecordsNote');
+  if (!note && _sceRecords) {
+    note = document.createElement('div');
+    note.id = 'sceRecordsNote';
+    note.style.cssText = 'font-size:12.5px;line-height:1.5;color:var(--hx-ink-2);background:var(--hx-inset);border:1px solid var(--hx-hair);border-radius:var(--hx-r-sm, 8px);padding:.5rem .7rem;margin-top:.5rem;';
+    note.textContent = 'Worked out from this order\u2019s receivings, payments and invoices, so it is not typed here. It changes as they are recorded.';
+    const sub = document.getElementById('sceSub');
+    sub.parentNode.insertBefore(note, sub.nextSibling);
+  }
+  if (note) note.style.display = _sceRecords ? '' : 'none';
 }
 
 /* ── A224 — the bank charges this order's payments actually recorded ───────────────────────────────
@@ -159,7 +176,8 @@ function _sceRenderBank() {
   const box = document.getElementById('sceBank');
   const r = _sceBank;
   if (!box) return;
-  if (!r || !r.count) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  // A426 — on a new-way order the bank charges are already counted from its payments; the advice below is for typing them.
+  if (!r || !r.count || _sceRecords) { box.style.display = 'none'; box.innerHTML = ''; return; }
   const intl = document.getElementById('sceCogsType').value === 'international';
   box.innerHTML =
     `<b>₱${flowNum(r.total).toLocaleString('en-US', { minimumFractionDigits: 2 })}</b> of bank charges `
@@ -219,6 +237,14 @@ async function _sceSave() {
   btn.disabled = true; btn.textContent = 'Saving…';
   try {
     const res = await postFlow('saveSOCostDetails', { record: JSON.stringify(rec) });
+    /* A426 — refused because the order is recorded the new way (a page that opened it without knowing): reopen it
+       as the read-out of the figures on file (nothing typed was saved) and say why. */
+    if (res && !res.success && res.readOnly) {
+      _sceRecords = true; _sceReadOnly = true;
+      openSoCostEditor(_scePrefill, _sceOnSaved, { records: true });
+      msg.style.display = 'block'; msg.style.color = 'var(--hx-warn)'; msg.textContent = res.message || 'This order\u2019s cost sheet is worked out from its records.';
+      return;
+    }
     if (!res || !res.success) throw new Error((res && res.message) || 'Save failed');
     closeSoCostEditor();
     if (_sceOnSaved) _sceOnSaved(res);

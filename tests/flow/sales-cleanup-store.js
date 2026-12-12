@@ -70,7 +70,7 @@ const quote = (store, no) => store.Quotations.find(x => x['Quotation No'] === no
 sec('0 · the version, the tab and the switches');
 {
   const { c } = world();
-  ok('getVersion = 204', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 204);
+  ok('getVersion = 205', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 205);
   ok('ClientBookNames is 5 wide', c.SCHEMA.ClientBookNames.join() === 'Name,Name Key,Client No,By,At');
   const d = c._FLOW_SETTING_DEFAULTS;
   ok('four switches, all on by default', d.followUpPlanFrom === 'book' && d.salesPlanTierFrom === 'book' && d.soMarksQuoteWon === 'on' && d.requireClientPick === 'on');

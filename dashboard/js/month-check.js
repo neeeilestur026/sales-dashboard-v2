@@ -18,7 +18,10 @@ const MC_WHERE = {   // where each kind of record is corrected
   duplicateReceivables: 'flow-ar-aging.html', duplicatePayments: 'flow-collections.html',
   invoiceNoReceivable: 'flow-invoices.html', receivableNoInvoice: 'flow-ar-aging.html',
   overBilled: 'flow-invoices.html', invoiceVatMissing: 'flow-invoices.html', orderVatMissing: 'flow-sales-orders.html', ewtOff: 'flow-collections.html',
-  no2307: 'flow-collections.html', partialOld: 'flow-ar-aging.html', overrides: '', demo: ''
+  no2307: 'flow-collections.html', partialOld: 'flow-ar-aging.html', overrides: '', demo: '',
+  // A426 H4
+  deliveredNotInvoiced: 'flow-invoices.html', beyondReceived: 'flow-sales-orders.html', costVsPO: 'flow-sales-orders.html',
+  provisional: 'flow-sales-orders.html', shipmentsOpen: 'flow-shipments.html', legacyOpen: 'flow-sales-orders.html'
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -54,6 +57,8 @@ async function load() {
     return;
   }
   fillMonths();
+  const orLink = document.getElementById('mcOrderRec');   // A426
+  if (orLink) orLink.hidden = !(mcSession.role === 'director' || mcData.o2c);
   render();
 }
 

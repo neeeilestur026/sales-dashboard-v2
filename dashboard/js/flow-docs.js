@@ -106,7 +106,10 @@ async function _flowDocsFillTypes(module, presetType, kind) {
     opts.push({ v: r.type, l: r.label + (r.applies === 'intl' ? ' (international)' : r.applies === 'local' ? ' (local)' : '') });
   });
   // A preset the rules do not carry must still be selectable — never silently drop a gate's demand.
-  if (presetType && !seen[presetType]) opts.unshift({ v: presetType, l: presetType });
+  if (presetType && !seen[presetType]) {
+    const named = rules.find(r => r.type === presetType);   // A426 — a Delivery's signed receipt is a Shipment rule: show its name, not its key
+    opts.unshift({ v: presetType, l: named ? named.label : presetType });
+  }
   sel.innerHTML = '<option value="">— select —</option>' +
     opts.map(o => `<option value="${flowEsc(o.v)}">${flowEsc(o.l)}</option>`).join('') +
     '<option value="__other__">Other…</option>';

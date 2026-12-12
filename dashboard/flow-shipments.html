@@ -132,7 +132,7 @@
         var res = await fetchFlow('getShipments'), list = (res && res.data) || [];
         var st = function (s) { return String(s.status || 'Pending').toLowerCase(); };
         set('shActive', list.filter(function (s) { return st(s) === 'in transit'; }).length);
-        set('shPending', list.filter(function (s) { return st(s) === 'pending'; }).length);
+        set('shPending', list.filter(function (s) { return s.statusComputed ? (st(s) === 'ordered' || st(s) === 'paid') : st(s) === 'pending'; }).length);   // A426: a new order's is worked out
         set('shArrived', list.filter(function (s) { return st(s) === 'arrived' || st(s) === 'delivered'; }).length);
         set('shTotal', list.length);
       } catch (e) { /* leave the em dashes */ }

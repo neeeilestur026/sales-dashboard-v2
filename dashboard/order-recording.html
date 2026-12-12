@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order recording — Hi-Escorp</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/flow.css">
+  <link rel="stylesheet" href="css/month-check.css">
+  <link rel="stylesheet" href="css/order-recording.css">
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body>
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+  <main class="main-content">
+    <div class="report">
+      <div class="report-sheet">
+        <div class="report-head">
+          <div>
+            <h1>Order recording</h1>
+            <div class="meta" id="orMeta">—</div>
+          </div>
+          <div class="report-controls no-print">
+            <a class="btn btn-sm btn-secondary" href="month-check.html">Month check</a>
+            <button class="btn btn-sm btn-secondary" id="orRefresh">Refresh</button>
+          </div>
+        </div>
+        <div class="hx-seg or-seg no-print">
+          <div class="hx-seg-group" role="tablist" aria-label="Order recording">
+            <button type="button" class="hx-tab" role="tab" id="orTab-switch" data-tab="switch" aria-controls="orPane">The switch</button>
+            <button type="button" class="hx-tab" role="tab" id="orTab-months" data-tab="months" aria-controls="orPane">Months</button>
+            <button type="button" class="hx-tab" role="tab" id="orTab-due" data-tab="due" aria-controls="orPane">Due dates</button>
+            <button type="button" class="hx-tab" role="tab" id="orTab-clean" data-tab="clean" aria-controls="orPane">Clean-ups</button>
+          </div>
+        </div>
+        <div id="orMsg" hidden></div>
+        <section id="orPane" role="tabpanel" aria-live="polite"><div class="dr-empty">Loading…</div></section>
+      </div>
+    </div>
+  </main>
+
+  <div class="flow-modal-overlay" id="orDlg" role="dialog" aria-modal="true" aria-labelledby="orDlgTitle">
+    <div class="flow-modal or-dlg">
+      <h3 id="orDlgTitle"></h3>
+      <div class="sub" id="orDlgSub"></div>
+      <div id="orDlgBody"></div>
+      <div class="flow-form" id="orDlgReasonWrap">
+        <div class="full">
+          <label for="orDlgReason">Reason <span class="or-quiet">at least 10 characters; recorded with your name</span></label>
+          <textarea id="orDlgReason" rows="3" maxlength="300"></textarea>
+        </div>
+      </div>
+      <div class="flow-modal-foot">
+        <button type="button" class="btn btn-secondary" id="orDlgCancel">Cancel</button>
+        <button type="button" class="btn btn-primary primary" id="orDlgOk">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/flow-api.js"></script>
+  <script src="js/month-check-model.js"></script>
+  <script src="js/order-recording.js"></script>
+</body>
+</html>

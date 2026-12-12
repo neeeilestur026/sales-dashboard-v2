@@ -5,6 +5,13 @@ let arData = [];    // AR (per-invoice receivable) rows
 let colSession = null;
 let colCanVoid = false;   // A158: voiding needs the v94 backend (gated so it can't 'Unknown action')
 let colViewer = false;    // A231: management looks, does not touch
+let colO2C = false;       // A426 G3 — on when getARAging says o2c: both lists add a Days late column
+/** A426 — days late in words: a dash when the server sent none, 'on time' at 0. */
+function colLate(n) {
+  if (n === undefined || n === null || n === '') return '<span style="color:var(--hx-ink-3);">—</span>';
+  n = flowNum(n);
+  return n > 0 ? `<b>${n} day${n === 1 ? '' : 's'}</b>` : '<span style="color:var(--hx-ink-3);">on time</span>';
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   colSession = requireFlowOperations();                 // A231 — management admitted as a viewer
@@ -88,6 +95,7 @@ async function loadCollections() {
     ]);
     colData = (cols && cols.data) || [];
     arData = (ars && ars.data) || [];
+    colO2C = !!(ars && ars.o2c);   // A426
     buildFilterOptions();
     render();
   } catch (e) {
@@ -164,12 +172,12 @@ function _renderLists() {
     const tOut = ars.reduce((s, a) => s + flowNum(a.outstanding), 0);
     arC.innerHTML = `<table class="flow-table" style="min-width:820px;"><thead><tr>
       <th>AR No</th><th>INV</th><th>SO</th><th>Customer</th><th class="num">Amount</th><th class="num">Collected</th>
-      <th class="num">Outstanding</th><th>Status</th></tr></thead><tbody>${ars.map(a => `
+      <th class="num">Outstanding</th><th>Status</th>${colO2C ? '<th class="num">Days late</th>' : ''}</tr></thead><tbody>${ars.map(a => `
       <tr><td>${flowEsc(a.arNo)}</td><td>${flowEsc(a.invNo)}</td><td>${flowEsc(a.soNo)}</td><td>${flowEsc(a.customer)}</td>
       <td class="num">${flowMoney(a.amountPHP, 'PHP')}</td><td class="num">${flowMoney(a.collectedPHP, 'PHP')}</td>
-      <td class="num">${flowMoney(a.outstanding, 'PHP')}</td><td>${flowStatusBadge(a.status)}</td></tr>`).join('')}
+      <td class="num">${flowMoney(a.outstanding, 'PHP')}</td><td>${flowStatusBadge(a.status)}</td>${colO2C ? `<td class="num">${flowNum(a.outstanding) > 0.005 ? colLate(a.daysLate) : ''}</td>` : ''}</tr>`).join('')}
       <tr style="font-weight:700;"><td colspan="4">Total (${ars.length})</td><td class="num">${flowMoney(tAmt, 'PHP')}</td>
-      <td class="num">${flowMoney(tCol, 'PHP')}</td><td class="num">${flowMoney(tOut, 'PHP')}</td><td></td></tr>
+      <td class="num">${flowMoney(tCol, 'PHP')}</td><td class="num">${flowMoney(tOut, 'PHP')}</td><td${colO2C ? ' colspan="2"' : ''}></td></tr>
       </tbody></table>`;
   }
 
@@ -177,14 +185,14 @@ function _renderLists() {
   const c = document.getElementById('container');
   if (!cols.length) { c.innerHTML = '<p class="flow-empty">No collections match the filters.</p>'; return; }
   c.innerHTML = `<table class="flow-table" style="min-width:880px;"><thead><tr>
-    <th>Collection No</th><th>Date</th><th>AR / INV</th><th>SO</th><th>Customer</th>
+    <th>Collection No</th><th>Date</th>${colO2C ? '<th class="num">Days late</th>' : ''}<th>AR / INV</th><th>SO</th><th>Customer</th>
     <th class="num">Amount</th><th>Method</th><th>Reference</th><th>Notes</th><th></th></tr></thead><tbody>${cols.map(r => `
-    <tr><td>${flowEsc(r.collectionNo)}</td><td>${flowDate(r.date)}</td><td>${flowEsc(r.arNo)} · ${flowEsc(r.invNo)}</td>
+    <tr><td>${flowEsc(r.collectionNo)}</td><td>${flowDate(r.date)}</td>${colO2C ? `<td class="num">${colLate(r.daysLate)}</td>` : ''}<td>${flowEsc(r.arNo)} · ${flowEsc(r.invNo)}</td>
     <td>${flowEsc(r.soNo)}</td><td>${flowEsc(r.customer)}</td>
     <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${flowEsc(r.method)}</td><td>${flowEsc(r.reference)}</td>
     <td>${flowEsc(r.notes)}</td>
     <td class="num">${colCanVoid ? `<button class="link-btn del-btn" onclick='voidCollectionAction(${JSON.stringify(String(r.collectionNo))})'>Void</button>` : ''}</td></tr>`).join('')}
-    <tr style="font-weight:700;"><td colspan="5">Total (${cols.length})</td><td class="num">${flowMoney(collected, 'PHP')}</td><td colspan="4"></td></tr>
+    <tr style="font-weight:700;"><td colspan="${colO2C ? 6 : 5}">Total (${cols.length})</td><td class="num">${flowMoney(collected, 'PHP')}</td><td colspan="4"></td></tr>
     </tbody></table>`;
 }
 
