@@ -122,6 +122,7 @@ const EXCEPTIONS = {
     previewQuotationOwners:        'a preview',
     previewPricingRequestOwners:   'a preview — pinned by pr-owner.js',
     previewReceivingReversalReport:'a preview',
+    previewDueDates:               'A426 D4 — a preview: how every open receivable\'s due date would move; writes nothing',
     getCommissionRequests:         'A207 — a secured READ, deliberately; reads take no lock',
     getCommissionClaimable:        'A207 — a secured READ, deliberately',
     getCommissionPreview:          'a secured READ',

@@ -938,6 +938,7 @@ var _SECURED = {
   restateAPPaid: 1,                                                     // A372 — a director correction
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — the director: an order's way, the month lock
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B — role-checked writes
+  setInvoiceReceived: 1, previewDueDates: 1,                            // A426 D4 — previewDueDates reads by role
   dispatchByScan: 1, linkBarcode: 1, receiveByScan: 1, saveScanCount: 1,   // A316
   uploadScanPhoto: 1, setItemTracking: 1, registerAssets: 1, returnByScan: 1, ensureItemLabels: 1, logLabelPrint: 1,   // A318
   createItemByScan: 1,   // A319
@@ -5203,6 +5204,12 @@ function createSalesOrder(p) {
   if (p.soNo && _rows('SalesOrders').some(function (r) { return String(r['SO No']) === String(p.soNo); })) {
     return { success: false, message: 'SO No already exists — open it with Edit instead.' };
   }
+  if (_o2cOn()) {   // A426 E — '2026-60' and '2026 60' are one number; nothing is ordered at a negative
+    var o2cSoClash = p.soNo ? _o2cNumTaken('SalesOrders', 'SO No', p.soNo) : '';
+    if (o2cSoClash) return { success: false, message: 'SO No "' + p.soNo + '" is the same number as ' + o2cSoClash + ' (spaces, dashes and case aside). Open that one with Edit instead.' };
+    var o2cSoNeg = _o2cNegatives(items);
+    if (o2cSoNeg) return { success: false, message: o2cSoNeg };
+  }
   /* A331 — the order says what VAT goes on top of its (before-VAT) total, taken from the customer
      when the form does not say. With nothing recorded, invoices went out at 0% by default. */
   var sgVat = _sgVatType(p.vatType) || _sgClientVat(p.customer);
@@ -5536,6 +5543,8 @@ function updateSalesOrder(p) {
      VAT type nor a total below what is already invoiced can be changed: the invoices were issued on
      those terms, and the receivables and the books follow them. */
   var cur = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === String(no); })[0];
+  var o2cNeg = _o2cIsNew(no) ? _o2cNegatives(items) : '';   // A426 E — a new order only: an old one with a credit line still saves
+  if (o2cNeg) return { success: false, message: o2cNeg };
   var storedVat = cur ? _sgVatType(cur['VAT Type']) : '';
   var sgVat = p.vatType != null ? _sgVatType(p.vatType) : storedVat;
   var sgZero = p.zeroRatingRef != null ? String(p.zeroRatingRef).trim() : (cur ? String(cur['Zero Rating Ref'] || '') : '');
@@ -5830,6 +5839,12 @@ function createPurchaseOrder(p) {
   if (p.poNo && _rows('PurchaseOrders').some(function (r) { return String(r['PO No']) === String(p.poNo); })) {
     return { success: false, message: 'PO No already exists — open it with Edit instead.' };
   }
+  if (_o2cOn()) {   // A426 E
+    var o2cPoClash = p.poNo ? _o2cNumTaken('PurchaseOrders', 'PO No', p.poNo) : '';
+    if (o2cPoClash) return { success: false, message: 'PO No "' + p.poNo + '" is the same number as ' + o2cPoClash + ' (spaces, dashes and case aside).' };
+    var o2cPoNeg = _o2cNegatives(items);
+    if (o2cPoNeg) return { success: false, message: o2cPoNeg };
+  }
   var no = p.poNo || _nextNumber('PurchaseOrders', 1, 'PO');
   var currency = p.currency || 'PHP';
   // A224 — the currency must match who the supplier is. Checked before anything is written.
@@ -5849,6 +5864,10 @@ function createPurchaseOrder(p) {
   var _poFx = _poFxProblem(currency, total, _num(p.exchangeRate), _num(p.totalPHP));
   if (_poFx && !p.confirmAmount) {
     return { success: false, needsConfirm: 'poAmount', impliedFx: _poFx.impliedFx, message: _poFx.message };
+  }
+  if (_o2cOn()) {   // A426 E3 — a second PO, more than ordered, or a cost above the price: a reason, on new POs only
+    var o2cPoBlock = _o2cResolve(_o2cPOProblems(p, items, total, currency), p, 'createPurchaseOrder', String(p.soNo || no));
+    if (o2cPoBlock) return o2cPoBlock;
   }
   _append('PurchaseOrders', [no, p.soNo || '', p.date || _now(), p.supplier, currency, total,
     'Draft', p.createdBy || '', _now(), '',   // A325 — never p.status: a browser-sent 'Approved' skipped the document gate and management
@@ -6530,9 +6549,18 @@ function getARAging(p) {
   if (p && p.customer) rows = rows.filter(function (r) { return String(r['Customer']) === String(p.customer); });
   if (p && p.soNo) rows = rows.filter(function (r) { return String(r['SO No']) === String(p.soNo); });
   var follow = _fieldFollowUps();                         // A323 — the latest "not collected" per receivable
-  return { success: true, data: rows.map(function (r) {
+  var o2cOn = _o2cOn(), o2cRec = o2cOn ? _o2cReceivedDates() : {}, o2cToday = _dateStr(_now()), o2cInvs = {};
+  if (o2cOn) _rows('Invoices').forEach(function (v) { o2cInvs[String(v['INV No'])] = v; });
+  return { success: true, o2c: o2cOn || undefined, data: rows.map(function (r) {
     var amt = _num(r['Amount (PHP)']), col = _num(r['Collected (PHP)']);
+    var o2c = {};
+    if (o2cOn) {   // A426 D4/G3 — the day the client received it, why the due date is what it is, and days late
+      var iv = o2cInvs[String(r['INV No'])], rule = _o2cDueRule(iv ? _o2cValidDay(iv['Date']) : '', o2cRec[String(r['INV No'])], r['Customer']);
+      o2c = { clientReceived: o2cRec[String(r['INV No'])] || '', dueFlag: rule.flag, dueByRule: rule.due,
+              daysLate: amt - col > 0.005 ? _o2cDaysLate(r['Due Date'], o2cToday) : 0 };
+    }
     return {
+      clientReceived: o2c.clientReceived, dueFlag: o2c.dueFlag, dueByRule: o2c.dueByRule, daysLate: o2c.daysLate,
       arNo: r['AR No'], invNo: String(r['INV No']), soNo: String(r['SO No']), customer: r['Customer'],
       amountPHP: amt, collectedPHP: col, outstanding: amt - col, status: r['Status'],
       dueDate: r['Due Date'], notes: r['Notes'], createdAt: r['Created At'], updatedAt: r['Updated At'],
@@ -6544,6 +6572,8 @@ function getARAging(p) {
 
 function getCollections(p) {
   var rows = _rows('Collections');
+  var o2cDue = {};   // A426 G3 — how late each payment came, against its receivable's due date
+  if (_o2cOn()) _rows('ARAging').forEach(function (a) { o2cDue[String(a['AR No'])] = a['Due Date']; });
   // A158: voided collections drop out by default — they are reversed money, not received money.
   if (!(p && p.includeVoided)) rows = rows.filter(function (r) { return String(r['Voided'] || '') !== 'true'; });
   if (p && p.soNo) rows = rows.filter(function (r) { return String(r['SO No']) === String(p.soNo); });
@@ -6555,7 +6585,8 @@ function getCollections(p) {
       collectionNo: r['Collection No'], arNo: r['AR No'], invNo: String(r['INV No']), soNo: String(r['SO No']),
       customer: r['Customer'], date: r['Date'], amount: _num(r['Amount (PHP)']), method: r['Method'],
       reference: r['Reference No'], notes: r['Notes'], createdAt: r['Created At'],
-      ewt: _num(r['EWT (PHP)']), netCash: _num(r['Amount (PHP)']) - _num(r['EWT (PHP)']), rowIndex: r.rowIndex
+      ewt: _num(r['EWT (PHP)']), netCash: _num(r['Amount (PHP)']) - _num(r['EWT (PHP)']), rowIndex: r.rowIndex,
+      daysLate: o2cDue[String(r['AR No'])] !== undefined ? _o2cDaysLate(o2cDue[String(r['AR No'])], r['Date']) : undefined
     };
   }) };
 }
@@ -6668,6 +6699,14 @@ function recordCollection(p) {
   /* A320 — the books: a closed month takes no collection, and with the books on the money has to say
      where it went (a bank, cash on hand, or undeposited cheques) — that is what bank reconciliation
      matches against. */
+  /* A426 D — a payment dated before its invoice, or after today, needs a reason (a batch checks its own lines). */
+  if (_o2cOn() && !_SG_INTERNAL) {
+    var o2cInv = _rows('Invoices').filter(function (v) { return String(v['INV No']) === String(ar['INV No']); })[0];
+    var o2cDates = _o2cDateProblems('collection', p, { ref: String(p.arNo), invDate: o2cInv ? _o2cValidDay(o2cInv['Date']) : '' });
+    if (o2cDates.refuse) return { success: false, message: o2cDates.refuse };
+    if (sg) sgProblems = sgProblems.concat(o2cDates.problems);
+    else { var o2cBlock = _o2cResolve(o2cDates.problems, p, 'recordCollection', String(p.arNo)); if (o2cBlock) return o2cBlock; }
+  }
   if (!_periodOpen(p.date || _now())) return _periodRefusal(p.date || _now());
   if (_booksOn() && !_booksBankAccount(p.depositedTo)) return { success: false, message: 'Choose where this money was deposited.' };
   var sgBlock = _sgResolve(sgProblems, p, 'recordCollection', String(p.arNo));   // A331
@@ -7633,6 +7672,10 @@ function recordFieldCollection(p) {
       if (c.done) return;
       sgProblems = sgProblems.concat(_sgEwtProblems(c.ar, c.applied, c.ewt));
       sgProblems = sgProblems.concat(_sgDuplicatePayment(c.ar, c.applied, date, [], {}));
+      if (_o2cOn()) {   // A426 D — the batch checks each invoice's date itself (recordCollection is told not to)
+        var iv = _rows('Invoices').filter(function (v) { return String(v['INV No']) === String(c.ar['INV No']); })[0];
+        sgProblems = sgProblems.concat(_o2cDateProblems('collection', { date: date }, { ref: c.arNo, invDate: iv ? _o2cValidDay(iv['Date']) : '' }).problems);
+      }
     });
   } else if (over.length && !_fieldBool(p.confirmOver)) {
     return { success: false, needsConfirm: 'overCollect', lines: over.map(function (c) { return { arNo: c.arNo, invNo: String(c.ar['INV No']), applied: c.applied, balance: c.balance }; }),
@@ -8362,7 +8405,10 @@ function createReceiving(p) {
      _applyInventory only averages on a positive quantity, it OVERWROTE that item's unit cost. */
   var rcRole = String(p.actorRole || '').trim().toLowerCase();
   if (rcRole && !_SCAN_POST_ROLES[rcRole]) return { success: false, message: 'Receiving is posted by accounting, admin or the director.' };
-  var items = JSON.parse(p.items || '[]').filter(function (it) { return _num(it && it.qty) > 0; });
+  var rcAll = JSON.parse(p.items || '[]');
+  var rcNeg = _o2cOn() ? _o2cNegatives(rcAll) : '';   // A426 E — a negative line was silently dropped; now it is said
+  if (rcNeg) return { success: false, message: rcNeg };
+  var items = rcAll.filter(function (it) { return _num(it && it.qty) > 0; });
   if (!items.length) return { success: false, message: 'At least one received item is required.' };
   var dupRc = _refSeen('createReceiving', p.clientRef);
   if (dupRc) return { success: true, mrNo: dupRc, duplicate: true, message: 'Materials received; inventory, landed cost and journal updated.' };
@@ -9588,6 +9634,8 @@ function createInvoice(p) {
   var sgProblems = [];
   var sgSo = p.soNo ? _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === String(p.soNo); })[0] : null;
   var _o2New = _o2cIsNew(p.soNo);   // A426 — a new order is costed from its own receipts, and a second invoice is normal
+  var _o2Neg = _o2cOn() ? _o2cNegatives(items) : '';   // A426 E
+  if (_o2Neg) return { success: false, message: _o2Neg };
   if (_sgOn() && sgSo && !_sgSameClient(p.customer, sgSo['Customer'])) {
     return _sgRefuse('This invoice is for ' + p.customer + ' but ' + p.soNo + ' is ' + sgSo['Customer'] + '. An invoice goes to its sales order\'s customer.');
   }
@@ -9664,9 +9712,9 @@ function createInvoice(p) {
      existing number would have DELETED the first invoice's GL entry while leaving two rows sharing
      one number. Case-insensitive, matching renameInvoice. */
   if (p.invNo) {
-    var wanted = String(p.invNo).trim().toLowerCase();
+    var wanted = String(p.invNo).trim().toLowerCase(), o2cKey = _o2cOn() ? _o2cNumKey(p.invNo) : '';   // A426 E — spaces and dashes aside too
     var taken = _rows('Invoices').some(function (r) {
-      return String(r['INV No']).trim().toLowerCase() === wanted;
+      return String(r['INV No']).trim().toLowerCase() === wanted || (o2cKey && _o2cNumKey(r['INV No']) === o2cKey);
     });
     if (taken) return { success: false, message: 'Invoice No "' + String(p.invNo).trim()
       + '" already exists. Use a different number, or rename the existing invoice first.' };
@@ -9830,6 +9878,7 @@ function createInvoice(p) {
   // A146: set the AR Due Date = invoice date + the client's payment terms (from the Client master),
   // so accounting doesn't hand-type it. Blank/unparseable terms → blank due date (today's behaviour).
   var arDue = _addTermDays(p.date || _now(), _clientTerms(p.customer));
+  if (_o2cCfg().dueRule) arDue = _o2cDueRule(_o2cValidDay(p.date) || _dateStr(_now()), '', p.customer).due;   // A426 D4 — no terms: 30 days
   var arNo = _nextNumber('ARAging', 1, 'AR');
   /* A276 — the receivable is what the client must REMIT, which includes a deposit they will get back
      later. Leaving it out would show the invoice as short-paid for ever once they pay in full. */
@@ -18675,6 +18724,7 @@ var _MODULE_MAP = {
   setOrderMode: ['Sales Order', 'Way changed'], setPeriodLock: ['Month check', 'Month lock'],   // A426
   createShipment: ['Shipment', 'Created'], voidShipment: ['Shipment', 'Voided'], deleteShipment: ['Shipment', 'Deleted'],
   createDelivery: ['Delivery', 'Created'], voidDelivery: ['Delivery', 'Voided'],
+  setInvoiceReceived: ['Invoice', 'Received date'],
   convertWebRequest: ['Website request', 'Pricing request made'],    // A338
   setWebRequestStatus: ['Website request', 'Status changed'], eraseWebRequest: ['Website request', 'Personal data erased'],
   peSaveTables: ['Pricing engine', 'Tables saved'], peSetApprovalCode: ['Pricing engine', 'Approval code set'],   // A340
@@ -25065,11 +25115,140 @@ function _o2cShipStatus(r, maps) {
   return 'Ordered';
 }
 
+// ── D4 · THE DUE DATE: from the day the client received the invoice ─────────────────────────────────
+/* The due date is the day the client received the invoice plus their terms. Until that day is entered the
+   invoice date stands in (flagged); a client with no terms gets 30 days (flagged). FlowSettings o2cDueDate
+   turns the rule on for new receivables and for every received date entered; the existing open
+   receivables move only through the preview → apply clean-up, never by themselves. */
+function _o2cTermsDays(customer) {
+  var m = String(_clientTerms(customer) || '').match(/\d+/), n = m ? parseInt(m[0], 10) : 0;
+  return n > 0 ? { days: n, noTerms: false } : { days: 30, noTerms: true };
+}
+function _o2cDueRule(invDate, receivedDate, customer) {
+  var t = _o2cTermsDays(customer), from = _o2cValidDay(receivedDate) ? 'received' : 'invoice';
+  var base = from === 'received' ? _o2cValidDay(receivedDate) : _o2cValidDay(invDate);
+  return { due: base ? _o2cAddDays(base, t.days) : '', from: from, days: t.days, noTerms: t.noTerms,
+           flag: [from === 'invoice' ? 'from the invoice date (received date not entered)' : '', t.noTerms ? 'no terms on file: 30 days' : ''].filter(String).join('; ') };
+}
+/** INV No → the day the client received it (the last one entered wins). */
+function _o2cReceivedDates() {
+  var m = {};
+  _o2cRowsIf('InvoiceLinks').forEach(function (l) { var d = _o2cValidDay(l['Client Received Date']); if (d) m[String(l['INV No'])] = d; });
+  return m;
+}
+function _o2cDaysLate(due, onDay) {
+  var d = _o2cValidDay(due), t = _o2cValidDay(onDay);
+  if (!d || !t || t <= d) return 0;
+  return _o2cDaysBetween(d, t);
+}
+
+/** setInvoiceReceived({invNo, date}) — the day the client received the invoice. With o2cDueDate on, the
+ *  receivable's due date follows (received + terms). */
+function setInvoiceReceived(p) {
+  if (!_o2cOn()) return { success: false, message: 'The received date is not switched on.' };
+  if (!_o2cRoleIn(p, ['accounting', 'admin', 'director'])) return { success: false, message: 'Accounting, admin or the director enters the received date.' };
+  var inv = _rows('Invoices').filter(function (v) { return String(v['INV No']) === String(p.invNo); })[0];
+  if (!inv) return { success: false, message: 'Invoice ' + p.invNo + ' not found.' };
+  if (String(inv['Voided'] || '') === 'true') return { success: false, message: 'Invoice ' + p.invNo + ' is void.' };
+  var day = _o2cValidDay(p.date);
+  if (!day) return { success: false, message: '"' + String(p.date || '') + '" is not a date. Enter it as yyyy-mm-dd.' };
+  var invDay = _o2cValidDay(inv['Date']);
+  if (invDay && day < invDay) return { success: false, message: 'The client cannot have received ' + p.invNo + ' (' + day + ') before it was issued (' + invDay + ').' };
+  if (day > _dateStr(_now())) return { success: false, message: 'The received date cannot be in the future.' };
+  var H = SCHEMA.InvoiceLinks, link = null;
+  _o2cRowsIf('InvoiceLinks').forEach(function (l) { if (String(l['INV No']) === String(p.invNo)) link = l; });
+  if (link) _sheet('InvoiceLinks').getRange(link.rowIndex, H.indexOf('Client Received Date') + 1, 1, 3).setValues([[day, String(p.actorName || ''), _now()]]);
+  else _append('InvoiceLinks', [String(p.invNo), String(inv['SO No'] || ''), '', day, String(p.actorName || ''), _now()]);
+  var moved = [];
+  if (_o2cCfg().dueRule) {
+    var rule = _o2cDueRule(invDay, day, inv['Customer']);
+    _rows('ARAging').forEach(function (a) {
+      if (String(a['INV No']) !== String(p.invNo)) return;
+      _setCellByKey('ARAging', 'AR No', a['AR No'], 'Due Date', rule.due);
+      _setCellByKey('ARAging', 'AR No', a['AR No'], 'Updated At', _now());
+      moved.push({ arNo: String(a['AR No']), from: _dateStr(a['Due Date']), to: rule.due });
+    });
+  }
+  return { success: true, invNo: String(p.invNo), receivedDate: day, dueMoved: moved,
+           message: 'Received ' + day + (moved.length ? '; due ' + moved[0].to + '.' : '.') };
+}
+
+/** previewDueDates() — read-only: how every open receivable's due date and days late would change under the rule. */
+function previewDueDates(p) {
+  if (!_o2cRoleIn(p || {}, ['director', 'accounting', 'admin', 'management'])) return { success: false, message: 'Not allowed.' };
+  var today = _dateStr(_now()), rec = _o2cReceivedDates(), invs = {};
+  _rows('Invoices').forEach(function (v) { invs[String(v['INV No'])] = v; });
+  var rows = [], later = 0, earlier = 0, same = 0, blankNow = 0, flagged = 0;
+  _rows('ARAging').forEach(function (a) {
+    var out = _num(a['Amount (PHP)']) - _num(a['Collected (PHP)']);
+    if (!(out > 0.005) || String(a['Voided'] || '') === 'true') return;
+    var inv = invs[String(a['INV No'])], invDay = inv ? _o2cValidDay(inv['Date']) : '';
+    var rule = _o2cDueRule(invDay, rec[String(a['INV No'])], a['Customer']);
+    var cur = _o2cValidDay(a['Due Date']) || '';
+    var lateNow = cur ? _o2cDaysLate(cur, today) : null, lateNew = rule.due ? _o2cDaysLate(rule.due, today) : null;
+    if (!cur) blankNow++;
+    if (rule.flag) flagged++;
+    if (cur && rule.due) { if (rule.due > cur) later++; else if (rule.due < cur) earlier++; else same++; }
+    rows.push({ arNo: String(a['AR No']), invNo: String(a['INV No']), customer: String(a['Customer'] || ''), outstanding: _o2cR2(out),
+                invoiceDate: invDay, receivedDate: rec[String(a['INV No'])] || '', terms: rule.days, dueNow: cur, dueNew: rule.due,
+                daysLateNow: lateNow, daysLateNew: lateNew, flag: rule.flag, changes: cur !== rule.due });
+  });
+  rows.sort(function (x, y) { return (y.daysLateNew || 0) - (x.daysLateNew || 0); });
+  return { success: true, today: today, count: rows.length, later: later, earlier: earlier, same: same, blankNow: blankNow, flagged: flagged,
+           ruleOn: _o2cCfg().dueRule, rows: rows };
+}
+
+// ── E · DUPLICATE NUMBERS AND INPUT CHECKS ──────────────────────────────────────────────────────────
+/** The existing number a new one clashes with once case, spaces and dashes are ignored ('' when none). */
+function _o2cNumTaken(sheet, col, no) {
+  var k = _o2cNumKey(no), hit = '';
+  if (!k) return '';
+  _rows(sheet).some(function (r) { if (_o2cNumKey(r[col]) === k) { hit = String(r[col]); return true; } return false; });
+  return hit;
+}
+/** A line with a negative quantity or price, as a message ('' when every line is fine). */
+function _o2cNegatives(items, priceKey) {
+  for (var i = 0; i < (items || []).length; i++) {
+    var it = items[i] || {}, q = Number(it.qty), pr = Number(it[priceKey || 'price']);
+    if (isFinite(q) && q < 0) return 'Line ' + (i + 1) + ' (' + (it.itemName || it.itemNo || 'item') + '): the quantity cannot be negative.';
+    if (isFinite(pr) && pr < 0) return 'Line ' + (i + 1) + ' (' + (it.itemName || it.itemNo || 'item') + '): the price cannot be negative.';
+  }
+  return '';
+}
+/** createPurchaseOrder, new POs while o2c is on: a second PO on the order, a quantity above the order's, or a
+ *  unit cost above the selling price each need a reason. */
+function _o2cPOProblems(p, items, total, currency) {
+  var soNo = String(p.soNo || ''), out = [];
+  if (!soNo) return out;
+  var others = _rows('PurchaseOrders').filter(function (r) { return String(r['SO No']) === soNo && String(r['Status']) !== 'Rejected'; });
+  if (others.length) out.push({ rule: 'secondPO', ref: soNo, kind: 'text', expected: 'one PO per order', entered: (others.length + 1) + ' POs',
+    message: soNo + ' already has PO ' + others.map(function (r) { return r['PO No']; }).join(', ') + '.' });
+  var soItems = _rows('SalesOrderItems').filter(function (r) { return String(r['SO No']) === soNo; });
+  var key = function (x) { return String(x.itemId || x['Item ID'] || '').trim() || String(x.itemName || x['Item Name'] || '').trim().toLowerCase(); };
+  var ordered = {}, price = {}, onPOs = {};
+  soItems.forEach(function (r) { var k = key(r); ordered[k] = (ordered[k] || 0) + _num(r['Qty']); price[k] = _num(r['Price/Unit']); });
+  var poSet = {}; others.forEach(function (r) { poSet[String(r['PO No'])] = true; });
+  _rows('PurchaseOrderItems').forEach(function (r) { if (poSet[String(r['PO No'])]) { var k = key(r); onPOs[k] = (onPOs[k] || 0) + _num(r['Qty']); } });
+  var rate = currency === 'PHP' ? 1 : (_num(p.exchangeRate) > 0 ? _num(p.exchangeRate) : (total > 0 && _num(p.totalPHP) > 0 ? _num(p.totalPHP) / total : 0));
+  items.forEach(function (it) {
+    var k = key(it), name = String(it.itemName || it.itemNo || k);
+    if (!(k in ordered)) return;
+    var q = (onPOs[k] || 0) + _num(it.qty);
+    if (q > ordered[k] + 1e-9) out.push({ rule: 'poQtyAboveOrder', ref: soNo, kind: 'text', expected: ordered[k] + ' ordered', entered: q + ' on POs',
+      message: name + ': ' + q + ' on purchase orders against ' + ordered[k] + ' on ' + soNo + '.' });
+    var unitPHP = rate > 0 ? _num(it.price) * rate : 0;
+    if (rate > 0 && price[k] > 0 && unitPHP > price[k] + 0.005) out.push({ rule: 'poCostAbovePrice', ref: soNo, expected: _o2cR2(price[k]), entered: _o2cR2(unitPHP),
+      message: name + ': costs ' + unitPHP.toFixed(2) + ' a unit, more than its selling price of ' + price[k].toFixed(2) + '.' });
+  });
+  return out;
+}
+
 var HANDLERS = {
   getVersion: getVersion,
   setOrderMode: setOrderMode, setPeriodLock: setPeriodLock, getPeriodLocks: getPeriodLocks, getO2COrder: getO2COrder,   // A426
   createShipment: createShipment, voidShipment: voidShipment, deleteShipment: deleteShipment,   // A426 B
   createDelivery: createDelivery, voidDelivery: voidDelivery, getDeliveries: getDeliveries,
+  setInvoiceReceived: setInvoiceReceived, previewDueDates: previewDueDates,   // A426 D4
   getSuppliers: getSuppliers, saveSupplier: saveSupplier, deleteSupplier: deleteSupplier,
   getClients: getClients, saveClient: saveClient, deleteClient: deleteClient,
   getInventory: getInventory, addInventoryItem: addInventoryItem,
@@ -25286,6 +25465,7 @@ var MUTATIONS = {
   restateAPPaid: 1,                                                     // A372: rewrites a payable and its journal under the lock
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — an order's way; the month lock
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B
+  setInvoiceReceived: 1,                                                // A426 D4
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334: voids and deleteRow()s, so the lock matters
   convertWebRequest: 1, setWebRequestStatus: 1, eraseWebRequest: 1,   // A338 (collectWebsiteRequestsNow takes its own lock)
   peSaveTables: 1, peSetApprovalCode: 1, peSaveRecord: 1,             // A340
