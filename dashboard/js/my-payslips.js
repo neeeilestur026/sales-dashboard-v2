@@ -62,6 +62,29 @@
       </div>`;
   }
 
+  /* A425 — a released 13th month slip: its own row in a "13th month pay" section above the months. */
+  function item13(r) {
+    const m = r.slip.m13, stamp = when(r.releasedAt);
+    const foot = { footer: 'Released ' + stamp + (r.releasedBy ? ' by ' + r.releasedBy : '') };
+    return `
+      <div class="mp-item mp-13">
+        <div class="mp-line">
+          <button type="button" class="mp-row" aria-expanded="false" data-period="${esc(r.period)}">
+            <span class="mp-cut">${esc(String(m.year || ''))}</span>
+            <span class="mp-mid"><span class="mp-range hx-dim">${esc(m.coverage || '')}</span></span>
+            <span class="mp-net num">${hxPeso(m.thirteenth)}</span>
+            <span class="mp-rel hx-meta">Released ${esc(stamp)}</span>
+            ${CHEV}
+          </button>
+          <button type="button" class="btn btn-sm mp-pdf" data-period="${esc(r.period)}" title="Download this 13th month slip as PDF">PDF</button>
+        </div>
+        <div class="hx-payslip-host mp-slip" hidden>
+          <div class="mp-col"><div class="hx-ticket-clip"><div class="hx-ticket">${hx13thSlipHtml(r.slip.s, m, foot)}<div class="hx-stamp">Released<small>${esc(stamp)}</small></div></div></div></div>
+        </div>
+      </div>`;
+  }
+  const is13 = r => typeof hxIs13th === 'function' && hxIs13th(r);
+
   function render(el, list) {
     rows = (list || []).filter(r => r && r.slip && r.slip.s && !r.slip.s.isFixed);
     if (!rows.length) {
@@ -70,10 +93,11 @@
     }
     cssOnce();
     const byMonth = {};
-    rows.forEach(r => { const ym = String(r.period || '').slice(0, 7); (byMonth[ym] = byMonth[ym] || []).push(r); });
+    const m13 = rows.filter(is13).sort((a, b) => (a.period < b.period ? 1 : -1));   // A425 — newest year first
+    rows.filter(r => !is13(r)).forEach(r => { const ym = String(r.period || '').slice(0, 7); (byMonth[ym] = byMonth[ym] || []).push(r); });
     const months = Object.keys(byMonth).sort().reverse();                    // newest month first
-    const ordered = [];
-    el.innerHTML = months.map(ym => {
+    const ordered = m13.slice();
+    el.innerHTML = (m13.length ? `<section class="mp-month"><h3>13th month pay<span class="hx-count">${m13.length}</span></h3>${m13.map(item13).join('')}</section>` : '') + months.map(ym => {
       const inMonth = byMonth[ym].slice().sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));   // 1st, then 2nd
       ordered.push.apply(ordered, inMonth);
       return `<section class="mp-month"><h3>${esc(monthLabel(ym))}<span class="hx-count">${inMonth.length}</span></h3>${inMonth.map(item).join('')}</section>`;
@@ -92,7 +116,11 @@
       });
     });
     pdfs.forEach((btn, i) => {
-      btn.addEventListener('click', (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); if (typeof hxPayslipDownload === 'function') hxPayslipDownload(rows[i]); });
+      btn.addEventListener('click', (ev) => {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        if (is13(rows[i])) hx13thDownload(rows[i]);                         // A425
+        else if (typeof hxPayslipDownload === 'function') hxPayslipDownload(rows[i]);
+      });
     });
     // A423 — by period: only some rows carry an incentive slip
     el.querySelectorAll('.mp-incpdf').forEach(btn => {

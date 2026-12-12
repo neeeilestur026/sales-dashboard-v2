@@ -53,8 +53,12 @@
  *   9 — A422 daily time records: HR enters each hourly employee's DTR per cutoff, the employee confirms it,
  *       HR files it with the director and it fills that employee's Payroll Hours (getDtrs, getMyDtrs,
  *       getDtrForPdf, startDtrs, saveDtr, sendDtr, answerDtr, fileDtrs, saveDtrSettings; sheets DTR,
- *       DTR Log, DTR Settings; Script Properties dtr=off, dtrCheckedBy, dtrApprovedBy). */
-var CODE_VERSION = 9;
+ *       DTR Log, DTR Settings; Script Properties dtr=off, dtrCheckedBy, dtrApprovedBy).
+ *  10 — A425 the 13th month, imported and released: the director imports the checked 13th month workbook
+ *       (get13thMonthImport, save13thMonthImport; sheet 13th Month Pay) and releases each employee's 13th
+ *       month slip to their own dashboard (release13thMonth; getMyPayslips with13th=1). getMyPayslips also
+ *       finds a payslip by the employee the login is linked to on Payroll Employees. */
+var CODE_VERSION = 10;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -131,6 +135,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   activateSalaryDeduction: ['director', 'management', 'admin', 'hr'], attachSalaryDeductionForm: ['director', 'management', 'admin', 'hr'],
   skipSalaryDeductionCutoff: ['director', 'management', 'admin', 'hr'], voidSalaryDeductionPosting: ['director', 'management', 'admin'],
   getPayrollEmployees: ['director'], getPayrollRegister: ['director'], get13thMonthPay: ['director'],
+  get13thMonthImport: ['director'], save13thMonthImport: ['director'], release13thMonth: ['director'],   // A425
   getPayrollRateHistory: ['director'], getPayrollIncentives: ['director'], getPayrollHours: ['director'],
   getSalaryDeductions: ['director', 'management', 'admin', 'hr'],
   decidePayrollApproval: ['management'], getPayrollApprovalSnapshot: ['management', 'director'],
@@ -148,7 +153,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings save13thMonthImport release13thMonth'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -858,6 +863,9 @@ function doGet(e) {
         break;
       case 'get13thMonthPay':
         result = handleGet13thMonthPay(params);
+        break;
+      case 'get13thMonthImport':                   // A425 — the year's imported 13th month (director)
+        result = handleGet13thMonthImport(params);
         break;
       case 'getPayrollRateHistory':               // A198 — read-only salary-change audit
         result = handleGetPayrollRateHistory(params);
@@ -3156,6 +3164,12 @@ function doPost(e) {
         break;
       case 'releasePayslips':                      // A312
         result = handleReleasePayslips(body);
+        break;
+      case 'save13thMonthImport':                  // A425 — the checked 13th month workbook, imported
+        result = handleSave13thMonthImport(body);
+        break;
+      case 'release13thMonth':                     // A425 — each employee's 13th month slip to their dashboard
+        result = handleRelease13thMonth(body);
         break;
       // A275 — salary deduction writes; the reads are registered on doGet.
       case 'saveSalaryDeduction':
@@ -12693,11 +12707,15 @@ function handleGetMyPayslips(params) {
     if (!session) return { success: false, message: 'Sign in first.', authError: true };
     var me = String(session.username || '').trim().toLowerCase();
     if (!me) return { success: true, data: [] };
+    var mine = _m13LinkedNames(me);                          // A425 — the payroll names this login is linked to
+    var out = (params && String(params.with13th || '') === '1') ? _m13MySlips(me, mine) : [];
     var sh = SpreadsheetApp.openById(USERS_SHEET_ID).getSheetByName('Payslips');
-    if (!sh) return { success: true, data: [] };
-    var data = sh.getDataRange().getValues(), out = [];
+    if (!sh) return { success: true, data: out };
+    var data = sh.getDataRange().getValues();
     for (var i = 1; i < data.length; i++) {
-      if (String(data[i][2] || '').trim().toLowerCase() !== me) continue;
+      /* A425 — the login the row was filed under, or the employee the director linked this login to
+         (Payroll Employees' Username): a payslip released before the link was set still arrives. */
+      if (String(data[i][2] || '').trim().toLowerCase() !== me && !mine[String(data[i][1] || '')]) continue;
       var slip = null;
       try { slip = JSON.parse(String(data[i][5] || '')); } catch (e) { slip = null; }
       if (!slip || !slip.s) continue;
@@ -12707,6 +12725,204 @@ function handleGetMyPayslips(params) {
     out.sort(function (a, b) { return a.period < b.period ? 1 : (a.period > b.period ? -1 : 0); });
     return { success: true, data: out };
   } catch (e) { return { success: false, message: e.message }; }
+}
+
+/* ─── A425 · THE 13TH MONTH, IMPORTED AND RELEASED ──────────────────────────────────────────────
+ * Neil, 12 Dec 2026: "import this to the 13th month pay section … same idea with the payslip pdf file
+ * to be released on each of their own dashboard". The checked workbook (a row per employee, the 24 pay
+ * dates Dec 15 … Nov 30, basic pay ÷ 12) is the year's truth: get13thMonthPay cannot see the cutoffs
+ * paid from Excel and reads a register that was edited after approval. The director's page reads the
+ * workbook (js/thirteenth-month.js) and sends one row per employee; the totals are worked out again
+ * HERE from the cutoff lines, so a figure cannot be typed past the arithmetic.
+ *
+ * Releasing works like A312's payslips: the login is the Username on Payroll Employees, else the ONE
+ * roster entry whose name is the same set of words; fixed-salary and inactive employees are not
+ * released (the director downloads theirs). A released row is read back by getMyPayslips(with13th=1),
+ * identity from the token alone. Importing the year again keeps a release only where that person's
+ * figures did not change — a changed amount must be released again, so nobody keeps an old slip. */
+var M13_HEADERS = ['Year', 'Employee', 'Name In File', 'Cutoffs', 'Total Basic', 'Thirteenth Month', 'Remarks',
+  'Lines JSON', 'Coverage', 'Imported At', 'Imported By', 'Source', 'Released At', 'Released By', 'Username'];
+function _m13Sheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), '13th Month Pay', M13_HEADERS); }
+function _m13Round(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+/* Text that reaches a cell: no formula, no control characters, a sane length. */
+function _m13Txt(v, max) {
+  return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/^[=+@\-\s]+/, '').trim().slice(0, max || 120);
+}
+function _m13Rows() {
+  var sh = SpreadsheetApp.openById(USERS_SHEET_ID).getSheetByName('13th Month Pay');
+  if (!sh) return [];
+  var data = sh.getDataRange().getValues(), out = [];
+  for (var i = 1; i < data.length; i++) {
+    if (!data[i][0] || !data[i][1]) continue;
+    var o = { rowIndex: i + 1 };
+    M13_HEADERS.forEach(function (h, k) { o[h] = data[i][k]; });
+    out.push(o);
+  }
+  return out;
+}
+/* { 'LAST, FIRST': { fixed, inactive, username } } from Payroll Employees. */
+function _m13Emps() {
+  var emps = _payrollEmployeesSheet().getDataRange().getValues(), out = {};
+  for (var i = 1; i < emps.length; i++) {
+    if (!emps[i][0] && !emps[i][1]) continue;
+    out[String(emps[i][0] || '') + ', ' + String(emps[i][1] || '')] = {
+      fixed: String(emps[i][6] || '') === 'Fixed',
+      inactive: String(emps[i][5] || 'Active').trim().toLowerCase() !== 'active',
+      username: String(emps[i][11] || '').trim() };
+  }
+  return out;
+}
+/* The payroll names a login is linked to by the director (Payroll Employees' Username): { 'LAST, FIRST': 1 }. */
+function _m13LinkedNames(me) {
+  var out = {};
+  try {
+    var emps = _m13Emps();
+    Object.keys(emps).forEach(function (k) { if (emps[k].username && emps[k].username.toLowerCase() === me) out[k] = 1; });
+  } catch (e) { /* no roster: the stored login alone decides */ }
+  return out;
+}
+function _m13Login(emp, emps, rosterBox) {
+  var rec = emps[emp];
+  if (!rec) return '';
+  if (rec.username) return rec.username;
+  if (!rosterBox.map) rosterBox.map = _psRosterByKey_();
+  var hits = rosterBox.map[_psNameKey(emp)] || [];
+  return hits.length === 1 ? hits[0] : '';
+}
+function _m13Lines(v) {
+  var raw = v;
+  if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch (e) { raw = []; } }
+  return (raw || []).map(function (l) { return { label: String((l && l.label) || ''), basic: _m13Round(l && l.basic) }; });
+}
+function _m13Out(r, emps, rosterBox) {
+  var emp = String(r['Employee']), rec = emps[emp] || null;
+  return {
+    employee: emp, nameInFile: String(r['Name In File'] || ''), cutoffs: Number(r['Cutoffs']) || 0,
+    totalBasic: _m13Round(r['Total Basic']), thirteenth: _m13Round(r['Thirteenth Month']),
+    remarks: String(r['Remarks'] || ''), lines: _m13Lines(r['Lines JSON']), coverage: String(r['Coverage'] || ''),
+    releasedAt: _psStamp_(r['Released At']), releasedBy: String(r['Released By'] || ''),
+    onPayroll: !!rec, fixed: !!(rec && rec.fixed), inactive: !!(rec && rec.inactive),
+    username: rec ? _m13Login(emp, emps, rosterBox) : '' };
+}
+function _m13Year(v) { var y = parseInt(v, 10); return y >= 2000 && y <= 2100 ? y : 0; }
+
+/** get13thMonthImport({year}) — director: the year's imported rows, who can be released, and the years on file. */
+function handleGet13thMonthImport(params) {
+  try {
+    var year = _m13Year(params && params.year);
+    if (!year) return { success: false, message: 'Choose a year.' };
+    var all = _m13Rows(), emps = _m13Emps(), box = {}, years = {};
+    all.forEach(function (r) { years[Number(r['Year'])] = 1; });
+    var mine = all.filter(function (r) { return Number(r['Year']) === year; });
+    var first = mine[0] || null;
+    return { success: true, year: year, rows: mine.map(function (r) { return _m13Out(r, emps, box); }),
+             importedAt: first ? _psStamp_(first['Imported At']) : '', importedBy: first ? String(first['Imported By'] || '') : '',
+             source: first ? String(first['Source'] || '') : '', coverage: first ? String(first['Coverage'] || '') : '',
+             years: Object.keys(years).map(Number).sort() };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/** save13thMonthImport({year, rows, source, coverage}) — director, POST: replaces the year's rows. */
+function handleSave13thMonthImport(params) {
+  return _withLock(function () {
+    try {
+      var year = _m13Year(params && params.year);
+      if (!year) return { success: false, message: 'The file does not say which year it is for.' };
+      var rows; try { rows = typeof params.rows === 'string' ? JSON.parse(params.rows) : params.rows; } catch (e) { rows = null; }
+      if (!rows || !rows.length) return { success: false, message: 'Nothing to import.' };
+      if (rows.length > 200) return { success: false, message: 'Too many rows (200 at most).' };
+      var seen = {}, clean = [];
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i] || {}, emp = _m13Txt(r.employee, 80).toUpperCase();
+        if (!emp) return { success: false, message: 'Row ' + (i + 1) + ' has no name.' };
+        if (seen[emp]) return { success: false, message: emp + ' is in the file twice.' };
+        seen[emp] = 1;
+        var lines = (Array.isArray(r.lines) ? r.lines : []).slice(0, 40).map(function (l) {
+          return { label: _m13Txt(l && l.label, 40), basic: _m13Round(l && l.basic) };
+        }).filter(function (l) { return l.label; });
+        if (lines.some(function (l) { return !(l.basic >= 0) || l.basic > 10000000; })) return { success: false, message: emp + ': a basic pay figure is not a number.' };
+        var total = _m13Round(lines.reduce(function (t, l) { return t + l.basic; }, 0));
+        clean.push({ emp: emp, inFile: _m13Txt(r.nameInFile, 80), lines: lines, total: total, m13: _m13Round(total / 12),
+                     cutoffs: lines.filter(function (l) { return l.basic > 0; }).length, remarks: _m13Txt(r.remarks, 200) });
+      }
+      /* The other years are kept and the sheet is rewritten in one go: no deleteRow (slow, and it fails
+         on the last row under a frozen header). */
+      var W = M13_HEADERS.length, sh = _m13Sheet(), data = sh.getDataRange().getValues(), old = {}, keep = [];
+      for (var j = 1; j < data.length; j++) {
+        var row = data[j].slice(0, W); while (row.length < W) row.push('');
+        if (!row[0] && !row[1]) continue;
+        if (Number(row[0]) !== year) { keep.push(row); continue; }
+        old[String(row[1])] = { m13: _m13Round(row[5]), lines: String(row[7] || ''), at: row[12], by: row[13], un: row[14] };
+      }
+      var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+      var by = String((_SESSION && (_SESSION.fullName || _SESSION.username)) || 'Director');
+      var source = _m13Txt(params.source, 120), coverage = _m13Txt(params.coverage, 60);
+      var kept = 0, cleared = 0, out = [];
+      clean.forEach(function (c) {
+        var json = JSON.stringify(c.lines), o = old[c.emp], same = o && o.at && o.m13 === c.m13 && o.lines === json;
+        if (same) kept++; else if (o && o.at) cleared++;
+        out.push([year, c.emp, c.inFile, c.cutoffs, c.total, c.m13, c.remarks, json, coverage, now, by, source,
+                  same ? o.at : '', same ? o.by : '', same ? o.un : '']);
+      });
+      var all = keep.concat(out);
+      if (data.length > 1) sh.getRange(2, 1, data.length - 1, Math.max(W, data[0].length)).clearContent();
+      sh.getRange(2, 1, all.length, W).setValues(all);
+      var sum = _m13Round(clean.reduce(function (t, c) { return t + c.m13; }, 0));
+      return { success: true, year: year, count: clean.length, total: sum, keptReleases: kept, clearedReleases: cleared };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** release13thMonth({year, employees}) — director, POST: each named employee's slip onto their dashboard. */
+function handleRelease13thMonth(params) {
+  return _withLock(function () {
+    try {
+      var year = _m13Year(params && params.year);
+      if (!year) return { success: false, message: 'Choose a year.' };
+      var want; try { want = typeof params.employees === 'string' ? JSON.parse(params.employees) : params.employees; } catch (e) { want = null; }
+      if (!want || !want.length) return { success: false, message: 'Nothing to release.' };
+      var ask = {}; want.forEach(function (e) { ask[String(e)] = 1; });
+      var emps = _m13Emps(), box = {}, sh = _m13Sheet();
+      var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+      var by = String((_SESSION && (_SESSION.fullName || _SESSION.username)) || 'Director');
+      var released = [], unlinked = [], skipped = [], found = {};
+      _m13Rows().forEach(function (r) {
+        var emp = String(r['Employee']);
+        if (Number(r['Year']) !== year || !ask[emp]) return;
+        found[emp] = 1;
+        var rec = emps[emp];
+        if (!rec) { unlinked.push(emp); return; }                          // not on the payroll roster
+        if (rec.fixed) { skipped.push({ employee: emp, why: 'fixed' }); return; }
+        if (rec.inactive) { skipped.push({ employee: emp, why: 'inactive' }); return; }
+        var un = _m13Login(emp, emps, box);
+        if (!un) { unlinked.push(emp); return; }
+        sh.getRange(r.rowIndex, 13, 1, 3).setValues([[now, by, un]]);
+        released.push({ employee: emp, username: un, releasedAt: now });
+      });
+      Object.keys(ask).forEach(function (e) { if (!found[e]) skipped.push({ employee: e, why: 'not imported' }); });
+      return { success: true, released: released, unlinked: unlinked, skipped: skipped };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/* The caller's released 13th month slips, shaped like a released payslip row so the card and the My
+   payslips page carry them: period 'YYYY-13M' sorts above the year's cutoffs. */
+function _m13MySlips(me, mine) {
+  var out = [];
+  try {
+    _m13Rows().forEach(function (r) {
+      if (!r['Released At']) return;
+      var emp = String(r['Employee']), un = String(r['Username'] || '').trim().toLowerCase();
+      if (un !== me && !mine[emp]) return;
+      var year = Number(r['Year']), m = _m13Out(r, {}, {});
+      out.push({ period: year + '-13M', kind: 'thirteenth', employee: emp, releasedAt: m.releasedAt, releasedBy: m.releasedBy,
+                 slip: { kind: 'thirteenth', s: { empName: emp, isFixed: false },
+                         pr: { label: '13th month pay ' + year, range: m.coverage },
+                         m13: { year: year, coverage: m.coverage, lines: m.lines, cutoffs: m.cutoffs,
+                                totalBasic: m.totalBasic, thirteenth: m.thirteenth } } });   // the office's remarks stay in the office
+    });
+  } catch (e) { /* no sheet yet: no 13th month slips */ }
+  return out;
 }
 
 function handleGetMySalaryDeductions(params) {

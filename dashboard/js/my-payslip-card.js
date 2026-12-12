@@ -55,19 +55,20 @@
     if (!r || !r.slip || !r.slip.s) { el.style.display = 'none'; el.innerHTML = ''; return; }
     const stamp = when(r.releasedAt);
     const pr = r.slip.pr || { label: r.period, range: '' };
-    const hasInc = typeof hxHasIncentiveSlip === 'function' && hxHasIncentiveSlip(r.slip.s);
+    const is13 = typeof hxIs13th === 'function' && hxIs13th(r);   // A425 — a released 13th month slip
+    const hasInc = !is13 && typeof hxHasIncentiveSlip === 'function' && hxHasIncentiveSlip(r.slip.s);
     if (!hasInc) view = 'pay';
     const foot = { footer: 'Released ' + stamp + (r.releasedBy ? ' by ' + r.releasedBy : '') };
     const tab = (v, label) => `<button type="button" role="tab" class="hx-tab${view === v ? ' active' : ''}" aria-selected="${view === v}" data-view="${v}">${label}</button>`;
     el.classList.add('hx-payslip-host');
     el.innerHTML = `
-      <div class="hx-head"><h2>My payslip</h2><span class="hx-meta">${esc(pr.label || r.period)}</span>
+      <div class="hx-head"><h2>${is13 ? 'My 13th month pay' : 'My payslip'}</h2><span class="hx-meta">${esc(pr.label || r.period)}</span>
         <div class="hx-actions"><button type="button" class="btn btn-sm" data-pdf>Download PDF</button><a href="my-payslips.html" class="btn btn-sm">All my payslips</a></div></div>
       ${hasInc ? `<div class="hx-seg hx-ps-seg" role="tablist" aria-label="Which slip">${tab('pay', 'Payslip')}${tab('inc', 'Incentive slip')}</div>` : ''}
       <div class="hx-printer" aria-hidden="true"><span class="hx-led"></span><span class="hx-slit"></span></div>
       <div class="hx-ticket-clip">
         <div class="hx-ticket">
-          ${view === 'inc' ? hxIncentiveSlipHtml(r.slip.s, pr, foot) : hxPayslipHtml(r.slip.s, pr, foot)}
+          ${is13 ? hx13thSlipHtml(r.slip.s, r.slip.m13, foot) : view === 'inc' ? hxIncentiveSlipHtml(r.slip.s, pr, foot) : hxPayslipHtml(r.slip.s, pr, foot)}
           <div class="hx-stamp">Released<small>${esc(stamp)}</small></div>
         </div>
       </div>
@@ -88,7 +89,8 @@
     });
     el.querySelectorAll('[data-pdf]').forEach(b => {
       b.addEventListener('click', () => {
-        if (view === 'inc' && typeof hxIncentiveSlipDownload === 'function') hxIncentiveSlipDownload(rows[idx]);
+        if (typeof hxIs13th === 'function' && hxIs13th(rows[idx])) hx13thDownload(rows[idx]);
+        else if (view === 'inc' && typeof hxIncentiveSlipDownload === 'function') hxIncentiveSlipDownload(rows[idx]);
         else if (typeof hxPayslipDownload === 'function') hxPayslipDownload(rows[idx]);
       });
     });

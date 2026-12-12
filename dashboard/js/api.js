@@ -154,12 +154,13 @@ function clearApiCache() {
 const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSales', 'saveQuotationPDF', 'submitDailyReport', 'submitAdminDailyReport', 'updateTrackerRow', 'changePassword', 'setTargets', 'addOrder', 'updateOrder', 'deleteOrder', 'addExpense', 'updateExpense', 'deleteExpense', 'addSupplierQuotation', 'updateSupplierQuotation', 'deleteSupplierQuotation', 'uploadSQDocuments', 'updateSQDriveLink', 'addClient', 'updateClient', 'deleteClient', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'updatePaymentRequestStatus', 'markBillPaid', 'saveCashVoucher', 'addInventoryItem', 'updateInventoryItem', 'deleteInventoryItem', 'approveQuotation', 'updateQuotationDriveLink', 'reviseQuotation', 'updatePRPricing', 'finalizeQuotation', 'getQuotationApprovalStatus', 'createSalesOrder', 'updateSOStatus', 'deleteSalesOrder', 'uploadSODocument', 'savePORecord', 'approvePO', 'sendPOEmail', 'sendAdminEmail', 'sendAcctEmail', 'savePOPDF', 'savePRPDF', 'savePricingSubmission', 'forwardPRToPricing', 'applyPricingToPR', 'submitHRDailyReport', 'addCandidate', 'updateCandidate', 'deleteCandidate', 'addHRTask', 'updateHRTask', 'deleteHRTask', 'addEmployee', 'updateEmployee', 'deleteEmployee', 'addLeaveRequest', 'updateLeaveRequest', 'deleteLeaveRequest', 'addPerformanceReview', 'updatePerformanceReview', 'deletePerformanceReview', 'addTrainingProgram', 'updateTrainingProgram', 'deleteTrainingProgram', 'addMemo', 'updateMemo', 'deleteMemo', 'addGrievance', 'updateGrievance', 'deleteGrievance', 'addCampaign', 'updateCampaign', 'deleteCampaign', 'addContentItem', 'updateContentItem', 'deleteContentItem', 'addAccreditation', 'updateAccreditation', 'deleteAccreditation', 'submitAccountingDailyReport', 'addCollection', 'deleteCollection', 'updateCollection', 'saveProfitReport', 'updateProfitReportEntry', 'saveShipment', 'uploadShipmentDoc', 'deleteShipmentDoc', 'advanceShipmentStage', 'restoreShipmentDoc', 'migrateShipmentDocs', 'exportAuditLogCsv', 'archiveHistoryNow', 'backfillHistory', 'savePayrollEmployee', 'deletePayrollEmployee', 'savePayrollHours', 'savePayrollRegister', 'submitPayrollForApproval', 'decidePayrollApproval', 'saveBankAccount', 'addBankTransaction', 'deleteBankTransaction', 'saveDirectorPayable', 'markDirectorPayablePaid', 'unmarkDirectorPayablePaid', 'deleteDirectorPayable', 'savePayrollIncentive', 'voidPayrollIncentive', 'markIncentiveRecorded', 'savePayrollHolidays', 'saveSalaryDeduction', 'attachSalaryDeductionForm', 'activateSalaryDeduction', 'cancelSalaryDeduction', 'voidSalaryDeductionPosting', 'skipSalaryDeductionCutoff',
   'releasePayslips',   // A312
   'markPayrollPaid', 'savePayrollContributionTables',   // A321
-  'startDtrs', 'saveDtr', 'sendDtr', 'answerDtr', 'fileDtrs', 'saveDtrSettings'   // A422 — daily time records
+  'startDtrs', 'saveDtr', 'sendDtr', 'answerDtr', 'fileDtrs', 'saveDtrSettings',   // A422 — daily time records
+  'save13thMonthImport', 'release13thMonth'   // A425 — the 13th month, imported and released
 ];
 
 // Read-only actions that must always fetch fresh data (use GET, skip cache).
 // Stale cache caused approved quotations to revert to "Pending" on refresh.
-const NO_CACHE_READS = ['getMyPayslips', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
+const NO_CACHE_READS = ['getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
 
 /**
  * General-purpose fetch wrapper with caching.
@@ -1236,7 +1237,8 @@ function apiReleasePayslips(period, rows) {
   return fetchFromAPI({ action: 'releasePayslips', period, rows: JSON.stringify(rows) }, { noCache: true });
 }
 function apiGetMyPayslips() {
-  return fetchFromAPI({ action: 'getMyPayslips' }, { noCache: true });
+  /* A425 — with13th asks for released 13th month slips too (Code.gs 10); an older backend ignores it. */
+  return fetchFromAPI({ action: 'getMyPayslips', with13th: '1' }, { noCache: true });
 }
 
 /* A321 — what the books need from payroll. The contribution tables are typed from the agencies'
