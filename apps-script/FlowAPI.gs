@@ -667,6 +667,10 @@ var SCHEMA = {
                'Void Reason', 'Voided By', 'Voided At'],
   DeliveryItems: ['DR No', 'Line', 'SO No', 'Item ID', 'Item No', 'Item Name', 'Qty'],
   InvoiceLinks: ['INV No', 'SO No', 'DR No', 'Client Received Date', 'Set By', 'Set At'],
+  /* A426 G — which collections are one payment; money received from a customer before any invoice. */
+  CollectionBatches: ['Batch No', 'Collection No', 'AR No', 'INV No', 'Customer', 'Received', 'EWT', 'Date', 'Method', 'Ref', 'Created By', 'Created At'],
+  CustomerAdvances: ['Adv No', 'Customer', 'SO No', 'Date', 'Amount (PHP)', 'Method', 'Ref', 'Deposited To', 'Notes', 'Status', 'Created By', 'Created At',
+                     'Void Reason', 'Voided By', 'Voided At'],
   CostAdjustments: ['Adj No', 'SO No', 'INV No', 'Line', 'Item ID', 'MR No', 'Qty', 'Estimated Unit', 'Actual Purchase Unit',
                     'Actual Charges Unit', 'Difference', 'Status', 'Created By', 'Created At']
 };
@@ -940,6 +944,7 @@ var _SECURED = {
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B — role-checked writes
   setInvoiceReceived: 1, previewDueDates: 1,                            // A426 D4 — previewDueDates reads by role
   recordCashPurchase: 1,                                                // A426 F3 — the director only
+  recordCollectionBatch: 1, recordCustomerAdvance: 1, applyCustomerAdvance: 1, voidCustomerAdvance: 1,   // A426 G
   dispatchByScan: 1, linkBarcode: 1, receiveByScan: 1, saveScanCount: 1,   // A316
   uploadScanPhoto: 1, setItemTracking: 1, registerAssets: 1, returnByScan: 1, ensureItemLabels: 1, logLabelPrint: 1,   // A318
   createItemByScan: 1,   // A319
@@ -6747,7 +6752,12 @@ function _arRecomputeFromCollections(arNo, arRow) {
   _setCellByKey('ARAging', 'AR No', arNo, 'Status', status);
   _setCellByKey('ARAging', 'AR No', arNo, 'Updated At', _now());
   // GL: receivable settled by cash + creditable tax — Dr Cash (net) / Dr Creditable Tax (EWT) / Cr A/R (gross).
-  var lines = [{ account: ACC.CASH, debit: collected - ewtTotal, memo: 'Collection of ' + arNo }];
+  /* A426 G2 — what an applied customer advance settled comes out of Customer deposits (2100), not the bank:
+     the cash was booked when the advance came in. With no such collection the lines are exactly as before. */
+  var fromAdv = colRows.filter(function (r) { return String(r['Method']) === 'Customer advance'; })
+                       .reduce(function (s, r) { return s + _num(r['Amount (PHP)']) - _num(r['EWT (PHP)']); }, 0);
+  var lines = [{ account: ACC.CASH, debit: collected - ewtTotal - fromAdv, memo: 'Collection of ' + arNo }];
+  if (fromAdv > 0) lines.push({ account: ACC.DEPOSITS, debit: fromAdv, memo: 'Customer advance applied to ' + arNo });
   if (ewtTotal > 0) lines.push({ account: ACC.CWT, debit: ewtTotal, memo: 'EWT 2307 — ' + arNo });
   lines.push({ account: ACC.AR, credit: collected, memo: 'Collection of ' + arNo });
   _postJournal('ARCOLL', arNo, _now(), 'PHP', lines);
@@ -18732,6 +18742,8 @@ var _MODULE_MAP = {
   createShipment: ['Shipment', 'Created'], voidShipment: ['Shipment', 'Voided'], deleteShipment: ['Shipment', 'Deleted'],
   createDelivery: ['Delivery', 'Created'], voidDelivery: ['Delivery', 'Voided'],
   setInvoiceReceived: ['Invoice', 'Received date'], recordCashPurchase: ['Payment Request', 'Cash purchase'],
+  recordCollectionBatch: ['Collection', 'One payment, several invoices'], recordCustomerAdvance: ['Collection', 'Advance received'],
+  applyCustomerAdvance: ['Collection', 'Advance applied'], voidCustomerAdvance: ['Collection', 'Advance voided'],
   convertWebRequest: ['Website request', 'Pricing request made'],    // A338
   setWebRequestStatus: ['Website request', 'Status changed'], eraseWebRequest: ['Website request', 'Personal data erased'],
   peSaveTables: ['Pricing engine', 'Tables saved'], peSetApprovalCode: ['Pricing engine', 'Approval code set'],   // A340
@@ -25302,6 +25314,174 @@ function recordCashPurchase(p) {
   return { success: true, prNo: prNo, refNo: prNo, apNo: paid.apNo, apStatus: paid.apStatus, message: prNo + ' recorded: ' + amount.toFixed(2) + ' paid by ' + paidBy + ' (' + (mKey === 'gcash' ? 'GCash' : method) + ').' };
 }
 
+// ── G · COLLECTIONS: one payment over several invoices; customer advances ──────────────────────────
+/* G1 — one cheque, deposit or official receipt applied to several invoices of one customer in one entry.
+   Every line is checked before the first is written, and the reasons are asked once for the whole payment;
+   each line is then an ordinary collection (recordCollection), and CollectionBatches says which belong together. */
+function recordCollectionBatch(p) {
+  if (!_o2cOn()) return { success: false, message: 'Paying several invoices at once is not switched on.' };
+  if (!_o2cRoleIn(p, ['accounting', 'admin', 'director'])) return { success: false, message: 'Only accounting, admin or the director records a payment.' };
+  var seen = _refSeen('recordCollectionBatch', p.clientRef);
+  if (seen) return { success: true, duplicate: true, batchNo: seen, refNo: seen, message: 'Already recorded (' + seen + ').' };
+  var lines;
+  try { lines = typeof p.lines === 'string' ? JSON.parse(p.lines || '[]') : (p.lines || []); } catch (e) { return { success: false, message: 'The invoices could not be read.' }; }
+  if (!Array.isArray(lines) || lines.length < 1) return { success: false, message: 'Choose the invoices this payment covers.' };
+  var day = p.date ? _o2cValidDay(p.date) : _dateStr(_now());
+  if (!day) return { success: false, message: '"' + String(p.date) + '" is not a date. Enter it as yyyy-mm-dd.' };
+  var method = String(p.method || '').trim(), ref = String(p.ref || p.chequeNo || '').trim().slice(0, 60);
+  if (!method) return { success: false, message: 'Say how it was paid (cheque, deposit, cash…).' };
+  var cref = String(p.clientRef || ''), seenAr = {}, cust = null, checked = [], problems = [];
+  for (var i = 0; i < lines.length; i++) {
+    var L = lines[i] || {}, arNo = String(L.arNo || '').trim();
+    if (!arNo) return { success: false, message: 'Line ' + (i + 1) + ' has no receivable.' };
+    if (seenAr[arNo]) return { success: false, message: arNo + ' appears twice in this payment.' };
+    seenAr[arNo] = true;
+    var ar = _arRow(arNo);
+    if (!ar) return { success: false, message: 'Receivable ' + arNo + ' was not found.' };
+    if (cust === null) cust = String(ar['Customer'] || '');
+    else if (!_sgSameClient(ar['Customer'], cust)) return { success: false, message: 'One payment covers one customer\'s invoices (' + arNo + ' is ' + ar['Customer'] + ').' };
+    var recv = Number(L.received), ewt = Number(L.ewt || 0);
+    if (!isFinite(recv) || !(recv > 0)) return { success: false, message: 'Enter the amount received for ' + (ar['INV No'] || arNo) + '.' };
+    if (!isFinite(ewt) || ewt < 0) return { success: false, message: 'Tax withheld cannot be negative.' };
+    var done = cref ? _refSeen('recordCollection', cref + ':' + arNo) : '';
+    var already = _rows('Collections').filter(function (r) { return String(r['AR No']) === arNo && String(r['Voided'] || '') !== 'true'; })
+      .reduce(function (s, r) { return s + _num(r['Amount (PHP)']); }, 0);
+    var due = _num(ar['Amount (PHP)']), applied = _o2cR2(recv + ewt), bal = _o2cR2(due - already);
+    if (!done && bal <= 0.005) return { success: false, message: (ar['INV No'] || arNo) + ' is already fully collected.' };
+    if (!done && applied > bal + 0.005) problems.push({ rule: 'overCollect', ref: arNo, expected: bal, entered: applied,
+      message: (ar['INV No'] || arNo) + ': ' + applied.toFixed(2) + ' against a balance of ' + bal.toFixed(2) + '.' });
+    if (!done && _sgOn()) problems = problems.concat(_sgEwtProblems(ar, applied, ewt));
+    var iv = _rows('Invoices').filter(function (v) { return String(v['INV No']) === String(ar['INV No']); })[0];
+    var dp = _o2cDateProblems('collection', { date: day }, { ref: arNo, invDate: iv ? _o2cValidDay(iv['Date']) : '' });
+    if (dp.refuse) return { success: false, message: dp.refuse };
+    if (!done) problems = problems.concat(dp.problems);
+    checked.push({ arNo: arNo, ar: ar, received: _o2cR2(recv), ewt: _o2cR2(ewt), applied: applied, done: done });
+  }
+  // the same date problem once, not once per invoice
+  var seenRule = {};
+  problems = problems.filter(function (x) { if (x.rule !== 'futureDate') return true; if (seenRule.f) return false; seenRule.f = true; return true; });
+  if (ref && /\d/.test(ref) && _sgOn()) problems = problems.concat(_sgDuplicatePayment(checked[0].ar, -1, '', [ref], seenAr));
+  var gaps = [];
+  checked.forEach(function (c) { if (c.done) return; var g = _docGaps(String(c.ar['SO No'] || ''), 'collect'); if (g.length) gaps.push((c.ar['INV No'] || c.arNo) + ': ' + g.join('; ')); });
+  if (gaps.length && !p.confirmNoDocs) return { success: false, missingDocs: gaps, message: 'Before recording this payment, attach: ' + gaps.join(' · ') + '.' };
+  if (!_periodOpen(day)) return _periodRefusal(day);
+  var block = _o2cResolve(problems, p, 'recordCollectionBatch', checked.map(function (c) { return c.arNo; }).join(', '));
+  if (block) return block;
+  var batchNo = _nextNumber('CollectionBatches', 1, 'CB'), made = [];
+  for (var j = 0; j < checked.length; j++) {
+    var c = checked[j], r;
+    if (c.done) { made.push(c.done); continue; }
+    _SG_INTERNAL = true;   // the reasons were resolved above, for the whole payment
+    try {
+      r = recordCollection({ arNo: c.arNo, received: c.received, ewt: c.ewt, date: day, method: method, ref: ref, notes: String(p.notes || '').slice(0, 300) + (p.notes ? ' · ' : '') + 'one payment ' + batchNo,
+        depositedTo: p.depositedTo, chequeNo: p.chequeNo, clientRef: (cref || batchNo) + ':' + c.arNo, confirmOver: true, confirmNoDocs: true,
+        actorName: p.actorName, actorRole: p.actorRole });
+    } finally { _SG_INTERNAL = false; }
+    if (!r || !r.success) return { success: false, partial: made, message: 'Stopped at ' + (c.ar['INV No'] || c.arNo) + ': ' + ((r && r.message) || 'not recorded') +
+      (made.length ? '. Already recorded: ' + made.join(', ') + '. Send it again to finish.' : '.') };
+    made.push(r.collectionNo);
+    _append('CollectionBatches', [batchNo, r.collectionNo, c.arNo, String(c.ar['INV No'] || ''), cust, c.received, c.ewt, day, method, ref, String(p.actorName || ''), _now()]);
+  }
+  _refStore('recordCollectionBatch', p.clientRef, batchNo);
+  var total = checked.reduce(function (s, c) { return s + c.received; }, 0);
+  return { success: true, batchNo: batchNo, refNo: batchNo, collectionNos: made, logAmount: _o2cR2(total),
+           message: 'One payment of ' + total.toFixed(2) + ' recorded on ' + made.length + ' invoice(s): ' + made.join(', ') + '.' };
+}
+
+/* G2 — a customer advance: money received before any invoice. It is a liability (2100 Customer deposits)
+   until it is applied to an invoice; applying it is a collection on that receivable whose money comes from
+   the advance, not the bank (method 'Customer advance', reference the advance no.). What is applied is read
+   from those collections, so voiding one gives the advance its money back with no second record to fix. */
+var _O2C_ADV_METHOD = 'Customer advance';
+function _o2cAdvance(no) { return _o2cRowsIf('CustomerAdvances').filter(function (a) { return String(a['Adv No']) === String(no); })[0]; }
+function _o2cAdvanceApplied(no) {
+  return _rows('Collections').filter(function (c) {
+    return String(c['Method']) === _O2C_ADV_METHOD && String(c['Reference No']) === String(no) && String(c['Voided'] || '') !== 'true';
+  });
+}
+function _o2cAdvanceView(a) {
+  var used = _o2cAdvanceApplied(a['Adv No']), applied = used.reduce(function (s, c) { return s + _num(c['Amount (PHP)']); }, 0);
+  var amt = _num(a['Amount (PHP)']), live = String(a['Status']) !== 'Void';
+  return { advNo: String(a['Adv No']), customer: String(a['Customer'] || ''), soNo: String(a['SO No'] || ''), date: _dateStr(a['Date']), amount: amt,
+           method: String(a['Method'] || ''), ref: String(a['Ref'] || ''), depositedTo: String(a['Deposited To'] || ''), notes: String(a['Notes'] || ''),
+           status: !live ? 'Void' : (applied >= amt - 0.005 ? 'Applied' : (applied > 0.005 ? 'Partly applied' : 'Open')),
+           applied: _o2cR2(applied), remaining: live ? _o2cR2(amt - applied) : 0, voidReason: String(a['Void Reason'] || ''),
+           applications: used.map(function (c) { return { collectionNo: String(c['Collection No']), arNo: String(c['AR No']), invNo: String(c['INV No']), amount: _num(c['Amount (PHP)']), date: _dateStr(c['Date']) }; }) };
+}
+function recordCustomerAdvance(p) {
+  if (!_o2cOn()) return { success: false, message: 'Customer advances are not switched on.' };
+  if (!_o2cRoleIn(p, ['accounting', 'admin', 'director'])) return { success: false, message: 'Only accounting, admin or the director records money received.' };
+  var seen = _refSeen('recordCustomerAdvance', p.clientRef);
+  if (seen) return { success: true, duplicate: true, advNo: seen, refNo: seen, message: 'Already recorded (' + seen + ').' };
+  var cust = String(p.customer || '').trim();
+  if (!cust) return { success: false, message: 'Choose the customer.' };
+  if (_sgOn() && !_sgClientRow(cust)) return { success: false, message: '"' + cust + '" is not on the Clients list.' };
+  var amt = Number(p.amount);
+  if (!isFinite(amt) || !(amt > 0)) return { success: false, message: 'Enter the amount received.' };
+  var dates = _o2cDateProblems('collection', p, { ref: cust });
+  if (dates.refuse) return { success: false, message: dates.refuse };
+  var day = _o2cValidDay(p.date) || _dateStr(_now());
+  if (!_periodOpen(day)) return _periodRefusal(day);
+  var soNo = String(p.soNo || '').trim();
+  if (soNo && !_rows('SalesOrders').some(function (s) { return String(s['SO No']) === soNo && _sgSameClient(s['Customer'], cust); })) return { success: false, message: soNo + ' is not an order of ' + cust + '.' };
+  var block = _o2cResolve(dates.problems, p, 'recordCustomerAdvance', cust);
+  if (block) return block;
+  var no = _nextNumber('CustomerAdvances', 1, 'ADV');
+  _append('CustomerAdvances', [no, cust, soNo, day, _o2cR2(amt), String(p.method || '').slice(0, 40), String(p.ref || '').slice(0, 60),
+    String(p.depositedTo || '').slice(0, 80), String(p.notes || '').slice(0, 300), 'Open', String(p.actorName || ''), _now(), '', '', '']);
+  _postJournal('CUSTADV', no, day, 'PHP', [{ account: ACC.CASH, debit: _o2cR2(amt), memo: 'Advance ' + no + ' from ' + cust },
+                                           { account: ACC.DEPOSITS, credit: _o2cR2(amt), memo: 'Advance ' + no + ' from ' + cust }]);
+  _refStore('recordCustomerAdvance', p.clientRef, no);
+  return { success: true, advNo: no, refNo: no, logAmount: _o2cR2(amt), message: 'Advance ' + no + ' of ' + amt.toFixed(2) + ' from ' + cust + ' recorded.' };
+}
+function applyCustomerAdvance(p) {
+  if (!_o2cOn()) return { success: false, message: 'Customer advances are not switched on.' };
+  if (!_o2cRoleIn(p, ['accounting', 'admin', 'director'])) return { success: false, message: 'Only accounting, admin or the director applies an advance.' };
+  var a = _o2cAdvance(p.advNo);
+  if (!a) return { success: false, message: 'Advance ' + p.advNo + ' not found.' };
+  if (String(a['Status']) === 'Void') return { success: false, message: 'Advance ' + p.advNo + ' was voided.' };
+  var ar = _arRow(p.arNo);
+  if (!ar) return { success: false, message: 'Receivable ' + p.arNo + ' not found.' };
+  if (!_sgSameClient(ar['Customer'], a['Customer'])) return { success: false, message: 'Advance ' + p.advNo + ' is ' + a['Customer'] + '\'s; ' + p.arNo + ' is ' + ar['Customer'] + '\'s.' };
+  var v = _o2cAdvanceView(a), amt = Number(p.amount);
+  var bal = _o2cR2(_num(ar['Amount (PHP)']) - _num(ar['Collected (PHP)']));
+  if (!isFinite(amt) || !(amt > 0)) amt = Math.min(v.remaining, bal);
+  amt = _o2cR2(amt);
+  if (!(amt > 0)) return { success: false, message: v.remaining <= 0 ? 'Advance ' + p.advNo + ' is fully applied.' : (ar['INV No'] || p.arNo) + ' has nothing left to pay.' };
+  if (amt > v.remaining + 0.005) return { success: false, message: 'Advance ' + p.advNo + ' has ' + v.remaining.toFixed(2) + ' left.' };
+  if (amt > bal + 0.005) return { success: false, message: (ar['INV No'] || p.arNo) + ' has ' + bal.toFixed(2) + ' left to pay.' };
+  var day = _o2cValidDay(p.date) || _dateStr(_now());
+  var r;
+  _SG_INTERNAL = true;   // a transfer from money already received: no duplicate-payment or EWT question applies
+  try {
+    r = recordCollection({ arNo: p.arNo, received: amt, ewt: 0, date: day, method: _O2C_ADV_METHOD, ref: String(a['Adv No']),
+      notes: 'Advance ' + a['Adv No'] + ' applied', clientRef: p.clientRef, confirmOver: true, confirmNoDocs: true, actorName: p.actorName, actorRole: p.actorRole });
+  } finally { _SG_INTERNAL = false; }
+  if (!r || !r.success) return r || { success: false, message: 'Not applied.' };
+  return { success: true, advNo: String(a['Adv No']), collectionNo: r.collectionNo, refNo: r.collectionNo, applied: amt, logAmount: amt,
+           message: amt.toFixed(2) + ' of advance ' + a['Adv No'] + ' applied to ' + (ar['INV No'] || p.arNo) + '.' };
+}
+function voidCustomerAdvance(p) {
+  if (!_o2cRoleIn(p, ['accounting', 'admin', 'director'])) return { success: false, message: 'Not allowed.' };
+  var a = _o2cAdvance(p.advNo);
+  if (!a) return { success: false, message: 'Advance ' + p.advNo + ' not found.' };
+  if (String(a['Status']) === 'Void') return { success: true, duplicate: true, advNo: String(a['Adv No']), message: 'Already void.' };
+  var reason = String(p.reason || '').trim();
+  if (reason.length < 10) return { success: false, needsReason: 'voidCustomerAdvance', message: 'Say why (at least 10 characters).' };
+  var used = _o2cAdvanceApplied(a['Adv No']);
+  if (used.length) return { success: false, message: 'Advance ' + a['Adv No'] + ' is applied on ' + used.map(function (c) { return c['Collection No']; }).join(', ') + '. Void those first.' };
+  if (!_periodOpen(a['Date'])) return _periodRefusal(a['Date']);
+  var H = SCHEMA.CustomerAdvances, sh = _sheet('CustomerAdvances');
+  sh.getRange(a.rowIndex, H.indexOf('Status') + 1, 1, 1).setValues([['Void']]);
+  sh.getRange(a.rowIndex, H.indexOf('Void Reason') + 1, 1, 3).setValues([[reason.slice(0, 300), String(p.actorName || ''), _now()]]);
+  _removeJournal('CUSTADV', String(a['Adv No']));
+  return { success: true, advNo: String(a['Adv No']), message: 'Advance ' + a['Adv No'] + ' voided.' };
+}
+function getCustomerAdvances(p) {
+  var cust = String((p && p.customer) || '').trim();
+  return { success: true, data: _o2cRowsIf('CustomerAdvances').filter(function (a) { return !cust || _sgSameClient(a['Customer'], cust); }).map(_o2cAdvanceView) };
+}
+
 var HANDLERS = {
   getVersion: getVersion,
   setOrderMode: setOrderMode, setPeriodLock: setPeriodLock, getPeriodLocks: getPeriodLocks, getO2COrder: getO2COrder,   // A426
@@ -25309,6 +25489,8 @@ var HANDLERS = {
   createDelivery: createDelivery, voidDelivery: voidDelivery, getDeliveries: getDeliveries,
   setInvoiceReceived: setInvoiceReceived, previewDueDates: previewDueDates,   // A426 D4
   recordCashPurchase: recordCashPurchase,                                     // A426 F3
+  recordCollectionBatch: recordCollectionBatch, recordCustomerAdvance: recordCustomerAdvance,   // A426 G
+  applyCustomerAdvance: applyCustomerAdvance, voidCustomerAdvance: voidCustomerAdvance, getCustomerAdvances: getCustomerAdvances,
   getSuppliers: getSuppliers, saveSupplier: saveSupplier, deleteSupplier: deleteSupplier,
   getClients: getClients, saveClient: saveClient, deleteClient: deleteClient,
   getInventory: getInventory, addInventoryItem: addInventoryItem,
@@ -25527,6 +25709,7 @@ var MUTATIONS = {
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B
   setInvoiceReceived: 1,                                                // A426 D4
   recordCashPurchase: 1,                                                // A426 F3 — pays a supplier
+  recordCollectionBatch: 1, recordCustomerAdvance: 1, applyCustomerAdvance: 1, voidCustomerAdvance: 1,   // A426 G — money in
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334: voids and deleteRow()s, so the lock matters
   convertWebRequest: 1, setWebRequestStatus: 1, eraseWebRequest: 1,   // A338 (collectWebsiteRequestsNow takes its own lock)
   peSaveTables: 1, peSetApprovalCode: 1, peSaveRecord: 1,             // A340
