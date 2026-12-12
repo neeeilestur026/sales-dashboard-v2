@@ -711,7 +711,16 @@ function _accName(code) { for (var i = 0; i < COA.length; i++) if (COA[i][0] ===
 
 // ── Spreadsheet / sheet helpers ──────────────────────────────────────────────
 var _SS = null;                      // AS-2 — one spreadsheet handle per execution
+/* A426 H3 — saves were 15–40 s and the new checks read more. An order-flow save (o2c on) now reads each tab
+   once UNTIL ITS FIRST WRITE: the memo starts inside the lock, and the first time anything takes a handle
+   to write (every write goes through _ss(), via _sheet or directly) it is dropped for the rest of the call,
+   so nothing written can ever be read back stale. Reads take their handle with _SS_READ set. */
+var _MEMO_UNTIL_WRITE = false, _SS_READ = false;
+var _O2C_EARLY_MEMO = { createReceiving: 1, createInvoice: 1, createDelivery: 1, createShipment: 1, recordCollection: 1, recordCollectionBatch: 1,
+  recordCustomerAdvance: 1, applyCustomerAdvance: 1, createSalesOrder: 1, updateSalesOrder: 1, createPurchaseOrder: 1, voidInvoice: 1,
+  reverseReceiving: 1, markPaymentRequestPaid: 1, recordCashPurchase: 1, updateShipment: 1, setInvoiceReceived: 1, voidDelivery: 1 };
 function _ss() {
+  if (_MEMO_UNTIL_WRITE && !_SS_READ) { _ROWS_MEMO = null; _MEMO_UNTIL_WRITE = false; }
   if (_SS) return _SS;
   if (!SHEET_ID) throw new Error('SHEET_ID is not set in FlowAPI.gs');
   _SS = SpreadsheetApp.openById(SHEET_ID);
@@ -794,7 +803,9 @@ function _rowsMemo(name) { return _rows(name); }   // AS-2 — _rows memoises ra
    Fresh row objects are built on every call, so one caller's edits never reach another. */
 function _rawRows(name) {
   if (_ROWS_MEMO && _ROWS_MEMO[name]) return _ROWS_MEMO[name];
-  var sh = _sheet(name);
+  var sh;
+  _SS_READ = true;
+  try { sh = _sheet(name); } finally { _SS_READ = false; }   // A426 H3 — a read's handle does not end the save's memo
   var last = sh.getLastRow();
   var headers = SCHEMA[name];
   var values = last < 2 ? [] : sh.getRange(2, 1, last - 1, headers.length).getValues();
@@ -1059,6 +1070,7 @@ function _dispatch(params) {
       var lock = LockService.getScriptLock();
       lock.waitLock(20000);
       try {
+        if (_O2C_EARLY_MEMO[action] && _o2cOn()) { _ROWS_MEMO = {}; _MEMO_UNTIL_WRITE = true; }   // A426 H3 — inside the lock only
         var out = handler(params);
         if (out && out.success && action !== 'saveDailyNote') _logActivity(action, params, out);
         return _json(out);
@@ -1069,6 +1081,7 @@ function _dispatch(params) {
     return _json({ success: false, message: String(err && err.message || err) });
   } finally {
     _ROWS_MEMO = null;                             // AS-2 — the read memo never outlives its dispatch
+    _MEMO_UNTIL_WRITE = false;
   }
 }
 
@@ -5175,7 +5188,8 @@ function getMonthCheck(p) {
       refNo: String(o['Ref No'] || ''), rule: String(o['Rule'] || ''), expected: o['Expected'], entered: o['Entered'], reason: String(o['Reason'] || '') };
   });
   return { success: true, safeguards: _sgOn(), salesOrders: salesOrders, invoices: invoices, receivables: receivables,
-    collections: collections, overrides: overrides };
+    collections: collections, overrides: overrides,
+    o2c: _o2cOn() ? _o2cMonthCheck() : null };   // A426 H4 — absent (null) while the switch is off
 }
 
 /** A331 — read-only. What a payment form needs to show the expected EWT BEFORE anything is saved: per
@@ -5792,8 +5806,18 @@ function deleteSalesOrder(p) {
   /* A158 — this deleted the SO and its items and nothing else, leaving the PO, AP, invoice, AR,
      cost details, lifecycle row and documents all pointing at a sales order that no longer exists. */
   var deps = [];
+  /* A426 H1 — with o2c on, the director or admin may delete an order whose invoices are ALL voided: a voided
+     invoice is history (its receivable is already gone), not a live record hanging off the order. They stay
+     on the Invoices sheet as they are. Anyone else, or o2c off: voided invoices still count, as before. */
+  var o2cDel = _o2cOn() && _o2cRoleIn(p, ['director', 'admin']), voidedInv = o2cDel ? _o2cVoidedInvoices() : {};
+  if (_o2cOn() && !_o2cRoleIn(p, ['director', 'admin']) && _rows('Invoices').some(function (r) { return String(r['SO No'] || '') === String(no); }))
+    return { success: false, message: 'Only the director or admin can delete a sales order that had invoices.' };
+  if (o2cDel) {
+    if (_o2cRowsIf('Deliveries').some(function (d) { return String(d['SO No']) === String(no) && _o2cDeliveryLive(d); })) deps.push('a delivery');
+    if (_rows('Shipments').some(function (r) { return String(r['SO No'] || '') === String(no) && _o2cShipLive(r) && _o2cIsNew(no); })) deps.push('a shipment');
+  }
   if (_rows('PurchaseOrders').some(function (r) { return String(r['SO No'] || '') === String(no); })) deps.push('a purchase order');
-  if (_rows('Invoices').some(function (r) { return String(r['SO No'] || '') === String(no); })) deps.push('an invoice');
+  if (_rows('Invoices').some(function (r) { return String(r['SO No'] || '') === String(no) && !voidedInv[String(r['INV No'])]; })) deps.push('an invoice');
   if (_rows('ARAging').some(function (r) { return String(r['SO No'] || '') === String(no); })) deps.push('a receivable');
   if (_rows('MaterialsReceiving').some(function (r) { return String(r['SO No'] || '') === String(no); })) deps.push('a receiving record');
   if (deps.length) {
@@ -8534,6 +8558,14 @@ function createReceiving(p) {
     var _o2Block = _o2cResolve(_o2Problems.concat(_o2Dates.problems), p, 'createReceiving', String(p.poNo || ''));
     if (_o2Block) return _o2Block;
   }
+  /* A426 H3 — the receipt's cost basis, worked out BEFORE the first write so its reads come from the save's memo.
+     Nothing of this receiving exists yet, so it is the same figure as after the MR row is written. */
+  var _o2BasisEarly = null;
+  if (_o2) {
+    var _o2FC = 0;
+    items.forEach(function (it) { _o2FC += _num(it.price) * _num(it.qty); });
+    _o2BasisEarly = _o2cReceiptBasis(p.poNo, Math.round(_o2FC * 100) / 100, p.date || _now(), _o2Rate.rate, String(p.mrNo || ''));
+  }
 
   var no = p.mrNo || _nextNumber('MaterialsReceiving', 1, 'MR');
   // SO No (13th col) comes from the PO so receiving joins back to its sales order.
@@ -8564,7 +8596,7 @@ function createReceiving(p) {
   }
   var _o2Basis = null, _o2New = _o2 && _o2cIsNew(rcSoNo);
   if (_o2) {   // A426 — the same per-unit split the books use, from _o2cReceiptBasis
-    _o2Basis = _o2cReceiptBasis(p.poNo, Math.round(rcFC * 100) / 100, p.date || _now(), _o2Rate.rate, no);
+    _o2Basis = _o2BasisEarly;
     _bkTotal = _o2Basis.total;
   }
   items.forEach(function (it, idx) {
@@ -20146,7 +20178,12 @@ function _sbPick(v, list) {
 function _sbNoCode(v) { var s = String(v == null ? '' : v).trim().toLowerCase(); return !s || /^(n\/?a|none|tba|-+)$/.test(s); }
 /** Which item a price is for: its code when it has one, else its name. */
 function _sbItemKey(itemNo, itemName) { return _sbNoCode(itemNo) ? 'name:' + _rawKey(itemName) : 'code:' + _idNorm(itemNo); }
-function _sbRows(name) { var sh = _ss().getSheetByName(name); return sh && sh.getLastRow() >= 2 ? _rows(name) : []; }
+function _sbRows(name) {
+  var sh;
+  _SS_READ = true;   // A426 H3 — a read: it must not end a save's read memo
+  try { sh = _ss().getSheetByName(name); } finally { _SS_READ = false; }
+  return sh && sh.getLastRow() >= 2 ? _rows(name) : [];
+}
 function _sbRow(no) { return _sbRows('SupplierBook').filter(function (r) { return String(r['Supplier No']) === String(no || ''); })[0] || null; }
 function _sbArchived(r) { return String((r && r['Status']) || '') === 'Archived'; }
 /** Write a whole supplier row in SCHEMA order, so the width always matches. */
@@ -24486,7 +24523,13 @@ function _o2cRefreshCostSheet(soNo) {
   else _append('SOCostDetails', rowArr);
   return c;
 }
-function _o2cRefreshSafe(soNo) { try { return _o2cRefreshCostSheet(soNo); } catch (e) { return null; } }
+function _o2cRefreshSafe(soNo) {
+  /* A426 H3 — every caller runs this after its own writes; it reads ~12 tabs, then writes SOCostDetails. A fresh
+     memo for its reads only (dropped at its write, and closed on return) cut a new order's receiving by a third. */
+  _ROWS_MEMO = {}; _MEMO_UNTIL_WRITE = true;
+  try { return _o2cRefreshCostSheet(soNo); } catch (e) { return null; }
+  finally { _ROWS_MEMO = null; _MEMO_UNTIL_WRITE = false; }
+}
 
 
 
@@ -24756,7 +24799,10 @@ function _o2cDateProblems(kind, p, ctx) {
 
 /** A side sheet's rows, or none if the sheet was never made (a read while o2c is off must not create it). */
 function _o2cRowsIf(name) {
-  try { if (!_ss().getSheetByName(name)) return []; } catch (e) { return []; }
+  var there = false;
+  _SS_READ = true;
+  try { there = !!_ss().getSheetByName(name); } catch (e) { there = false; } finally { _SS_READ = false; }
+  if (!there) return [];
   return _rows(name);
 }
 function _o2cRoleIn(p, list) { return list.indexOf(_o2cRole(p)) >= 0; }
@@ -24825,7 +24871,9 @@ function createShipment(p) {
   if (dup) return { success: true, duplicate: true, shipmentId: dup, message: 'Already recorded (' + dup + ').' };
   var by = String(p.actorName || ''), summary = parsed.lines.map(function (l) { return l.qty + ' × ' + (l.itemName || l.itemId); }).join('; ').slice(0, 300);
   var empty = _rows('Shipments').filter(function (r) {
-    return String(r['SO No']) === soNo && _o2cShipLive(r) && !String(r['PO No'] || '') && !_o2cShipLines(r['Shipment ID']).length;
+    // "empty" = nothing recorded on it yet: no PO, no lines, no goods received against it, no tracking (A426 H4 test)
+    return String(r['SO No']) === soNo && _o2cShipLive(r) && !String(r['PO No'] || '') && !_o2cShipLines(r['Shipment ID']).length &&
+           !_o2cShipReceipts(String(r['Shipment ID'])).length && !String(r['AWB'] || '').trim();
   })[0];
   var id;
   if (empty) {
@@ -25480,6 +25528,68 @@ function voidCustomerAdvance(p) {
 function getCustomerAdvances(p) {
   var cust = String((p && p.customer) || '').trim();
   return { success: true, data: _o2cRowsIf('CustomerAdvances').filter(function (a) { return !cust || _sgSameClient(a['Customer'], cust); }).map(_o2cAdvanceView) };
+}
+
+// ── H4 · MONTH CHECK: what the new way of recording adds to it ────────────────────────────────────
+/* Read-only, inside getMonthCheck (a read: every tab is read once). Each item carries the date the page
+   filters on; "as of" lists (open shipments, provisional costs, legacy orders) carry the day they began. */
+function _o2cMonthCheck() {
+  var out = { deliveredNotInvoiced: [], beyondReceived: [], costVsPO: [], provisional: [], shipmentsOpen: [], legacyOpen: [] };
+  var sos = _rows('SalesOrders'), byNo = {};
+  sos.forEach(function (s) { byNo[String(s['SO No'])] = s; });
+  var isNew = function (no) { return _o2cIsNew(no); };
+  var voided = _o2cVoidedInvoices(), linked = {};
+  _o2cRowsIf('InvoiceLinks').forEach(function (l) { if (String(l['DR No'] || '') && !voided[String(l['INV No'])]) linked[String(l['DR No'])] = String(l['INV No']); });
+  _o2cRowsIf('Deliveries').forEach(function (d) {
+    var dr = String(d['DR No']), so = String(d['SO No']);
+    if (!_o2cDeliveryLive(d) || linked[dr] || !isNew(so)) return;
+    out.deliveredNotInvoiced.push({ ref: dr, soNo: so, customer: String((byNo[so] || {})['Customer'] || ''), date: _dateStr(d['Date']), amount: null,
+      detail: 'Delivered on ' + _dateStr(d['Date']) + ' (order ' + so + ') and not on any invoice yet.' });
+  });
+  var lastInv = {};
+  _rows('Invoices').forEach(function (v) { var so = String(v['SO No'] || ''), d = _dateStr(v['Date']); if (!voided[String(v['INV No'])] && d > (lastInv[so] || '')) lastInv[so] = d; });
+  var facts = _o2cOrderFacts();
+  sos.forEach(function (s) {
+    var no = String(s['SO No']);
+    if (!isNew(no)) {
+      if (String(s['Status'] || '') === 'Open') out.legacyOpen.push({ ref: no, soNo: no, customer: String(s['Customer'] || ''), date: _dateStr(s['Date']), amount: _o2cR2(_num(s['Total'])),
+        detail: 'Recorded the old way and still Open. Close it when it is finished, or move it to the new way by hand.' });
+      return;
+    }
+    var view = getO2COrder({ soNo: no });
+    if (!view.success) return;
+    var over = view.lines.filter(function (l) { return l.invoiced > l.received + 1e-9 && l.received >= 0; });
+    if (over.length) out.beyondReceived.push({ ref: no, soNo: no, customer: String(s['Customer'] || ''), date: lastInv[no] || _dateStr(s['Date']), amount: null,
+      detail: over.map(function (l) { return (l.itemName || l.itemNo) + ': invoiced ' + l.invoiced + ', received ' + l.received; }).join('; ') + '.' });
+    var st = _o2cSOStatus(s, facts), c = view.cost;
+    if (c && (st === 'Invoiced' || st === 'Paid')) {
+      var recorded = _o2cR2(c.purchase + c.duties + c.delivery + c.other + c.bank);
+      var expected = _o2cR2(c.received + c.bankTotal);
+      if (Math.abs(recorded - expected) > Math.max(1, expected * 0.01)) out.costVsPO.push({ ref: no, soNo: no, customer: String(s['Customer'] || ''), date: lastInv[no] || '',
+        amount: _o2cR2(recorded - expected),
+        detail: 'The invoices carry a cost of ' + recorded.toFixed(2) + '; what was received (PO plus charges) and the bank charges come to ' + expected.toFixed(2) +
+                '. Part of the goods may still be on the shelf, or a cost was keyed by hand.' });
+    }
+    if (c && c.estimated > 0.005) out.provisional.push({ ref: no, soNo: no, customer: String(s['Customer'] || ''), date: lastInv[no] || '', amount: c.estimated,
+      detail: 'Invoiced before the goods were received: ' + c.estimated.toFixed(2) + ' of its cost is still an estimate.' });
+  });
+  _o2cRowsIf('O2CReceipts').forEach(function (r) {
+    if (String(r['Status']) !== 'Provisional') return;
+    var so = String(r['SO No']);
+    out.provisional.push({ ref: String(r['MR No']), soNo: so, customer: String((byNo[so] || {})['Customer'] || ''), date: _dateStr(r['Date']), amount: _num(r['Cost PHP']),
+      detail: 'Received before the supplier was fully paid; the peso cost uses ' + (String(r['Rate From'] || '') || 'an estimated rate') + ' until the payment is marked paid.' });
+  });
+  var maps = _o2cShipStatusMaps();
+  _rows('Shipments').forEach(function (r) {
+    var so = String(r['SO No'] || '');
+    if (!so || !isNew(so) || !_o2cShipLive(r)) return;
+    var st = _o2cShipStatus(r, maps);
+    if (st === 'Delivered' || st === 'Void') return;
+    out.shipmentsOpen.push({ ref: String(r['Shipment ID']), soNo: so, customer: String((byNo[so] || {})['Customer'] || ''),
+      date: _o2cValidDay(r['ETA']) || _o2cValidDay(r['ETD']) || _dateStr(r['Created At']), amount: null,
+      detail: st + (r['ETA'] ? ', due ' + _dateStr(r['ETA']) : '') + ' (order ' + so + ').' });
+  });
+  return out;
 }
 
 var HANDLERS = {

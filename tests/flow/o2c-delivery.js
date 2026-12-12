@@ -209,5 +209,58 @@ sec('C · statuses read from the records');
   ok('  a legacy order\'s payable keeps its saved status', a3.status === 'Unpaid' && a3.statusComputed === undefined, a3);
 }
 
+sec('H1 · deleting an order whose invoices are all voided');
+{
+  const { ctx, store } = boot(undefined, { SalesOrders: [{ 'SO No': 'SO-V', 'Date': '2026-11-02', 'Customer': 'ACME', 'Status': 'Open', 'Total': 1000 }],
+    Invoices: [{ 'INV No': 'INV-V1', 'SO No': 'SO-V', 'Date': '2026-11-20', 'Customer': 'ACME', 'Total Sales': 1000, 'Voided': 'true' }], SalesOrderItems: [] });
+  let r = call(ctx, 'deleteSalesOrder', Object.assign({ soNo: 'SO-V' }, ACC));
+  ok('accounting cannot', !r.success, r);
+  r = call(ctx, 'deleteSalesOrder', Object.assign({ soNo: 'SO-V' }, ADM));
+  ok('admin deletes SO-V: its one invoice is voided', r.success && !store.SalesOrders.length, r);
+  ok('  the voided invoice stays as history', store.Invoices.length === 1 && store.Invoices[0].Voided === 'true');
+  const live = boot(undefined, { SalesOrders: [{ 'SO No': 'SO-V', 'Date': '2026-11-02', 'Customer': 'ACME', 'Status': 'Open', 'Total': 1000 }], SalesOrderItems: [],
+    Invoices: [{ 'INV No': 'INV-V1', 'SO No': 'SO-V', 'Customer': 'ACME', 'Total Sales': 500, 'Voided': 'true' }, { 'INV No': 'INV-V2', 'SO No': 'SO-V', 'Customer': 'ACME', 'Total Sales': 500, 'Voided': '' }] });
+  r = call(live.ctx, 'deleteSalesOrder', Object.assign({ soNo: 'SO-V' }, DIR));
+  ok('one live invoice still blocks it', !r.success && /an invoice/.test(r.message), r);
+  const off = boot([], { SalesOrders: [{ 'SO No': 'SO-V', 'Customer': 'ACME', 'Total': 1000 }], SalesOrderItems: [],
+    Invoices: [{ 'INV No': 'INV-V1', 'SO No': 'SO-V', 'Customer': 'ACME', 'Total Sales': 1000, 'Voided': 'true' }] });
+  r = call(off.ctx, 'deleteSalesOrder', Object.assign({ soNo: 'SO-V' }, DIR));
+  ok('with o2c off a voided invoice still blocks it (as 204)', !r.success, r);
+  const dl = boot();
+  dl.store.PurchaseOrders = dl.store.PurchaseOrders.filter(p => p['SO No'] !== 'SO-A');
+  receive; // receivings need a PO; a delivery alone is enough here
+  dl.store.Deliveries = [{ 'DR No': 'DR-9', 'SO No': 'SO-A', 'Date': '2026-11-15', 'Status': 'Delivered' }];
+  r = call(dl.ctx, 'deleteSalesOrder', Object.assign({ soNo: 'SO-A' }, DIR));
+  ok('a new order with a live delivery is not deleted', !r.success && /a delivery/.test(r.message), r);
+}
+
+sec('H4 · the Month check additions');
+{
+  const { ctx, store } = boot();
+  receive(ctx, 'PO-A1', 6);
+  let d = deliver(ctx, { items: LINES(4) });
+  sign(store, d.drNo);
+  const d2 = deliver(ctx, { items: LINES(2), date: '2026-11-16' });
+  let r = invoice(ctx, 'SO-A', 4, { drNo: d.drNo, ewt: 0 });
+  ok('setup: a delivery billed, one not', r.success && d2.success, [r, d2]);
+  const mc = call(ctx, 'getMonthCheck', ACC);
+  ok('getMonthCheck carries the o2c lists', mc.success && mc.o2c && Array.isArray(mc.o2c.shipmentsOpen), mc.o2c);
+  ok('  delivered, not invoiced: ' + d2.drNo, mc.o2c.deliveredNotInvoiced.map(x => x.ref).join() === d2.drNo, mc.o2c.deliveredNotInvoiced);
+  ok('  the old-way SO-L is listed as still open', mc.o2c.legacyOpen.some(x => x.ref === 'SO-L') && !mc.o2c.legacyOpen.some(x => x.ref === 'SO-A'), mc.o2c.legacyOpen);
+  ok('  SHM-1 is closed (all 6 received were delivered); the old-way SHM-2 is never listed', !mc.o2c.shipmentsOpen.some(x => x.ref === 'SHM-1' || x.ref === 'SHM-2'), mc.o2c.shipmentsOpen);
+  const sh = call(ctx, 'createShipment', Object.assign({ soNo: 'SO-A', poNo: 'PO-A2', lines: LINES(4) }, ADM));
+  const mc2 = call(ctx, 'getMonthCheck', ACC);
+  ok('  a second shipment for PO-A2 is not closed', sh.success && mc2.o2c.shipmentsOpen.map(x => x.ref).join() === sh.shipmentId, [sh, mc2.o2c.shipmentsOpen]);
+  const vm = require('vm'), fs = require('fs');
+  const sb = {}; vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../dashboard/js/month-check-model.js'), 'utf8'), sb);
+  const res = sb.monthCheck(mc, '2026-11', '2026-12-12');
+  const keys = res.checks.map(c => c.key);
+  ok('the page model adds the six A426 checks', ['deliveredNotInvoiced', 'beyondReceived', 'costVsPO', 'provisional', 'shipmentsOpen', 'legacyOpen'].every(k => keys.includes(k)), keys);
+  ok('  and shows the delivery not billed', res.checks.find(c => c.key === 'deliveredNotInvoiced').items.length === 1);
+  const off = call(boot([]).ctx, 'getMonthCheck', ACC);
+  ok('with o2c off: no o2c lists, and the page shows the twelve checks it had', off.o2c === null && sb.monthCheck(off, '2026-11', '2026-12-12').checks.length === 12, off.o2c);
+}
+
 console.log(FAIL ? '\n' + FAIL + ' FAILED' : '\nall ok');
 process.exit(FAIL ? 1 : 0);

@@ -37,7 +37,14 @@ var MC_RULE_LABEL = {
   duplicateReference: 'Cheque or reference used before', overBilling: 'Billed above the order',
   duplicateInvoice: 'Invoice looked raised already', reinvoice: 'Order already invoiced',
   vatTypeMismatch: 'VAT type differs from the order', unknownCustomer: 'Customer not on the Clients list',
-  bulkImport: 'Bulk import of payments'
+  bulkImport: 'Bulk import of payments',
+  // A426 — the new way of recording orders
+  futureDate: 'Dated in the future', dateBeforeOrder: 'Dated before the order', dateBeforeGoods: 'Invoiced before the goods arrived',
+  dateBeforeInvoice: 'Paid before the invoice', beyondReceived: 'Invoiced more than was received',
+  invoiceWithoutDelivery: 'Invoiced with no delivery', deliveryBilledTwice: 'Delivery invoiced twice',
+  deliveredAboveOrdered: 'Delivered more than ordered', deliveredBeforeReceived: 'Delivered before it was received',
+  unapprovedPO: 'Received on a PO not yet approved', secondPO: 'A second PO on the order',
+  poQtyAboveOrder: 'PO quantity above the order', poCostAbovePrice: 'PO cost above the selling price'
 };
 
 function mcS(v) { return String(v == null ? '' : v).trim(); }
@@ -268,6 +275,20 @@ function monthCheck(data, month, today) {
   AR.forEach(function (a) { if (mcIsDemo(a.arNo, a.soNo, a.invNo)) demo.push({ ref: a.arNo, customer: a.customer, date: mcDay(a.createdAt), amount: mcR2(a.amount), detail: 'Receivable.' }); });
   COL.forEach(function (c) { if (!c.voided && mcIsDemo(c.collectionNo, c.arNo, c.soNo)) demo.push({ ref: c.collectionNo, customer: c.customer, date: mcDay(c.date), amount: mcR2(c.amount), detail: 'Payment. If it is real, record it again properly and void this one.' }); });
   add('demo', 'Demo records in the live data', 'Demo data counts as real money in totals, the books and commissions.', demo);
+
+  /* 12–17 · A426 H4 — only once the new way of recording orders is switched on (data.o2c is null before). */
+  if (data.o2c) {
+    var O = data.o2c, asOfDay = asOf || '9999-12-31';
+    var by = function (list, inMonthOnly) { return (list || []).filter(function (x) {
+      return inMonthOnly ? mcInMonth(x.date, month) : (!mcDay(x.date) || mcDay(x.date) <= asOfDay); }).map(function (x) {
+      return { ref: x.ref, customer: x.customer, date: mcDay(x.date), amount: x.amount == null ? null : mcR2(x.amount), detail: x.detail }; }); };
+    add('deliveredNotInvoiced', 'Delivered, not invoiced', 'Goods left with a delivery receipt that no invoice names yet: a sale not billed.', by(O.deliveredNotInvoiced, false));
+    add('beyondReceived', 'Invoiced more than was received', 'An invoice billed more of an item than has come in: its cost is an estimate until the goods arrive.', by(O.beyondReceived, true));
+    add('costVsPO', 'Order cost against PO plus charges', 'A fully invoiced order whose cost differs from what was received and paid for it.', by(O.costVsPO, true));
+    add('provisional', 'Costs still provisional', 'A cost that uses an estimated rate or an estimate for goods not yet received. It settles when the payment is made or the goods arrive.', by(O.provisional, false));
+    add('shipmentsOpen', 'Shipments not closed', 'A shipment of a new order that has not reached the client yet.', by(O.shipmentsOpen, false));
+    add('legacyOpen', 'Old-way orders still open', 'Orders recorded before the change and still Open. Close them, or move one to the new way by hand.', by(O.legacyOpen, false));
+  }
 
   var total = checks.reduce(function (t, c) { return t + c.items.length; }, 0);
   return { month: month, asOf: asOf, safeguards: data.safeguards !== false, checks: checks, total: total };
