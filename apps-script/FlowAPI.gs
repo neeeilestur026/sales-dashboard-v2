@@ -10645,7 +10645,7 @@ var _O2C_CASH_INTERNAL = false;   // A426 F3 — true only while recordCashPurch
 function _prPORoleProblem(actorRole) {
   var who = String(actorRole || '').trim().toLowerCase();
   if (_PR_PO_CREATE_ROLES.indexOf(who) !== -1) return '';
-  if (_O2C_CASH_INTERNAL && who === 'director') return '';
+  if (typeof _O2C_CASH_INTERNAL !== 'undefined' && _O2C_CASH_INTERNAL && who === 'director') return '';   // (lifted alone by pr-per-po.js)
   return 'Only admin or accounting can raise a payment request against a purchase order (this request says "' +
     (who || 'no role') + '").';
 }
