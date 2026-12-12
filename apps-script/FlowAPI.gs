@@ -659,6 +659,14 @@ var SCHEMA = {
                 'Cost PHP', 'Shipment ID', 'Status', 'Created By', 'Created At'],
   InvoiceCost: ['INV No', 'Line', 'SO No', 'Item ID', 'Qty', 'From Order Qty', 'From Stock Qty', 'Estimated Qty', 'Purchase Cost',
                 'Charges Cost', 'Estimated Cost', 'Cost', 'Lots JSON', 'DR No', 'Created At'],
+  /* A426 B — a new order's shipments (lines, forwarder, void), its deliveries out to the customer, and what each
+     invoice bills (the delivery) and when the client received it (the due date). Side sheets: nothing else moves. */
+  ShipmentLines: ['Shipment ID', 'SO No', 'PO No', 'Item ID', 'Item Name', 'Qty', 'Created At'],
+  ShipmentMeta: ['Shipment ID', 'SO No', 'Forwarder', 'Void Reason', 'Voided By', 'Voided At', 'Created By', 'Created At'],
+  Deliveries: ['DR No', 'SO No', 'Date', 'Received By', 'Delivery Cost (PHP)', 'Notes', 'Status', 'Created By', 'Created At',
+               'Void Reason', 'Voided By', 'Voided At'],
+  DeliveryItems: ['DR No', 'Line', 'SO No', 'Item ID', 'Item No', 'Item Name', 'Qty'],
+  InvoiceLinks: ['INV No', 'SO No', 'DR No', 'Client Received Date', 'Set By', 'Set At'],
   CostAdjustments: ['Adj No', 'SO No', 'INV No', 'Line', 'Item ID', 'MR No', 'Qty', 'Estimated Unit', 'Actual Purchase Unit',
                     'Actual Charges Unit', 'Difference', 'Status', 'Created By', 'Created At']
 };
@@ -929,6 +937,7 @@ var _SECURED = {
   removeReceivable: 1,                                                  // A342 — a director correction
   restateAPPaid: 1,                                                     // A372 — a director correction
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — the director: an order's way, the month lock
+  createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B — role-checked writes
   dispatchByScan: 1, linkBarcode: 1, receiveByScan: 1, saveScanCount: 1,   // A316
   uploadScanPhoto: 1, setItemTracking: 1, registerAssets: 1, returnByScan: 1, ensureItemLabels: 1, logLabelPrint: 1,   // A318
   createItemByScan: 1,   // A319
@@ -4920,12 +4929,16 @@ function deleteQuotation(p) {
 function getSalesOrders() {
   var items = _rows('SalesOrderItems');
   var o2cOn = _o2cOn(), o2cModes = o2cOn ? _o2cModes() : {};   // A426 — each order's way, only while the switch is on
+  var o2cFacts = null;                                             // A426 C — read once, and only if a new order is listed
   return { success: true, o2c: o2cOn || undefined, data: _rows('SalesOrders').map(function (s) {
     var its = items.filter(function (r) { return String(r['SO No']) === String(s['SO No']); });
+    var o2cNew = o2cOn && o2cModes[String(s['SO No']).trim()] === 'new';
+    if (o2cNew && !o2cFacts) o2cFacts = _o2cOrderFacts();
     return {
+      statusSaved: o2cNew ? s['Status'] : undefined, statusComputed: o2cNew || undefined,
       orderWay: o2cOn ? (o2cModes[String(s['SO No']).trim()] === 'new' ? 'new' : 'legacy') : undefined,
       soNo: String(s['SO No']), quotationNo: s['Quotation No'], date: s['Date'], customer: s['Customer'],
-      status: s['Status'], total: _num(s['Total']), createdBy: s['Created By'], createdAt: s['Created At'],
+      status: o2cNew ? _o2cSOStatus(s, o2cFacts) : s['Status'], total: _num(s['Total']), createdBy: s['Created By'], createdAt: s['Created At'],
       supplierType: s['Supplier Type'] || '', rowIndex: s.rowIndex,
       clientPoDate: s['Client PO Date'] || '', poReceivedDate: s['PO Received Date'] || '',   // A186
       clientPoNo: s['Client PO No'] || '',                                                    // A193
@@ -5565,7 +5578,7 @@ function updateSalesOrder(p) {
          refuses EVERY edit ("data has 12 columns but the range has 14" — A276 → A322);
          tests/audit/schema-width.js now counts these rewrites too. */
       sh.getRange(r.rowIndex, 1, 1, SCHEMA.SalesOrders.length).setValues([[no, p.quotationNo || r['Quotation No'],
-        p.date || r['Date'], p.customer, p.status || r['Status'], total, r['Created By'], r['Created At'],
+        p.date || r['Date'], p.customer, (_o2cIsNew(r['SO No']) ? r['Status'] : (p.status || r['Status'])), total, r['Created By'], r['Created At'],
         (p.supplierType != null ? p.supplierType : (r['Supplier Type'] || '')),
         // A186 — null means "not sent", so an edit that omits the field keeps what is stored.
         (p.clientPoDate != null ? p.clientPoDate : (r['Client PO Date'] || '')),
@@ -6055,10 +6068,18 @@ function deletePurchaseOrder(p) {
 function getAPAging() {
   var prByNo = {};
   _rows('PaymentRequests').forEach(function (pr) { prByNo[String(pr['PR No'])] = pr['Status'] || ''; });
-  return { success: true, data: _rows('APAging').map(function (r) {
+  /* A426 C — while o2c is on: a new order's payable shows the status its figures give, and an overpayment
+     (on any payable) is its own figure, never a negative balance that would shrink the total owed. */
+  var o2cOn = _o2cOn(), o2cPOs = {};
+  if (o2cOn) _rows('PurchaseOrders').forEach(function (po) { if (_o2cIsNew(po['SO No'])) o2cPOs[String(po['PO No'])] = true; });
+  return { success: true, o2c: o2cOn || undefined, data: _rows('APAging').map(function (r) {
+    var o2cSt = o2cOn ? _o2cAPStatus(_num(r['Amount (PHP)']), _num(r['Paid (PHP)'])) : '';
+    var o2cMine = o2cOn && o2cPOs[String(r['PO No'] || '')];
     return {
+      overpaid: o2cSt === 'Overpaid' ? _o2cR2(_num(r['Paid (PHP)']) - _num(r['Amount (PHP)'])) : undefined,
+      statusSaved: o2cMine ? r['Status'] : undefined, statusComputed: o2cMine ? o2cSt : undefined,
       apNo: r['AP No'], poNo: r['PO No'], supplier: r['Supplier'], currency: r['Currency'] || 'PHP',
-      amountFC: _num(r['Amount (FC)']), amountPHP: _num(r['Amount (PHP)']), status: r['Status'],
+      amountFC: _num(r['Amount (FC)']), amountPHP: _num(r['Amount (PHP)']), status: o2cMine ? (o2cSt === 'Overpaid' ? 'Paid' : o2cSt) : r['Status'],
       dueDate: r['Due Date'], paidPHP: _num(r['Paid (PHP)']), notes: r['Notes'],
       prNo: r['PR No'] || '', prStatus: (prByNo[String(r['PR No'] || '')] || ''),
       createdAt: r['Created At'], updatedAt: r['Updated At'], rowIndex: r.rowIndex
@@ -6845,7 +6866,7 @@ function voidInvoice(p) {
   var voidMigrated = String(inv['Created By'] || '').indexOf('Migrated') === 0;
   /* A426 — an invoice costed from its order's own units (InvoiceCost) puts back exactly what it took, at the value
      it took it at (_o2cRestoreInvoice below); the line-by-line return is for every other invoice. */
-  var voidO2c = _rows('InvoiceCost').filter(function (c) { return String(c['INV No']) === String(p.invNo); });
+  var voidO2c = _o2cRowsIf('InvoiceCost').filter(function (c) { return String(c['INV No']) === String(p.invNo); });
   var voidLines = _rows('InvoiceItems').filter(function (it) { return !voidMigrated && !voidO2c.length && String(it['INV No']) === String(p.invNo); });
   /* A387 — strict: the stock goes back to the row each line carries, which is the row it was costed from. A line
      with no such row (older invoices) is matched the strict way; one that cannot be placed comes back in needsItem,
@@ -8439,6 +8460,14 @@ function createReceiving(p) {
     }), 'receive');
     if (_ibRc.needs.length) return _ibNeedsReply(_ibRc.needs, 'receiving');
   }
+  var _o2Ship = String(p.shipmentId || '').trim();
+  if (_o2 && _o2PO && _o2cIsNew(_o2PO['SO No'])) {   // A426 B — a new order's goods arrive on one of its shipments
+    var _o2Pick = _o2cPickShipment(String(_o2PO['SO No']), p.poNo, _o2Ship);
+    if (_o2Pick.error) return { success: false, message: _o2Pick.error };
+    if (_o2Pick.choose) return { success: false, needsShipment: _o2Pick.choose,
+      message: 'Which shipment did these goods come on? ' + _o2Pick.choose.map(function (c) { return c.shipmentId + (c.awb ? ' (AWB ' + c.awb + ')' : ''); }).join(', ') + '.' };
+    _o2Ship = _o2Pick.id;
+  }
   if (_o2) {   // A426 — the last check before anything is written
     var _o2Dates = _o2cDateProblems('receiving', p);
     if (_o2Dates.refuse) return { success: false, message: _o2Dates.refuse };
@@ -8522,7 +8551,7 @@ function createReceiving(p) {
   _refStore('createReceiving', p.clientRef, no);
   if (_o2) {   // A426 — how this receipt was costed, so the next receipt of the PO does not use the same payments twice
     _append('O2CReceipts', [no, String(p.poNo), rcSoNo, p.date || _now(), _o2cPOCurrency(_o2PO), _o2cR2(rcFC), _o2Basis.advFC, _o2Basis.advPHP,
-      _o2Basis.restFC, _o2Rate.rate, _o2Rate.from, _o2Basis.total, String(p.shipmentId || ''), _o2Basis.provisional ? 'Provisional' : 'Final',
+      _o2Basis.restFC, _o2Rate.rate, _o2Rate.from, _o2Basis.total, _o2Ship, _o2Basis.provisional ? 'Provisional' : 'Final',
       String(p.actorName || p.receivedBy || ''), _now()]);
     if (_o2New) { _o2cPostAdjJournal(no, p.date || _now()); _o2cRefreshSafe(rcSoNo); }
   }
@@ -9565,11 +9594,14 @@ function createInvoice(p) {
 
   /* A195 — we cannot bill for goods with no signed proof the customer received them. Reports every
      gap at once and, like the other money gates, names where to attach. */
-  var _invGaps = _docGaps(p.soNo, 'invoice');
+  /* A426 B — a new order's invoice bills a delivery, and the signed receipt must be on THAT delivery. */
+  var _o2Dl = _o2New ? _o2cInvoiceDelivery(p, p.soNo, items.some(function (it) { return _kindOf(it) === 'goods'; })) : null;
+  if (_o2Dl && _o2Dl.refuse) return { success: false, message: _o2Dl.refuse };
+  var _invGaps = _o2Dl && _o2Dl.gaps ? _o2Dl.gaps : _docGaps(p.soNo, 'invoice');
   if (_invGaps.length && !p.confirmNoDocs) {
-    return { success: false, missingDocs: _invGaps,
+    return { success: false, missingDocs: _invGaps, drNo: _o2Dl && p.drNo ? p.drNo : undefined,
       message: 'Before invoicing ' + p.soNo + ', attach: ' + _invGaps.join('; ') +
-               '. (Docs → the matching type on the shipment.)' };
+               (_o2Dl && p.drNo ? '. (Docs → the delivery ' + p.drNo + '.)' : '. (Docs → the matching type on the shipment.)') };
   }
 
   /* A387 — strict: every goods line is matched to ONE stock row before the stock check, the cost and the deduction,
@@ -9671,6 +9703,7 @@ function createInvoice(p) {
      shelf, or not received yet), and the date rules for every invoice while o2c is on. */
   var _o2Pre = _o2cInvoicePre(p, items, sgSo, _o2New, _ibIv, _kindOf);
   if (_o2Pre.refuse) return { success: false, message: _o2Pre.refuse };
+  if (_o2Dl) _o2Pre.problems = _o2Dl.problems.concat(_o2Pre.problems);
   if (_sgOn()) {
     // the revenue this invoice will carry (not the deposit), worked out before anything is written
     var sgRevenue = 0;
@@ -9803,6 +9836,7 @@ function createInvoice(p) {
   // A278 — the same expression as the AR debit above, so the receivable and the ledger cannot drift.
   _append('ARAging', [arNo, no, p.soNo || '', p.customer, goodsSales + serviceSales + vat + depositTotal, 0, 'Unpaid', arDue, '', _now(), _now()]);
   _refStore('createInvoice', p.clientRef, no);
+  if (_o2cOn()) _o2cLinkInvoice(no, p.soNo, p.drNo, p.actorName);   // A426 — the delivery it bills; the day the client gets it
   if (_o2New) _o2cRefreshSafe(p.soNo);   // A426 — the order's cost sheet reads its records
   if (_vatType || p.zeroRatingRef) _docMetaSet('Invoice', no, { vatType: _vatType || undefined, zeroRatingRef: p.zeroRatingRef }, p.actorName);
   _booksSyncInvoice(no, null, p.actorName);   // A320
@@ -10267,8 +10301,18 @@ function _shipTimeline(s, kind) {
 function getShipments() {
   _ROWS_MEMO = {};                      // A270 — one read per sheet for the whole call, not per row
   try {
-  return { success: true, data: _rows('Shipments').map(function (r) {
+  var o2cOn = _o2cOn(), o2cMaps = null, o2cLines = o2cOn ? _o2cRowsIf('ShipmentLines') : [], o2cMeta = {};
+  if (o2cOn) _o2cRowsIf('ShipmentMeta').forEach(function (m) { o2cMeta[String(m['Shipment ID'])] = m; });
+  return { success: true, o2c: o2cOn || undefined, data: _rows('Shipments').map(function (r) {
     var s = _shipMap(r);
+    if (o2cOn && _o2cIsNew(s.soNo)) {   // A426 B/C — a new order's shipment: its lines, forwarder and a status read from the records
+      o2cMaps = o2cMaps || _o2cShipStatusMaps();
+      s.statusSaved = s.status; s.status = _o2cShipStatus(r, o2cMaps); s.statusComputed = true; s.orderWay = 'new';
+      var m = o2cMeta[String(s.shipmentId)] || {};
+      s.forwarder = String(m['Forwarder'] || ''); s.voidReason = String(m['Void Reason'] || '');
+      s.lines = o2cLines.filter(function (l) { return String(l['Shipment ID']) === String(s.shipmentId); })
+        .map(function (l) { return { itemId: String(l['Item ID'] || ''), itemName: String(l['Item Name'] || ''), qty: _num(l['Qty']) }; });
+    } else if (o2cOn) s.orderWay = 'legacy';
     s.supplierKind = _soSupplierKind(s.soNo);            // 'intl' | 'local' | '' (unclassified)
     var tl = _shipTimeline(s, s.supplierKind);
     // A220: progress counts only the stages this order actually has. A local order is 13 steps, not
@@ -10323,7 +10367,15 @@ function updateShipment(p) {
   if (!r) return { success: false, message: 'Shipment not found.' };
   var setIf = function (header, val) { if (val !== undefined) _setCellByKey('Shipments', 'Shipment ID', p.shipmentId, header, val); };
   setIf('PO No', p.poNo); setIf('Principal', p.principal); setIf('Item', p.item); setIf('Mode', p.mode);
-  setIf('ETD', p.etd); setIf('ETA', p.eta); setIf('AWB', p.awb); setIf('Status', p.status); setIf('Remarks', p.remarks);
+  var o2cNew = _o2cIsNew(r['SO No']);   // A426 B/C — a new order's shipment status is computed; its forwarder and lines are its own
+  if (o2cNew && ((p.etd && !_o2cValidDay(p.etd)) || (p.eta && !_o2cValidDay(p.eta)))) return { success: false, message: 'The ETD or ETA is not a date. Enter it as yyyy-mm-dd.' };
+  if (o2cNew && p.items !== undefined) {
+    var o2cParsed = _o2cParseLines(p.items, 'shipment');
+    if (o2cParsed.error) return { success: false, message: o2cParsed.error };
+  }
+  setIf('ETD', p.etd); setIf('ETA', p.eta); setIf('AWB', p.awb); if (!o2cNew) setIf('Status', p.status); setIf('Remarks', p.remarks);
+  if (o2cNew && p.forwarder !== undefined) _o2cSetShipMeta(String(p.shipmentId), String(r['SO No']), { 'Forwarder': String(p.forwarder).slice(0, 120) }, p.actorName);
+  if (o2cNew && o2cParsed) _o2cWriteShipLines(String(p.shipmentId), String(r['SO No']), p.poNo !== undefined ? p.poNo : String(r['PO No'] || ''), o2cParsed.lines);
   _setCellByKey('Shipments', 'Shipment ID', p.shipmentId, 'Updated At', _now());
   return { success: true, shipmentId: p.shipmentId, message: 'Shipment updated.' };
 }
@@ -13120,6 +13172,7 @@ function _soDocChain(soNo) {
   // attached to a collection was invisible to the SO's document view.
   _rows('Collections').forEach(function (r) { if (String(r['SO No']) === String(soNo)) refs.push(['Collection', r['Collection No']]); });
   _rows('Shipments').forEach(function (r) { if (String(r['SO No']) === String(soNo)) refs.push(['Shipment', r['Shipment ID']]); });
+  _o2cRowsIf('Deliveries').forEach(function (r) { if (String(r['SO No']) === String(soNo)) refs.push(['Delivery', r['DR No']]); });   // A426
   return refs;
 }
 
@@ -18620,6 +18673,8 @@ var _MODULE_MAP = {
   removeReceivable: ['AR Aging', 'Receivable removed'],   // A342
   restateAPPaid: ['AP Aging', 'Paid restated'],   // A372
   setOrderMode: ['Sales Order', 'Way changed'], setPeriodLock: ['Month check', 'Month lock'],   // A426
+  createShipment: ['Shipment', 'Created'], voidShipment: ['Shipment', 'Voided'], deleteShipment: ['Shipment', 'Deleted'],
+  createDelivery: ['Delivery', 'Created'], voidDelivery: ['Delivery', 'Voided'],
   convertWebRequest: ['Website request', 'Pricing request made'],    // A338
   setWebRequestStatus: ['Website request', 'Status changed'], eraseWebRequest: ['Website request', 'Personal data erased'],
   peSaveTables: ['Pricing engine', 'Tables saved'], peSetApprovalCode: ['Pricing engine', 'Approval code set'],   // A340
@@ -24382,6 +24437,14 @@ function _o2cInvoicePre(p, items, so, isNew, ibIv, kindOf) {
       rows.push({ i: i, row: row, qty: _num(it.qty), name: String(it.itemName || it.itemNo || 'item') });
     });
     out.plan = _o2cInvoicePlan(p.soNo, rows);
+    if (!_sgOn() && so) {   // the safeguards ask this themselves when they are on
+      var rev = 0, billed = 0, voided = _o2cVoidedInvoices();
+      items.forEach(function (it) { if (kindOf(it) !== 'deposit') rev += _num(it.qty) * _num(it.price) * _lineSpan(it); });
+      _rows('Invoices').forEach(function (v) { if (String(v['SO No']) === String(p.soNo) && !voided[String(v['INV No'])]) billed += _num(v['Total Sales']); });
+      var total = _num(so['Total']);
+      if (total > 0 && billed + rev > total + 1) out.problems.push({ rule: 'overBilling', ref: String(p.soNo), expected: Math.max(0, _o2cR2(total - billed)), entered: _o2cR2(rev),
+        message: 'This invoice bills ' + rev.toFixed(2) + ' before VAT, but ' + p.soNo + ' has ' + Math.max(0, total - billed).toFixed(2) + ' left of its ' + total.toFixed(2) + '.' });
+    }
     Object.keys(out.plan.lines).forEach(function (k) { var d = out.plan.lines[k].lastDate || ''; if (d > goodsDate) goodsDate = d; });
     if (out.plan.beyond.length) {
       var b = out.plan.beyond;
@@ -24415,7 +24478,7 @@ function _o2cIssueLine(invNo, line, soNo, pl, drNo) {
  *  plus the goods that arrived later to settle its estimates (they never entered stock; with the invoice
  *  gone they are stock now). The order's lots free themselves: a voided invoice's InvoiceCost is not read. */
 function _o2cRestoreInvoice(invNo, costRows) {
-  var adj = _rows('CostAdjustments').filter(function (a) { return String(a['INV No']) === String(invNo) && String(a['Status']) !== 'Void'; });
+  var adj = _o2cRowsIf('CostAdjustments').filter(function (a) { return String(a['INV No']) === String(invNo) && String(a['Status']) !== 'Void'; });
   var stCol = SCHEMA.CostAdjustments.indexOf('Status') + 1, mrs = {};
   costRows.forEach(function (c) {
     var q = _num(c['From Order Qty']) + _num(c['From Stock Qty']), pv = _num(c['Purchase Cost']), sv = _num(c['Charges Cost']);
@@ -24461,7 +24524,7 @@ function getO2COrder(p) {
   var isNew = _o2cIsNew(soNo), voided = _o2cVoidedInvoices();
   var lines = _rows('SalesOrderItems').filter(function (r) { return String(r['SO No']) === soNo; }).map(function (r) {
     return { itemId: String(r['Item ID'] || ''), itemNo: String(r['Item No'] || ''), itemName: String(r['Item Name'] || ''),
-             ordered: _num(r['Qty']), price: _num(r['Price/Unit']), purchased: 0, received: 0, invoiced: 0, delivered: 0, shipped: 0 };
+             ordered: _num(r['Qty']), price: _num(r['Price/Unit']), purchased: 0, shipped: 0, received: 0, delivered: 0, invoiced: 0, collected: 0 };
   });
   var byId = {};
   lines.forEach(function (l) { if (l.itemId) byId[l.itemId] = l; });
@@ -24476,14 +24539,13 @@ function getO2COrder(p) {
   _rows('InvoiceItems').forEach(function (r) { var l = invs[String(r['INV No'])] && byId[String(r['Item ID'] || '')]; if (l) l.invoiced += _num(r['Qty']); });
   _o2cLineExtras(soNo, byId);
   return { success: true, soNo: soNo, orderWay: isNew ? 'new' : 'legacy', o2c: _o2cOn(), lines: lines,
+           status: isNew ? _o2cSOStatus(so, _o2cOrderFacts()) : String(so['Status'] || ''),
            cost: isNew ? _o2cOrderCost(soNo) : null,
            receipts: _rows('O2CReceipts').filter(function (r) { return String(r['SO No']) === soNo; }).map(function (r) {
              return { mrNo: String(r['MR No']), poNo: String(r['PO No']), date: _dateStr(r['Date']), currency: String(r['Currency'] || ''),
                       fcValue: _num(r['FC Value']), advanceFC: _num(r['Advance FC']), advancePHP: _num(r['Advance PHP']), restFC: _num(r['Rest FC']),
                       rate: _num(r['Rate']), rateFrom: String(r['Rate From'] || ''), costPHP: _num(r['Cost PHP']), status: String(r['Status'] || '') }; }) };
 }
-/** A426 B and G add shipped, delivered and collected per line here. */
-function _o2cLineExtras(soNo, byId) { }
 
 // ── D · DATES AND THE MONTH LOCK ───────────────────────────────────────────────────────────────────
 
@@ -24597,13 +24659,13 @@ function _o2cDateProblems(kind, p, ctx) {
   if (!day) { out.refuse = '"' + String(raw) + '" is not a date. Enter it as yyyy-mm-dd.'; return out; }
   if (!_o2cPeriodOpen(day)) { out.refuse = _o2cPeriodRefusal(day).message; return out; }
   var today = _dateStr(_now()), ref = String(ctx.ref || '');
-  if (day > today && (kind === 'collection' || kind === 'receiving' || kind === 'invoice')) {
+  if (day > today && (kind === 'collection' || kind === 'receiving' || kind === 'invoice' || kind === 'delivery')) {
     out.problems.push({ rule: 'futureDate', ref: ref, expected: 'today or earlier (' + today + ')', entered: day, kind: 'text',
       message: 'This ' + kind + ' is dated ' + day + ', after today.' });
   }
-  if (kind === 'invoice' && ctx.soDate && day < ctx.soDate) {
+  if ((kind === 'invoice' || kind === 'delivery') && ctx.soDate && day < ctx.soDate) {
     out.problems.push({ rule: 'dateBeforeOrder', ref: ref, expected: 'on or after ' + ctx.soDate, entered: day, kind: 'text',
-      message: 'The invoice is dated ' + day + ', before its sales order (' + ctx.soDate + ').' });
+      message: 'The ' + kind + ' is dated ' + day + ', before its sales order (' + ctx.soDate + ').' });
   }
   if (kind === 'invoice' && ctx.goodsDate && day < ctx.goodsDate) {
     out.problems.push({ rule: 'dateBeforeGoods', ref: ref, expected: 'on or after ' + ctx.goodsDate, entered: day, kind: 'text',
@@ -24616,9 +24678,398 @@ function _o2cDateProblems(kind, p, ctx) {
   return out;
 }
 
+// ── B · SHIPMENTS AND DELIVERIES (new orders) ────────────────────────────────────────────────────────
+/* A legacy order keeps its one shipment row and today's document gate. A new order may have many
+   shipments (one per PO or per batch, each with its own lines, dates and documents; receiving names
+   one) and its goods leave on deliveries (DR No, date, who received them, lines, the signed receipt on
+   the delivery itself). An invoice of a new order bills a delivery, so the invoice gate reads THAT
+   delivery's signed receipt, not any receipt filed anywhere on the order. */
+
+/** A side sheet's rows, or none if the sheet was never made (a read while o2c is off must not create it). */
+function _o2cRowsIf(name) {
+  try { if (!_ss().getSheetByName(name)) return []; } catch (e) { return []; }
+  return _rows(name);
+}
+function _o2cRoleIn(p, list) { return list.indexOf(_o2cRole(p)) >= 0; }
+/** A number's comparison key: trimmed, case, spaces and dashes ignored (E1). '2026-60' = '2026 60' = '202660'. */
+function _o2cNumKey(v) { return String(v == null ? '' : v).trim().toUpperCase().replace(/[\s\-–—_]+/g, ''); }
+
+function _o2cShipRow(id) { return _rows('Shipments').filter(function (r) { return String(r['Shipment ID']) === String(id); })[0]; }
+function _o2cShipLive(r) { return r && String(r['Status'] || '') !== 'Void'; }
+function _o2cShipLines(id) { return _o2cRowsIf('ShipmentLines').filter(function (r) { return String(r['Shipment ID']) === String(id); }); }
+function _o2cShipMeta(id) {
+  var m = null;
+  _o2cRowsIf('ShipmentMeta').forEach(function (r) { if (String(r['Shipment ID']) === String(id)) m = r; });
+  return m;
+}
+function _o2cSetShipMeta(id, soNo, fields, by) {
+  var cur = _o2cShipMeta(id), H = SCHEMA.ShipmentMeta;
+  var row = H.map(function (h) { return cur ? cur[h] : ''; });
+  row[0] = id; row[1] = soNo;
+  Object.keys(fields).forEach(function (k) { var i = H.indexOf(k); if (i >= 0) row[i] = fields[k]; });
+  if (!cur) { row[H.indexOf('Created By')] = by || ''; row[H.indexOf('Created At')] = _now(); _append('ShipmentMeta', row); }
+  else _sheet('ShipmentMeta').getRange(cur.rowIndex, 1, 1, H.length).setValues([row]);
+}
+function _o2cWriteShipLines(id, soNo, poNo, items) {
+  var sh = _sheet('ShipmentLines');
+  _o2cShipLines(id).sort(function (a, b) { return b.rowIndex - a.rowIndex; }).forEach(function (r) { sh.deleteRow(r.rowIndex); });
+  items.forEach(function (it) {
+    _append('ShipmentLines', [id, soNo, poNo || '', String(it.itemId || ''), String(it.itemName || it.itemNo || ''), _num(it.qty), _now()]);
+  });
+}
+/** Lines as sent by a page: [{itemId, itemName, qty}] — every qty a positive number. */
+function _o2cParseLines(raw, what) {
+  var lines;
+  try { lines = typeof raw === 'string' ? JSON.parse(raw || '[]') : (raw || []); } catch (e) { return { error: 'The ' + what + ' lines could not be read.' }; }
+  if (!Array.isArray(lines)) return { error: 'The ' + what + ' lines could not be read.' };
+  for (var i = 0; i < lines.length; i++) {
+    var q = Number(lines[i] && lines[i].qty);
+    if (!isFinite(q) || q < 0) return { error: 'Line ' + (i + 1) + ' of the ' + what + ': the quantity cannot be negative.' };
+  }
+  return { lines: lines.filter(function (l) { return Number(l.qty) > 0; }) };
+}
+/** Receipts recorded against a shipment (a reversed one no longer counts). */
+function _o2cShipReceipts(id) {
+  return _o2cRowsIf('O2CReceipts').filter(function (r) { return String(r['Shipment ID']) === String(id) && String(r['Status']) !== 'Reversed'; });
+}
+
+/** createShipment({soNo, poNo, mode, etd, eta, awb, forwarder, remarks, items}) — a new order's next shipment.
+ *  The order's first, empty shipment row (made with the order) is used before a new row is added. */
+function createShipment(p) {
+  if (!_o2cOn()) return { success: false, message: 'Shipments per PO are not switched on.' };
+  if (!_o2cRoleIn(p, ['admin', 'director', 'management', 'accounting'])) return { success: false, message: 'Shipments are recorded by admin, accounting, management or the director.' };
+  var soNo = String(p.soNo || '').trim();
+  var so = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === soNo; })[0];
+  if (!so) return { success: false, message: 'Sales order ' + soNo + ' not found.' };
+  if (!_o2cIsNew(soNo)) return { success: false, message: soNo + ' is recorded the old way: it keeps its one shipment record.' };
+  var poNo = String(p.poNo || '').trim(), po = null;
+  if (poNo) {
+    po = _o2cPO(poNo);
+    if (!po || String(po['SO No']) !== soNo) return { success: false, message: 'PO ' + poNo + ' is not a purchase order of ' + soNo + '.' };
+    if (String(po['Status']) === 'Rejected') return { success: false, message: 'PO ' + poNo + ' was rejected.' };
+  }
+  var bad = ['etd', 'eta'].filter(function (k) { return p[k] && !_o2cValidDay(p[k]); });
+  if (bad.length) return { success: false, message: 'The ' + bad.join(' and ').toUpperCase() + ' is not a date. Enter it as yyyy-mm-dd.' };
+  var parsed = _o2cParseLines(p.items, 'shipment');
+  if (parsed.error) return { success: false, message: parsed.error };
+  var dup = _refSeen('createShipment', p.clientRef);
+  if (dup) return { success: true, duplicate: true, shipmentId: dup, message: 'Already recorded (' + dup + ').' };
+  var by = String(p.actorName || ''), summary = parsed.lines.map(function (l) { return l.qty + ' × ' + (l.itemName || l.itemId); }).join('; ').slice(0, 300);
+  var empty = _rows('Shipments').filter(function (r) {
+    return String(r['SO No']) === soNo && _o2cShipLive(r) && !String(r['PO No'] || '') && !_o2cShipLines(r['Shipment ID']).length;
+  })[0];
+  var id;
+  if (empty) {
+    id = String(empty['Shipment ID']);
+    var set = { 'PO No': poNo, 'Principal': po ? po['Supplier'] : '', 'Item': summary, 'Mode': p.mode || '', 'ETD': p.etd || '', 'ETA': p.eta || '',
+                'AWB': p.awb || '', 'Remarks': p.remarks || '', 'Updated At': _now() };
+    Object.keys(set).forEach(function (k) { _setCellByKey('Shipments', 'Shipment ID', id, k, set[k]); });
+  } else {
+    id = _nextNumber('Shipments', 1, 'SHM');
+    _append('Shipments', [id, soNo, poNo, so['Customer'] || '', po ? po['Supplier'] : '', summary, p.mode || '', p.etd || '', p.eta || '',
+      p.awb || '', 'Pending', '{}', p.remarks || '', by, _now(), _now()]);
+  }
+  _o2cWriteShipLines(id, soNo, poNo, parsed.lines);
+  _o2cSetShipMeta(id, soNo, { 'Forwarder': String(p.forwarder || '').slice(0, 120) }, by);
+  _refStore('createShipment', p.clientRef, id);
+  return { success: true, shipmentId: id, refNo: id, reused: !!empty, message: 'Shipment ' + id + ' recorded for ' + soNo + (poNo ? ' (PO ' + poNo + ')' : '') + '.' };
+}
+
+/** voidShipment({shipmentId, reason}) — the director or admin. Not while a receipt is recorded against it. */
+function voidShipment(p) {
+  if (!_o2cRoleIn(p, ['director', 'admin'])) return { success: false, message: 'Only the director or admin voids a shipment.' };
+  var r = _o2cShipRow(p.shipmentId);
+  if (!r) return { success: false, message: 'Shipment ' + p.shipmentId + ' not found.' };
+  if (!_o2cShipLive(r)) return { success: true, duplicate: true, shipmentId: String(p.shipmentId), message: 'Already void.' };
+  var reason = String(p.reason || '').trim();
+  if (reason.length < 10) return { success: false, needsReason: 'voidShipment', message: 'Say why this shipment is void (at least 10 characters).' };
+  var held = _o2cShipBlockers(r);
+  if (held) return { success: false, message: held + ' Reverse it first.' };
+  _setCellByKey('Shipments', 'Shipment ID', p.shipmentId, 'Status', 'Void');
+  _setCellByKey('Shipments', 'Shipment ID', p.shipmentId, 'Updated At', _now());
+  _o2cSetShipMeta(String(p.shipmentId), String(r['SO No']), { 'Void Reason': reason.slice(0, 300), 'Voided By': String(p.actorName || ''), 'Voided At': _now() }, p.actorName);
+  return { success: true, shipmentId: String(p.shipmentId), message: 'Shipment ' + p.shipmentId + ' voided.' };
+}
+/** Why a shipment cannot be voided or deleted: goods received against it. '' when nothing holds it. */
+function _o2cShipBlockers(r) {
+  var id = String(r['Shipment ID']), soNo = String(r['SO No']);
+  var rc = _o2cShipReceipts(id);
+  if (rc.length) return 'Receiving ' + rc.map(function (x) { return x['MR No']; }).join(', ') + ' was recorded against ' + id + '.';
+  if (!_o2cIsNew(soNo)) {
+    var others = _rows('Shipments').filter(function (x) { return String(x['SO No']) === soNo && _o2cShipLive(x) && String(x['Shipment ID']) !== id; });
+    var mrs = _rows('MaterialsReceiving').filter(function (m) { return String(m['SO No'] || '') === soNo; });
+    if (!others.length && mrs.length && _rows('SalesOrders').some(function (s) { return String(s['SO No']) === soNo; }))
+      return 'Goods were received on ' + soNo + ' (' + mrs.map(function (m) { return m['MR No']; }).join(', ') + ') and this is its only shipment.';
+  }
+  return '';
+}
+/** deleteShipment({shipmentId}) — the director or admin, only a shipment nothing was recorded on:
+ *  no stage marked, no document filed, no receipt against it. Anything else is voided instead. */
+function deleteShipment(p) {
+  if (!_o2cRoleIn(p, ['director', 'admin'])) return { success: false, message: 'Only the director or admin deletes a shipment.' };
+  var r = _o2cShipRow(p.shipmentId);
+  if (!r) return { success: false, message: 'Shipment ' + p.shipmentId + ' not found.' };
+  var id = String(r['Shipment ID']);
+  var held = _o2cShipBlockers(r);
+  if (held) return { success: false, message: held + ' It cannot be deleted.' };
+  var stages = _shipParse(r['Stages (JSON)']);
+  if (Object.keys(stages).length) return { success: false, message: id + ' has ' + Object.keys(stages).length + ' stage(s) marked. Void it instead.' };
+  var docs = _rows('Documents').filter(function (d) { return String(d['Module']) === 'Shipment' && String(d['Ref No']) === id && !_isGeneratedDoc(d); });
+  if (docs.length) return { success: false, message: id + ' has ' + docs.length + ' document(s) filed. Void it instead.' };
+  _sheet('Shipments').deleteRow(r.rowIndex);
+  ['ShipmentLines', 'ShipmentMeta'].forEach(function (n) {
+    var sh = null;
+    _o2cRowsIf(n).filter(function (x) { return String(x['Shipment ID']) === id; }).sort(function (a, b) { return b.rowIndex - a.rowIndex; })
+      .forEach(function (x) { (sh = sh || _sheet(n)).deleteRow(x.rowIndex); });
+  });
+  return { success: true, shipmentId: id, message: 'Shipment ' + id + ' deleted.' };
+}
+
+/** createReceiving on a new order: which shipment the goods came on. The PO's one live shipment, or the
+ *  order's one live shipment, is taken without asking; with several, the page must say which. */
+function _o2cPickShipment(soNo, poNo, asked) {
+  var live = _rows('Shipments').filter(function (r) { return String(r['SO No']) === String(soNo) && _o2cShipLive(r); });
+  if (asked) {
+    var r = live.filter(function (x) { return String(x['Shipment ID']) === String(asked); })[0];
+    if (!r) return { error: 'Shipment ' + asked + ' is not a live shipment of ' + soNo + '.' };
+    if (String(r['PO No'] || '') && String(r['PO No']) !== String(poNo)) return { error: 'Shipment ' + asked + ' carries PO ' + r['PO No'] + ', not ' + poNo + '.' };
+    return { id: String(asked) };
+  }
+  var mine = live.filter(function (x) { return String(x['PO No'] || '') === String(poNo); });
+  if (mine.length === 1) return { id: String(mine[0]['Shipment ID']) };
+  var open = live.filter(function (x) { return !String(x['PO No'] || ''); });
+  if (!mine.length && live.length === 1) return { id: String(live[0]['Shipment ID']) };
+  if (!mine.length && open.length === 1) return { id: String(open[0]['Shipment ID']) };
+  if (!live.length) return { id: '' };
+  var choose = (mine.length ? mine : live).map(function (x) { return { shipmentId: String(x['Shipment ID']), poNo: String(x['PO No'] || ''), eta: _dateStr(x['ETA']), awb: String(x['AWB'] || '') }; });
+  return { choose: choose };
+}
+
+// ── deliveries ─────────────────────────────────────────────────────────────────────────────────────
+function _o2cDelivery(drNo) {
+  var k = _o2cNumKey(drNo);
+  return _o2cRowsIf('Deliveries').filter(function (d) { return _o2cNumKey(d['DR No']) === k; })[0];
+}
+function _o2cDeliveryLive(d) { return d && String(d['Status'] || '') !== 'Void'; }
+function _o2cDeliveryItems(drNo) { return _o2cRowsIf('DeliveryItems').filter(function (r) { return String(r['DR No']) === String(drNo); }); }
+/** Live invoices that bill a delivery. */
+function _o2cDeliveryInvoices(drNo) {
+  var voided = _o2cVoidedInvoices(), k = _o2cNumKey(drNo);
+  return _o2cRowsIf('InvoiceLinks').filter(function (l) { return _o2cNumKey(l['DR No']) === k && k && !voided[String(l['INV No'])]; })
+    .map(function (l) { return String(l['INV No']); });
+}
+/** Per item: delivered on live deliveries of the order. */
+function _o2cDeliveredBy(soNo, skipDr) {
+  var live = {}, out = {};
+  _o2cRowsIf('Deliveries').forEach(function (d) { if (String(d['SO No']) === String(soNo) && _o2cDeliveryLive(d) && String(d['DR No']) !== String(skipDr || '')) live[String(d['DR No'])] = true; });
+  _o2cRowsIf('DeliveryItems').forEach(function (r) { if (live[String(r['DR No'])]) { var k = String(r['Item ID'] || r['Item Name']); out[k] = (out[k] || 0) + _num(r['Qty']); } });
+  return out;
+}
+/** Per item: received for the order on its own receivings (the migrated ones are the legacy cost sheet's). */
+function _o2cReceivedBy(soNo) {
+  var mrs = {}, out = {};
+  _rows('MaterialsReceiving').forEach(function (m) { if (String(m['SO No'] || '') === String(soNo) && String(m['Received By']) !== 'Migrated (legacy)') mrs[String(m['MR No'])] = true; });
+  var rev = {};
+  _o2cRowsIf('O2CReceipts').forEach(function (r) { if (String(r['Status']) === 'Reversed') rev[String(r['MR No'])] = true; });
+  _rows('ReceivingItems').forEach(function (r) { if (mrs[String(r['MR No'])] && !rev[String(r['MR No'])]) { var k = String(r['Item ID'] || r['Item Name']); out[k] = (out[k] || 0) + _num(r['Qty Received']); } });
+  return out;
+}
+
+/** createDelivery({soNo, drNo?, date, receivedBy, deliveryCost, notes, items}) — goods out to the customer on a new order. */
+function createDelivery(p) {
+  if (!_o2cOn()) return { success: false, message: 'Deliveries are not switched on.' };
+  if (!_o2cRoleIn(p, ['admin', 'director', 'management', 'accounting'])) return { success: false, message: 'Deliveries are recorded by admin, accounting, management or the director.' };
+  var soNo = String(p.soNo || '').trim();
+  var so = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === soNo; })[0];
+  if (!so) return { success: false, message: 'Sales order ' + soNo + ' not found.' };
+  if (!_o2cIsNew(soNo)) return { success: false, message: soNo + ' is recorded the old way: invoice it as before.' };
+  var seen = _refSeen('createDelivery', p.clientRef);
+  if (seen) return { success: true, duplicate: true, drNo: seen, refNo: seen, message: 'Already recorded (' + seen + ').' };
+  var drNo = String(p.drNo || '').trim().slice(0, 40);
+  if (drNo && _o2cDelivery(drNo)) return { success: false, message: 'Delivery receipt ' + drNo + ' is already recorded' + (String(_o2cDelivery(drNo)['DR No']) !== drNo ? ' (as ' + _o2cDelivery(drNo)['DR No'] + ')' : '') + '.' };
+  var cost = Number(p.deliveryCost || 0);
+  if (!isFinite(cost) || cost < 0) return { success: false, message: 'The delivery cost cannot be negative.' };
+  var parsed = _o2cParseLines(p.items, 'delivery');
+  if (parsed.error) return { success: false, message: parsed.error };
+  if (!parsed.lines.length) return { success: false, message: 'Enter what was delivered.' };
+  var dates = _o2cDateProblems('delivery', p, { ref: soNo, soDate: _o2cValidDay(so['Date']) });
+  if (dates.refuse) return { success: false, message: dates.refuse };
+  var ordered = {};
+  _rows('SalesOrderItems').forEach(function (r) { if (String(r['SO No']) === soNo) { var k = String(r['Item ID'] || r['Item Name']); ordered[k] = (ordered[k] || 0) + _num(r['Qty']); } });
+  var before = _o2cDeliveredBy(soNo), rcvd = _o2cReceivedBy(soNo), problems = [];
+  parsed.lines.forEach(function (l) {
+    var k = String(l.itemId || l.itemName), name = String(l.itemName || l.itemId), q = _num(l.qty);
+    var o = ordered[k] || 0, b = before[k] || 0, r = rcvd[k] || 0;
+    if (b + q > o + 1e-9) problems.push({ rule: 'deliveredAboveOrdered', ref: soNo, kind: 'text', expected: o + ' ordered (' + b + ' delivered before)', entered: (b + q) + ' delivered',
+      message: name + ': ' + (b + q) + ' delivered against ' + o + ' ordered.' });
+    if (b + q > r + 1e-9) problems.push({ rule: 'deliveredBeforeReceived', ref: soNo, kind: 'text', expected: r + ' received for this order', entered: (b + q) + ' delivered',
+      message: name + ': ' + (b + q) + ' delivered but ' + r + ' received for ' + soNo + ' (straight from the supplier to the site?).' });
+  });
+  var block = _o2cResolve(problems.concat(dates.problems), p, 'createDelivery', soNo);
+  if (block) return block;
+  if (!drNo) drNo = _nextNumber('Deliveries', 1, 'DR');
+  var day = _o2cValidDay(p.date) || _dateStr(_now()), by = String(p.actorName || '');
+  _append('Deliveries', [drNo, soNo, day, String(p.receivedBy || '').trim().slice(0, 120), Math.round(cost * 100) / 100,
+    String(p.notes || '').trim().slice(0, 300), 'Delivered', by, _now(), '', '', '']);
+  parsed.lines.forEach(function (l, i) {
+    _append('DeliveryItems', [drNo, i + 1, soNo, String(l.itemId || ''), String(l.itemNo || ''), String(l.itemName || ''), _num(l.qty)]);
+  });
+  _refStore('createDelivery', p.clientRef, drNo);
+  if (cost > 0) _o2cRefreshSafe(soNo);
+  return { success: true, drNo: drNo, refNo: drNo, soNo: soNo,
+           message: 'Delivery ' + drNo + ' recorded. Attach the signed receipt to it before invoicing.' };
+}
+
+/** voidDelivery({drNo, reason}) — not while a live invoice bills it. */
+function voidDelivery(p) {
+  if (!_o2cRoleIn(p, ['admin', 'director', 'accounting'])) return { success: false, message: 'Deliveries are voided by admin, accounting or the director.' };
+  var d = _o2cDelivery(p.drNo);
+  if (!d) return { success: false, message: 'Delivery ' + p.drNo + ' not found.' };
+  if (!_o2cDeliveryLive(d)) return { success: true, duplicate: true, drNo: String(d['DR No']), message: 'Already void.' };
+  var reason = String(p.reason || '').trim();
+  if (reason.length < 10) return { success: false, needsReason: 'voidDelivery', message: 'Say why this delivery is void (at least 10 characters).' };
+  var inv = _o2cDeliveryInvoices(d['DR No']);
+  if (inv.length) return { success: false, message: 'Invoice ' + inv.join(', ') + ' bills delivery ' + d['DR No'] + '. Void the invoice first.' };
+  var H = SCHEMA.Deliveries, sh = _sheet('Deliveries');
+  sh.getRange(d.rowIndex, H.indexOf('Status') + 1, 1, 1).setValues([['Void']]);
+  sh.getRange(d.rowIndex, H.indexOf('Void Reason') + 1, 1, 3).setValues([[reason.slice(0, 300), String(p.actorName || ''), _now()]]);
+  _o2cRefreshSafe(d['SO No']);
+  return { success: true, drNo: String(d['DR No']), message: 'Delivery ' + d['DR No'] + ' voided.' };
+}
+
+/** getDeliveries({soNo}) — an order's deliveries, their lines, the invoices billing them, and whether the signed receipt is on file. */
+function getDeliveries(p) {
+  var soNo = String((p && p.soNo) || '').trim();
+  var signed = {};
+  _rows('Documents').forEach(function (doc) {
+    if (String(doc['Module']) === 'Delivery' && !_isGeneratedDoc(doc) && _docTypeKey(doc['Doc Type']) === _docTypeKey('delivered_client')) signed[_o2cNumKey(doc['Ref No'])] = true;
+  });
+  var items = _o2cRowsIf('DeliveryItems');
+  return { success: true, data: _o2cRowsIf('Deliveries').filter(function (d) { return !soNo || String(d['SO No']) === soNo; }).map(function (d) {
+    var no = String(d['DR No']);
+    return { drNo: no, soNo: String(d['SO No']), date: _dateStr(d['Date']), receivedBy: String(d['Received By'] || ''),
+             deliveryCost: _num(d['Delivery Cost (PHP)']), notes: String(d['Notes'] || ''), status: String(d['Status'] || ''),
+             voidReason: String(d['Void Reason'] || ''), signedOnFile: !!signed[_o2cNumKey(no)], invoices: _o2cDeliveryInvoices(no),
+             items: items.filter(function (r) { return String(r['DR No']) === no; }).map(function (r) {
+               return { itemId: String(r['Item ID'] || ''), itemNo: String(r['Item No'] || ''), itemName: String(r['Item Name'] || ''), qty: _num(r['Qty']) }; }) };
+  }) };
+}
+
+/** createInvoice on a new order: the delivery it bills. Returns {refuse, problems, gaps}. gaps replaces the
+ *  order-wide invoice gate: the signed receipt must be filed on THIS delivery. */
+function _o2cInvoiceDelivery(p, soNo, hasGoods) {
+  var out = { refuse: '', problems: [], gaps: null };
+  var dr = String(p.drNo || '').trim();
+  if (!dr) {
+    if (hasGoods) out.problems.push({ rule: 'invoiceWithoutDelivery', ref: soNo, kind: 'text', expected: 'a delivery of ' + soNo, entered: 'none',
+      message: 'This invoice bills goods of ' + soNo + ' without a delivery record.' });
+    return out;
+  }
+  var d = _o2cDelivery(dr);
+  if (!d || String(d['SO No']) !== String(soNo)) { out.refuse = 'Delivery ' + dr + ' is not a delivery of ' + soNo + '.'; return out; }
+  if (!_o2cDeliveryLive(d)) { out.refuse = 'Delivery ' + dr + ' was voided.'; return out; }
+  p.drNo = String(d['DR No']);
+  var billed = _o2cDeliveryInvoices(d['DR No']);
+  if (billed.length) out.problems.push({ rule: 'deliveryBilledTwice', ref: soNo, kind: 'text', expected: 'a delivery not yet billed', entered: String(d['DR No']),
+    message: 'Delivery ' + d['DR No'] + ' is already billed on ' + billed.join(', ') + '.' });
+  var gaps = _docGaps(soNo, 'invoice');
+  var signedType = _docTypeKey('delivered_client'), signed = _rows('Documents').some(function (doc) {
+    return String(doc['Module']) === 'Delivery' && _o2cNumKey(doc['Ref No']) === _o2cNumKey(d['DR No']) && !_isGeneratedDoc(doc) && _docTypeKey(doc['Doc Type']) === signedType;
+  });
+  var label = (_DOC_RULES.filter(function (r) { return r.type === 'delivered_client'; })[0] || {}).label || 'Signed delivery receipt';
+  gaps = gaps.filter(function (g) { return g !== label; });
+  if (!signed && !_soPredatesRules(soNo)) gaps.push(label + ' for delivery ' + d['DR No']);
+  out.gaps = gaps;
+  return out;
+}
+/** createInvoice, any order while o2c is on: the invoice's own record of what it bills and when the client got it. */
+function _o2cLinkInvoice(invNo, soNo, drNo, by) {
+  _append('InvoiceLinks', [invNo, String(soNo || ''), String(drNo || ''), '', String(by || ''), _now()]);
+}
+
+/** A426 B4/G — per line of a new order: shipped (lines of its live shipments), delivered (live deliveries),
+ *  collected (each invoice's collected share, spread over its lines by value). */
+function _o2cLineExtras(soNo, byId) {
+  var live = {};
+  _rows('Shipments').forEach(function (r) { if (String(r['SO No']) === String(soNo) && _o2cShipLive(r)) live[String(r['Shipment ID'])] = true; });
+  _o2cRowsIf('ShipmentLines').forEach(function (r) { var l = live[String(r['Shipment ID'])] && byId[String(r['Item ID'] || '')]; if (l) l.shipped += _num(r['Qty']); });
+  var del = _o2cDeliveredBy(soNo);
+  Object.keys(byId).forEach(function (k) { byId[k].delivered = del[k] || 0; byId[k].collected = 0; });
+  var voided = _o2cVoidedInvoices(), invs = {};
+  _rows('Invoices').forEach(function (v) { if (String(v['SO No']) === String(soNo) && !voided[String(v['INV No'])]) invs[String(v['INV No'])] = { total: _num(v['Total Sales']), share: 0 }; });
+  _rows('ARAging').forEach(function (a) {
+    var iv = invs[String(a['INV No'])];
+    if (iv && _num(a['Amount (PHP)']) > 0) iv.share = Math.min(1, _num(a['Collected (PHP)']) / _num(a['Amount (PHP)']));
+  });
+  _rows('InvoiceItems').forEach(function (r) {
+    var iv = invs[String(r['INV No'])], l = iv && byId[String(r['Item ID'] || '')];
+    if (l) l.collected += _o2cR2(_num(r['Line Sales']) * iv.share);
+  });
+}
+
+// ── C · STATUSES COMPUTED FROM THE RECORDS (new orders) ────────────────────────────────────────────
+/* A new order's status is read from its records, never typed: Open → Partly delivered → Delivered →
+   Partly invoiced → Invoiced → Paid. A legacy order keeps the status saved on it. */
+function _o2cOrderFacts() {
+  var f = {}, get = function (so) { return f[so] || (f[so] = { ordered: {}, delivered: {}, invoiced: 0, ars: 0, arOpen: 0 }); };
+  _rows('SalesOrderItems').forEach(function (r) { var o = get(String(r['SO No'])), k = String(r['Item ID'] || r['Item Name']); o.ordered[k] = (o.ordered[k] || 0) + _num(r['Qty']); });
+  var dr = {};
+  _o2cRowsIf('Deliveries').forEach(function (d) { if (_o2cDeliveryLive(d)) dr[String(d['DR No'])] = String(d['SO No']); });
+  _o2cRowsIf('DeliveryItems').forEach(function (r) {
+    var so = dr[String(r['DR No'])]; if (!so) return;
+    var o = get(so), k = String(r['Item ID'] || r['Item Name']); o.delivered[k] = (o.delivered[k] || 0) + _num(r['Qty']);
+  });
+  var voided = _o2cVoidedInvoices();
+  _rows('Invoices').forEach(function (v) { if (!voided[String(v['INV No'])]) get(String(v['SO No'] || '')).invoiced += _num(v['Total Sales']); });
+  _rows('ARAging').forEach(function (a) { var o = get(String(a['SO No'] || '')); o.ars++; if (String(a['Status']) !== 'Paid') o.arOpen++; });
+  return f;
+}
+function _o2cSOStatus(so, facts) {
+  var o = facts[String(so['SO No'])] || { ordered: {}, delivered: {}, invoiced: 0, ars: 0, arOpen: 0 };
+  var total = _num(so['Total']), keys = Object.keys(o.ordered);
+  if (total > 0 && o.invoiced >= total - 1) return o.ars && !o.arOpen ? 'Paid' : 'Invoiced';
+  if (o.invoiced > 0.005) return 'Partly invoiced';
+  if (keys.length && keys.every(function (k) { return (o.delivered[k] || 0) >= o.ordered[k] - 1e-9; })) return 'Delivered';
+  if (Object.keys(o.delivered).some(function (k) { return o.delivered[k] > 0; })) return 'Partly delivered';
+  return 'Open';
+}
+
+/** A payable's status from its figures: Unpaid, Partial, Paid, Overpaid. An overpayment is its own item. */
+function _o2cAPStatus(amount, paid) {
+  if (paid > amount + 0.005 && paid > 0.005) return 'Overpaid';
+  if (amount <= 0.005 || Math.abs(paid - amount) <= 0.005) return 'Paid';
+  return paid > 0.005 ? 'Partial' : 'Unpaid';
+}
+
+/** A new order's shipment: Ordered → Paid → In transit → Arrived → Delivered. */
+function _o2cShipStatusMaps() {
+  var paidPO = {}, owed = {}, paid = {};
+  _rows('APAging').forEach(function (a) { var k = String(a['PO No'] || ''); owed[k] = (owed[k] || 0) + _num(a['Amount (PHP)']); paid[k] = (paid[k] || 0) + _num(a['Paid (PHP)']); });
+  Object.keys(owed).forEach(function (k) { paidPO[k] = owed[k] > 0 && paid[k] >= owed[k] - 0.5; });
+  var arrived = {};
+  _o2cRowsIf('O2CReceipts').forEach(function (r) { if (String(r['Status']) !== 'Reversed' && String(r['Shipment ID'] || '')) arrived[String(r['Shipment ID'])] = true; });
+  return { paidPO: paidPO, arrived: arrived, facts: null, received: {} };
+}
+function _o2cShipStatus(r, maps) {
+  if (!_o2cShipLive(r)) return 'Void';
+  var id = String(r['Shipment ID']), soNo = String(r['SO No']);
+  if (maps.arrived[id]) {
+    if (!maps.received[soNo]) maps.received[soNo] = _o2cReceivedBy(soNo);
+    if (!maps.facts) maps.facts = _o2cOrderFacts();
+    var del = (maps.facts[soNo] || {}).delivered || {}, rec = maps.received[soNo], keys = Object.keys(rec);
+    return keys.length && keys.every(function (k) { return (del[k] || 0) >= rec[k] - 1e-9; }) ? 'Delivered' : 'Arrived';
+  }
+  var stages = _shipParse(r['Stages (JSON)']), today = _dateStr(_now()), etd = _o2cValidDay(r['ETD']);
+  if (String(r['AWB'] || '').trim() || (etd && etd <= today) || ['pickup', 'in_transit'].some(function (k) { return stages[k] && stages[k].status === 'done'; })) return 'In transit';
+  if (maps.paidPO[String(r['PO No'] || '')]) return 'Paid';
+  return 'Ordered';
+}
+
 var HANDLERS = {
   getVersion: getVersion,
   setOrderMode: setOrderMode, setPeriodLock: setPeriodLock, getPeriodLocks: getPeriodLocks, getO2COrder: getO2COrder,   // A426
+  createShipment: createShipment, voidShipment: voidShipment, deleteShipment: deleteShipment,   // A426 B
+  createDelivery: createDelivery, voidDelivery: voidDelivery, getDeliveries: getDeliveries,
   getSuppliers: getSuppliers, saveSupplier: saveSupplier, deleteSupplier: deleteSupplier,
   getClients: getClients, saveClient: saveClient, deleteClient: deleteClient,
   getInventory: getInventory, addInventoryItem: addInventoryItem,
@@ -24834,6 +25285,7 @@ var MUTATIONS = {
   removeReceivable: 1,                                                  // A342: deleteRow()s under the lock
   restateAPPaid: 1,                                                     // A372: rewrites a payable and its journal under the lock
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — an order's way; the month lock
+  createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334: voids and deleteRow()s, so the lock matters
   convertWebRequest: 1, setWebRequestStatus: 1, eraseWebRequest: 1,   // A338 (collectWebsiteRequestsNow takes its own lock)
   peSaveTables: 1, peSetApprovalCode: 1, peSaveRecord: 1,             // A340

@@ -59,6 +59,18 @@ const receive = (ctx, poNo, items, extra) => call(ctx, 'createReceiving', Object
   date: '2026-11-10', confirmNoDocs: true, items: JSON.stringify(items) }, ACC, extra || {}));
 const invoice = (ctx, soNo, items, extra) => call(ctx, 'createInvoice', Object.assign({ customer: 'ACME', soNo, confirmNoDocs: true, date: '2026-11-20',
   items: JSON.stringify(items) }, ACC, extra || {}));
+/* A426 B — a new order's invoice bills a delivery whose signed receipt is filed on it. */
+let DOCN = 0;
+const deliver = (ctx, store, soNo, items, extra) => {
+  const r = call(ctx, 'createDelivery', Object.assign({ soNo, date: '2026-11-15', overrideReason: 'Test: delivered straight to site',
+    items: JSON.stringify(items.map(i => ({ itemId: i.itemId, itemName: i.itemName, qty: i.qty }))) }, ACC, extra || {}));
+  if (r.success) store.Documents.push({ 'Doc ID': 'DOC-T' + (++DOCN), 'Module': 'Delivery', 'Ref No': r.drNo, 'Doc Type': 'delivered_client', 'File Name': 'dr.pdf' });
+  return r;
+};
+const invoiceNew = (ctx, store, soNo, items, extra) => {
+  const d = deliver(ctx, store, soNo, items);
+  return invoice(ctx, soNo, items, Object.assign({ drNo: d.drNo }, extra || {}));
+};
 const PUMP = (qty, price) => [{ itemNo: 'N/A', itemName: 'Hydraulic pump', qty, price: price === undefined ? 100 : price, itemId: 'ITM-00001' }];
 const WRENCH = (qty) => [{ itemNo: 'N/A', itemName: 'Torque wrench', qty, price: 100, itemId: 'ITM-00002' }];
 const row = (store, id) => store.Inventory.find(r => r['Item ID'] === id);
@@ -139,13 +151,13 @@ sec('A1 · two orders of one item keep their own cost');
   receive(ctx, 'PO-A', PUMP(10));                                   // SO-A at ₱100
   receive(ctx, 'PO-B', [{ itemNo: 'N/A', itemName: 'Hydraulic pump', qty: 2, price: 300, itemId: 'ITM-00001' }]);   // SO-B at ₱300
   eq('the shelf holds 12 pumps worth', val(store, 'ITM-00001'), 1600);
-  let r = invoice(ctx, 'SO-B', PUMP(2, 1000));
+  let r = invoiceNew(ctx, store, 'SO-B', PUMP(2, 1000));
   ok('SO-B invoices its 2 pumps', r.success, r);
   eq('  COGS is SO-B\'s own ₱300 each, not the ₱133.33 average', store.Invoices[0]['Total COGS'], 600);
   eq('  the shelf keeps the exact rest: 10 × ₱100', val(store, 'ITM-00001'), 1000);
-  r = invoice(ctx, 'SO-A', PUMP(3, 1000));
+  r = invoiceNew(ctx, store, 'SO-A', PUMP(3, 1000));
   eq('SO-A\'s invoice costs ₱100 each', store.Invoices[1]['Total COGS'], 300);
-  r = invoice(ctx, 'SO-A', PUMP(2, 1000));
+  r = invoiceNew(ctx, store, 'SO-A', PUMP(2, 1000));
   ok('  a second invoice on a new order needs no reason', r.success, r);
   ok('  and InvoiceCost says where the units came from', store.InvoiceCost.length === 3 && Number(store.InvoiceCost[2]['From Order Qty']) === 2, store.InvoiceCost);
   const cs = store.SOCostDetails.find(c => c['SO No'] === 'SO-A');
@@ -163,16 +175,16 @@ sec('A1 · two orders of one item keep their own cost');
   r = call(ctx, 'voidInvoice', Object.assign({ invNo: inv0, reason: 'Wrong customer copy' }, ACC));
   ok('voiding SO-B\'s invoice', r.success, r);
   eq('  puts back exactly 2 at ₱300: the shelf is 7 pumps worth 5 × 100 + 2 × 300', val(store, 'ITM-00001'), 1100);
-  r = invoice(ctx, 'SO-B', PUMP(2, 1000), { date: '2026-11-21' });
+  r = invoiceNew(ctx, store, 'SO-B', PUMP(2, 1000), { date: '2026-11-21' });
   eq('  and SO-B\'s lots are free again: ₱300 each', store.Invoices[3]['Total COGS'], 600);
 }
 
 sec('A6 · beyond what was received');
 {
   const { ctx, store } = boot();
-  let r = invoice(ctx, 'SO-A', PUMP(4, 1000));
+  let r = invoiceNew(ctx, store, 'SO-A', PUMP(4, 1000));
   ok('invoicing 4 pumps with none received needs a reason', !r.success && /beyondReceived/.test(r.needsReason || '') && r.problems[0].kind === 'text', r);
-  r = invoice(ctx, 'SO-A', PUMP(4, 1000), { overrideReason: 'Delivered from the supplier straight to site' });
+  r = invoiceNew(ctx, store, 'SO-A', PUMP(4, 1000), { overrideReason: 'Delivered from the supplier straight to site' });
   ok('  with the reason it saves', r.success, r);
   eq('  costed at the PO estimate (4 × ₱100)', store.Invoices[0]['Total COGS'], 400);
   eq('  nothing leaves the empty shelf', row(store, 'ITM-00001')['Available Balance'], 0);
