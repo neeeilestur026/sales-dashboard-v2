@@ -95,6 +95,28 @@ sec('F4 · the portion buttons on a foreign PO');
   ok('a peso PO is unchanged: 50% DP ₱1,250', api.prPortionAmount('PO-P', '50% DP') === 1250 && api.prRemaining('PO-P').currency === 'PHP');
 }
 
+sec('F4b · the server records the portion in the PO\'s currency');
+{
+  const { ctx, store } = boot();
+  store.SalesOrders[0]['Supplier Type'] = 'International';
+  store.PurchaseOrders.push({ 'PO No': 'PO-U', 'SO No': 'SO-A', 'Date': '2026-11-03', 'Supplier': 'RAD', 'Currency': 'USD', 'Total Purchase (FC)': 6840, 'Status': 'Approved', 'Exchange Rate': 58.2 });
+  store.APAging.push({ 'AP No': 'AP-U', 'PO No': 'PO-U', 'Supplier': 'RAD', 'Currency': 'USD', 'Amount (FC)': 6840, 'Amount (PHP)': 398088, 'Status': 'Unpaid', 'Paid (PHP)': 0, 'Notes': '' });
+  const pr = (amount, portion) => call(ctx, 'createPaymentRequest', Object.assign({ type: 'PO', poNo: 'PO-U', payee: 'RAD', amount, currency: 'USD',
+    paymentPortion: portion, paymentMethod: 'Telegraphic Transfer', purpose: 'Supplier payment' }, ADM));
+  let r = pr(6840, 'Full');
+  const row = () => store.PaymentRequests[store.PaymentRequests.length - 1];
+  ok('a full USD 6,840 request on a USD 6,840 PO is saved as Full (it was Custom: compared with ₱398,088)', r.success && row()['Payment Portion'] === 'Full', [r, row() && row()['Payment Portion']]);
+  store.PaymentRequests.length = 0;
+  r = pr(3420, '50% DP');
+  ok('  half of it as 50% DP', r.success && row()['Payment Portion'] === '50% DP', [r, row() && row()['Payment Portion']]);
+  store.PaymentRequests.length = 0;
+  r = pr(3000, 'Full');
+  ok('  an amount that is not the full balance is still Custom', r.success && row()['Payment Portion'] === 'Custom', [r, row() && row()['Payment Portion']]);
+  store.PaymentRequests.length = 0;
+  r = call(ctx, 'createPaymentRequest', Object.assign({ type: 'PO', poNo: 'PO-C', payee: 'Hardware Depot', amount: 2500, currency: 'PHP', paymentPortion: 'Full', paymentMethod: 'Bank Transfer', purpose: 'x' }, ADM));
+  ok('  a peso PO is unchanged: Full', r.success && row()['Payment Portion'] === 'Full', [r, row() && row()['Payment Portion']]);
+}
+
 sec('F5 · one wording of the approval order');
 {
   const files = ['dashboard/flow-payment-requests.html', 'dashboard/js/flow-guide.js', 'dashboard/js/flow-payment-requests.js', 'dashboard/flow-other-payables.html'];
