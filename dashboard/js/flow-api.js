@@ -180,6 +180,7 @@ const FLOW_SECURED_ACTIONS = [
   'setInvoiceReceived', 'previewDueDates',   // A426 D4
   'recordCashPurchase',   // A426 F3
   'recordCollectionBatch', 'recordCustomerAdvance', 'applyCustomerAdvance', 'voidCustomerAdvance',   // A426 G
+  'previewCleanup', 'applyCleanup', 'undoCleanup', 'getCleanups',   // A426 section 6
   'archiveSupplierBookSupplier', 'getSupplierBook', 'importSupplierBookHistory', 'importSupplierBookList', 'mergeSupplierBookSupplier', 'saveSupplierBookSupplier',   // A374 — the supplier list
   // A316 — the warehouse scanner (scan.html)
   'dispatchByScan', 'linkBarcode', 'receiveByScan', 'saveScanCount', 'uploadScanPhoto', 'setItemTracking', 'registerAssets', 'returnByScan', 'ensureItemLabels', 'logLabelPrint', 'getScanContext', 'getScanLookup', 'getLabels', 'getStockInOptions', 'getScanPhotos', 'createItemByScan', 'saveAccount', 'saveAccountRule', 'resolveBooksInboxItem', 'getBooksCoverage', 'syncBooks', 'ingestBookEvents', 'getBooksStatus', 'getAccounts', 'getAccountRules', 'getTaxCodes', 'getGLEntries', 'getGLTrialBalance', 'getBooksInbox', 'recordFieldCollection', 'recordNotCollected', 'acknowledgeFieldCollection', 'undoFieldCollection', 'uploadCollectionPhoto', 'getCollectorQueue', 'getFieldCollectionNotices',

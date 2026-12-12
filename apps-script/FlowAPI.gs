@@ -669,6 +669,9 @@ var SCHEMA = {
   InvoiceLinks: ['INV No', 'SO No', 'DR No', 'Client Received Date', 'Set By', 'Set At'],
   /* A426 G — which collections are one payment; money received from a customer before any invoice. */
   CollectionBatches: ['Batch No', 'Collection No', 'AR No', 'INV No', 'Customer', 'Received', 'EWT', 'Date', 'Method', 'Ref', 'Created By', 'Created At'],
+  /* A426 section 6 — every clean-up of an old record: one row per changed record (deleted rows kept whole), for Undo. */
+  O2CCleanups: ['Cleanup No', 'Kind', 'Ref', 'Sheet', 'Key Col', 'Key', 'Before JSON', 'After JSON', 'Reason', 'Applied By', 'Applied At',
+                'Undone By', 'Undone At', 'Undo Reason'],
   CustomerAdvances: ['Adv No', 'Customer', 'SO No', 'Date', 'Amount (PHP)', 'Method', 'Ref', 'Deposited To', 'Notes', 'Status', 'Created By', 'Created At',
                      'Void Reason', 'Voided By', 'Voided At'],
   CostAdjustments: ['Adj No', 'SO No', 'INV No', 'Line', 'Item ID', 'MR No', 'Qty', 'Estimated Unit', 'Actual Purchase Unit',
@@ -954,6 +957,7 @@ var _SECURED = {
   setOrderMode: 1, setPeriodLock: 1,                                    // A426 — the director: an order's way, the month lock
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B — role-checked writes
   setInvoiceReceived: 1, previewDueDates: 1,                            // A426 D4 — previewDueDates reads by role
+  previewCleanup: 1, applyCleanup: 1, undoCleanup: 1, getCleanups: 1,   // A426 section 6 — the director applies; reads by role
   recordCashPurchase: 1,                                                // A426 F3 — the director only
   recordCollectionBatch: 1, recordCustomerAdvance: 1, applyCustomerAdvance: 1, voidCustomerAdvance: 1,   // A426 G
   dispatchByScan: 1, linkBarcode: 1, receiveByScan: 1, saveScanCount: 1,   // A316
@@ -18776,6 +18780,7 @@ var _MODULE_MAP = {
   setInvoiceReceived: ['Invoice', 'Received date'], recordCashPurchase: ['Payment Request', 'Cash purchase'],
   recordCollectionBatch: ['Collection', 'One payment, several invoices'], recordCustomerAdvance: ['Collection', 'Advance received'],
   applyCustomerAdvance: ['Collection', 'Advance applied'], voidCustomerAdvance: ['Collection', 'Advance voided'],
+  applyCleanup: ['Month check', 'Clean-up applied'], undoCleanup: ['Month check', 'Clean-up undone'],
   convertWebRequest: ['Website request', 'Pricing request made'],    // A338
   setWebRequestStatus: ['Website request', 'Status changed'], eraseWebRequest: ['Website request', 'Personal data erased'],
   peSaveTables: ['Pricing engine', 'Tables saved'], peSetApprovalCode: ['Pricing engine', 'Approval code set'],   // A340
@@ -25592,12 +25597,264 @@ function _o2cMonthCheck() {
   return out;
 }
 
+// ── SECTION 6 · CLEAN-UPS OF OLD RECORDS: preview → apply → undo ───────────────────────────────────
+/* "Never change historical figures silently. Every correction to old records is a preview-then-apply step …
+   and is logged in Overrides." The director previews a kind, ticks what to change, gives the reason, and
+   applies; every changed cell (or deleted row) is kept before/after in O2CCleanups, one Overrides row per
+   record, and Undo puts it back as long as nobody has changed it since. Works whether o2c is on or off:
+   it corrects old records, which is exactly what has to happen before the switch.
+   kinds: zeroCostReceivings · blankDueDates · dueDates · testRecords · stock (preview only). */
+var _CLN_KINDS = { zeroCostReceivings: 'Receivings costed at ₱0', blankDueDates: 'Open receivables with no due date',
+  dueDates: 'Due dates by the new rule (open receivables)', testRecords: 'December test records', stock: 'Stock on hand (preview only)' };
+var _CLN_TEST_SOS = ['DEMO-L01', 'DEMO-I01', 'DEMO-I02', 'DEMO-Z01', 'DEMO-X01'];   // the 12 Dec 2026 test run; the August set is Neil's call
+function _clnKey(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+function _clnRowObj(r, sheet) { var o = {}; SCHEMA[sheet].forEach(function (h) { var v = r[h]; o[h] = v instanceof Date ? v.toISOString() : (v == null ? '' : v); }); return o; }
+function _clnEdit(sheet, r, keyCol, set) {
+  var before = {}, after = {};
+  Object.keys(set).forEach(function (c) { var v = r[c]; before[c] = v instanceof Date ? _dateStr(v) : (v == null ? '' : v); after[c] = set[c]; });
+  return { sheet: sheet, rowIndex: r.rowIndex, keyCol: keyCol, key: String(r[keyCol]), before: before, after: after };
+}
+function _clnDel(sheet, r, keyCol) { return { sheet: sheet, rowIndex: r.rowIndex, keyCol: keyCol, key: String(r[keyCol]), del: true, row: _clnRowObj(r, sheet) }; }
+
+function _clnPlan(kind, only) {
+  var want = only ? function (ref) { return only.indexOf(String(ref)) >= 0; } : function () { return true; };
+  var items = [], notes = [];
+  if (kind === 'zeroCostReceivings') {
+    var mrs = {};
+    _rows('MaterialsReceiving').forEach(function (m) { if (String(m['Received By']) !== 'Migrated (legacy)') mrs[String(m['MR No'])] = m; });
+    var byMr = {};
+    _rows('ReceivingItems').forEach(function (r) {
+      var mr = String(r['MR No']);
+      if (mrs[mr] && !(_num(r['Purchase Price/Unit (PHP)']) > 0) && _num(r['Purchase Price/Unit (FC)']) > 0) (byMr[mr] = byMr[mr] || []).push(r);
+    });
+    var pos = {}, ap = {};
+    _rows('PurchaseOrders').forEach(function (po) { pos[String(po['PO No'])] = po; });
+    _rows('APAging').forEach(function (a) { var k = String(a['PO No'] || ''); var x = ap[k] || (ap[k] = { fc: 0, php: 0, paid: 0 });
+      x.fc += _num(a['Amount (FC)']); x.php += _num(a['Amount (PHP)']); x.paid += _num(a['Paid (PHP)']); });
+    var inv = _rows('Inventory'), stockAdd = {};
+    var stockRow = function (r) {
+      var id = String(r['Item ID'] || '').trim(), no = _normItemNo(r['Item No']);
+      return inv.filter(function (s) {
+        if (String(s['Type'] || '') === 'Catalog' || !(_num(s['Available Balance']) > 0)) return false;
+        return id ? String(s['Item ID'] || '').trim() === id : (no !== 'N/A' && _normItemNo(s['Item No']) === no);
+      })[0];
+    };
+    Object.keys(byMr).sort().forEach(function (mr) {
+      if (!want(mr)) return;
+      var m = mrs[mr], po = pos[String(m['PO No'])] || {}, cur = String(m['Currency'] || po['Currency'] || 'PHP').toUpperCase();
+      var a = ap[String(m['PO No'])], rate = 0, from = '';
+      if (cur === 'PHP') { rate = 1; from = 'a peso order'; }
+      else if (a && a.fc > 0 && a.paid > 0 && a.paid >= a.php - 0.5) { rate = a.paid / a.fc; from = 'the pesos actually paid (' + _o2cR2(a.paid).toFixed(2) + ' for ' + cur + ' ' + a.fc + ')'; }
+      else if (_num(po['Exchange Rate']) > 0) { rate = _num(po['Exchange Rate']); from = 'the PO rate (not paid in full yet)'; }
+      var changes = [], before = 0, after = 0, lines = [];
+      if (!rate) { items.push({ ref: mr, label: mr + ' · ' + m['Supplier'], blocked: 'No rate to convert ' + cur + ' (the PO has none and it is not paid).', changes: [] }); return; }
+      byMr[mr].forEach(function (r) {
+        var q = _num(r['Qty Received']), pp = _o2cR2(_num(r['Purchase Price/Unit (FC)']) * rate), ship = _num(r['Shipping/Unit (PHP)']);
+        var landed = _o2cR2(pp + ship), total = _o2cR2(landed * q);
+        before += _num(r['Total Landed Cost']); after += total;
+        changes.push(_clnEdit('ReceivingItems', r, 'MR No', { 'Purchase Price/Unit (PHP)': pp, 'Landed Cost/Unit': landed, 'Total Landed Cost': total }));
+        var s = stockRow(r), stockTxt;
+        if (s) {
+          var k = s.rowIndex, bal = _num(s['Available Balance']), st = stockAdd[k] || (stockAdd[k] = { row: s, add: 0 });
+          st.add += _o2cR2(Math.min(bal, q) * pp);
+          stockTxt = 'stock row ' + k + ' (' + String(s['Description']).slice(0, 40) + ', ' + bal + ' on hand) +' + _o2cR2(Math.min(bal, q) * pp).toFixed(2);
+        } else stockTxt = 'stock row not identifiable (no item code, or none on hand): left for the stock count';
+        lines.push(String(r['Item Name']).slice(0, 60) + ': ' + q + ' × ' + pp.toFixed(2) + ' purchase' + (ship ? ' + ' + ship.toFixed(2) + ' charges' : '') + ' = ' + total.toFixed(2) + '; ' + stockTxt);
+      });
+      items.push({ ref: mr, label: mr + ' · ' + m['Supplier'] + ' · PO ' + m['PO No'] + ' · SO ' + m['SO No'], rate: _o2cR2(rate * 10000) / 10000, rateFrom: from,
+                   before: _o2cR2(before), after: _o2cR2(after), detail: lines.join(' | '), changes: changes, _stockKeys: byMr[mr].map(function (r) { var s = stockRow(r); return s ? s.rowIndex : 0; }) });
+    });
+    // the stock rows, once each, with everything the selected receivings add to them
+    Object.keys(stockAdd).forEach(function (k) {
+      var st = stockAdd[k], s = st.row, bal = _num(s['Available Balance']), per = st.add / bal;
+      var ch = _clnEdit('Inventory', s, 'Description', { 'Purchase Price/Unit': _o2cR2(_num(s['Purchase Price/Unit']) + per),
+        'Landed Cost/Unit': _o2cR2(_num(s['Landed Cost/Unit']) + per), 'Total Landed Cost': _o2cR2(_num(s['Total Landed Cost']) + st.add) });
+      var owner = items.filter(function (it) { return (it._stockKeys || []).indexOf(+k) >= 0; })[0];
+      if (owner) owner.changes.push(ch);
+    });
+    items.forEach(function (it) { delete it._stockKeys; });
+    notes.push('The receiving journal is not re-posted: the books are off, and the CPA\'s opening balances will replace it.');
+    notes.push('Invoices already issued keep their cost (old-way invoices take it from the cost sheet).');
+  } else if (kind === 'blankDueDates' || kind === 'dueDates') {
+    var pv = previewDueDates({ actorRole: 'director' });
+    (pv.rows || []).forEach(function (x) {
+      if (kind === 'blankDueDates' ? x.dueNow : !(x.changes && x.dueNow)) return;   // dueDates: those that move; blanks have their own kind
+      if (!want(x.arNo)) return;
+      var a = _rows('ARAging').filter(function (r) { return String(r['AR No']) === x.arNo; })[0];
+      if (!a) return;
+      if (!x.dueNew) { items.push({ ref: x.arNo, label: x.arNo + ' · ' + x.invNo + ' · ' + x.customer, blocked: 'The invoice has no date to count from.', changes: [] }); return; }
+      items.push({ ref: x.arNo, label: x.arNo + ' · ' + x.invNo + ' · ' + x.customer, outstanding: x.outstanding,
+        detail: 'Due ' + (x.dueNow || '(none)') + ' → ' + x.dueNew + ' (' + x.terms + ' days from ' + (x.receivedDate ? 'the day received, ' + x.receivedDate : 'the invoice date, ' + x.invoiceDate) + ')' +
+                (x.flag ? '. Note: ' + x.flag : '') + '. Days late ' + (x.daysLateNow == null ? '—' : x.daysLateNow) + ' → ' + x.daysLateNew + '.',
+        changes: [_clnEdit('ARAging', a, 'AR No', { 'Due Date': x.dueNew })] });
+    });
+  } else if (kind === 'testRecords') {
+    var sos = {}, invs = {}, cols = {}, ships = {};
+    _CLN_TEST_SOS.forEach(function (s) { sos[s] = true; });
+    var isTestSo = function (v) { return !!sos[_clnKey(v)]; };
+    _rows('Invoices').forEach(function (v) { if (isTestSo(v['SO No'])) invs[_clnKey(v['INV No'])] = v; });
+    var add = function (ref, label, okWhy, changes) { if (want(ref)) items.push({ ref: ref, label: label, blocked: okWhy || '', changes: okWhy ? [] : changes }); };
+    _rows('SalesOrders').forEach(function (s) {
+      if (!isTestSo(s['SO No'])) return;
+      var no = String(s['SO No']), why = '';
+      if (_num(s['Total']) !== 0 && !/\(TEST\)/i.test(String(s['Customer']))) why = 'Not a ₱0 test order.';
+      if (_rows('PurchaseOrders').some(function (po) { return _clnKey(po['SO No']) === _clnKey(no); })) why = 'A purchase order points at it: not handled here.';
+      var ch = [_clnDel('SalesOrders', s, 'SO No')];
+      _rows('SalesOrderItems').forEach(function (r) { if (_clnKey(r['SO No']) === _clnKey(no)) ch.push(_clnDel('SalesOrderItems', r, 'SO No')); });
+      ['SOCostDetails', 'SONotes'].forEach(function (sh) { _o2cRowsIf(sh).forEach(function (r) { if (_clnKey(r['SO No']) === _clnKey(no)) ch.push(_clnDel(sh, r, 'SO No')); }); });
+      _rows('Overrides').forEach(function (o) { if (_clnKey(o['Ref No']) === _clnKey(no)) ch.push(_clnDel('Overrides', o, 'Ref No')); });
+      add(no, 'Sales order ' + no + ' · ' + s['Customer'] + ' · ' + _num(s['Total']).toFixed(2) + ' · ' + s['Status'], why, ch);
+    });
+    Object.keys(invs).forEach(function (k) {
+      var v = invs[k], no = String(v['INV No']), why = String(v['Voided'] || '') === 'true' ? '' : 'Not voided.';
+      var ch = [_clnDel('Invoices', v, 'INV No')];
+      _rows('InvoiceItems').forEach(function (r) { if (_clnKey(r['INV No']) === k) ch.push(_clnDel('InvoiceItems', r, 'INV No')); });
+      ['InvoiceCost', 'InvoiceLinks'].forEach(function (sh) { _o2cRowsIf(sh).forEach(function (r) { if (_clnKey(r['INV No']) === k) ch.push(_clnDel(sh, r, 'INV No')); }); });
+      _rows('ARAging').forEach(function (r) { if (_clnKey(r['INV No']) === k) why = why || 'Its receivable ' + r['AR No'] + ' is still there.'; });
+      add(no, 'Invoice ' + no + ' · SO ' + v['SO No'] + ' · ' + _num(v['Total Sales']).toFixed(2) + (String(v['Voided']) === 'true' ? ' · voided' : ''), why, ch);
+    });
+    var srcs = {};
+    Object.keys(invs).forEach(function (k) { srcs[k] = true; });
+    _rows('Collections').forEach(function (c) {
+      if (!isTestSo(c['SO No']) && !invs[_clnKey(c['INV No'])]) return;
+      var no = String(c['Collection No']);
+      srcs[_clnKey(no)] = true; srcs[_clnKey(c['AR No'])] = true;
+      add(no, 'Payment ' + no + ' · ' + c['AR No'] + ' · ' + _num(c['Amount (PHP)']).toFixed(2) + (String(c['Voided']) === 'true' ? ' · voided' : ''),
+          String(c['Voided'] || '') === 'true' ? '' : 'Not voided.', [_clnDel('Collections', c, 'Collection No')]);
+    });
+    _rows('Shipments').forEach(function (r) {
+      if (!isTestSo(r['SO No'])) return;
+      var id = String(r['Shipment ID']), ch = [_clnDel('Shipments', r, 'Shipment ID')];
+      ['ShipmentLines', 'ShipmentMeta'].forEach(function (sh) { _o2cRowsIf(sh).forEach(function (x) { if (String(x['Shipment ID']) === id) ch.push(_clnDel(sh, x, 'Shipment ID')); }); });
+      add(id, 'Shipment ' + id + ' · ' + String(r['SO No']).trim(), '', ch);
+    });
+    _rows('Journal').forEach(function (j) {   // journal lines a void left behind on a test invoice, receivable or payment
+      if (srcs[_clnKey(j['Source No'])]) add('JE-' + j.rowIndex, 'Journal line ' + j['Source'] + ' ' + j['Source No'] + ' · ' + j['Account Code'], '', [_clnDel('Journal', j, 'Source No')]);
+    });
+    _rows('Documents').forEach(function (d) {   // the file stays in Drive; only the portal's link row goes
+      if (sos[_clnKey(d['Ref No'])] || srcs[_clnKey(d['Ref No'])]) add('DOC-' + d.rowIndex, 'Document link ' + d['Module'] + ' ' + d['Ref No'] + ' · ' + d['Doc Type'], '', [_clnDel('Documents', d, 'Ref No')]);
+    });
+    _rows('Overrides').forEach(function (o) {   // overrides on a test invoice (those on a test order go with the order)
+      if (invs[_clnKey(o['Ref No'])]) add('OV-' + o.rowIndex, 'Override on ' + o['Ref No'] + ' · ' + o['Rule'], '', [_clnDel('Overrides', o, 'Ref No')]);
+    });
+    notes.push('Kept: the August set (DEMO-SO-001, DEMO-INV-001, DEMO-AR-001, DEMO-COL-001). DEMO-AR-001 and DEMO-COL-001 are the real Mincon receivable and payment (A342); what to do with DEMO-INV-001 is Neil\'s decision.');
+    notes.push('The activity log keeps its lines: it is the record of what was done.');
+  } else if (kind === 'stock') {
+    var on = _rows('Inventory').filter(function (s) { return _num(s['Available Balance']) > 0; });
+    var zero = on.filter(function (s) { return !(_num(s['Landed Cost/Unit']) > 0); });
+    on.forEach(function (s) {
+      items.push({ ref: 'INV-ROW-' + s.rowIndex, label: 'Row ' + s.rowIndex + ' · ' + String(s['Item No']) + ' · ' + String(s['Description']).slice(0, 70),
+        qty: _num(s['Available Balance']), unitCost: _o2cR2(_num(s['Landed Cost/Unit'])), value: _o2cR2(_num(s['Total Landed Cost'])),
+        detail: (_num(s['Landed Cost/Unit']) > 0 ? '' : 'Costed at ₱0. ') + (String(s['Item No']).trim().toUpperCase() === 'N/A' || !String(s['Item No']).trim() ? 'No item code: receivings by name land here only on an exact name.' : ''),
+        readOnly: true, changes: [] });
+    });
+    notes.push(on.length + ' items on hand, ' + zero.length + ' of them at ₱0 cost, worth ' + _o2cR2(on.reduce(function (t, s) { return t + _num(s['Total Landed Cost']); }, 0)).toFixed(2) + ' in all.');
+    notes.push('Nothing here is applied: count the shelf first (the stock count sheet), then the director corrects each row from the count.');
+  }
+  return { kind: kind, title: _CLN_KINDS[kind] || kind, items: items, notes: notes };
+}
+
+function previewCleanup(p) {
+  if (!_o2cRoleIn(p || {}, ['director', 'admin', 'accounting', 'management'])) return { success: false, message: 'Not allowed.' };
+  if (!_CLN_KINDS[p.kind]) return { success: false, message: 'Unknown clean-up "' + p.kind + '". One of: ' + Object.keys(_CLN_KINDS).join(', ') + '.' };
+  var plan = _clnPlan(p.kind);
+  plan.items.forEach(function (it) { it.changeCount = it.changes.length; it.changes = it.changes.map(function (c) {
+    return c.del ? { sheet: c.sheet, key: c.key, delete: true } : { sheet: c.sheet, key: c.key, before: c.before, after: c.after }; }); });
+  return { success: true, kind: plan.kind, title: plan.title, items: plan.items, notes: plan.notes, applyable: p.kind !== 'stock' };
+}
+
+function applyCleanup(p) {
+  if (!_o2cRoleIn(p, ['director'])) return { success: false, message: 'Only the director applies a clean-up.' };
+  if (!_CLN_KINDS[p.kind] || p.kind === 'stock') return { success: false, message: p.kind === 'stock' ? 'The stock list is a preview: correct stock from the count.' : 'Unknown clean-up.' };
+  var seen = _refSeen('applyCleanup', p.clientRef);
+  if (seen) return { success: true, duplicate: true, cleanupNo: seen, message: 'Already applied (' + seen + ').' };
+  var refs;
+  try { refs = typeof p.refs === 'string' ? JSON.parse(p.refs || '[]') : (p.refs || []); } catch (e) { return { success: false, message: 'refs must be a JSON list.' }; }
+  refs = (refs || []).map(String);
+  if (!refs.length) return { success: false, message: 'Tick at least one record.' };
+  var reason = String(p.reason || '').trim();
+  if (reason.length < 10) return { success: false, needsReason: 'cleanup', message: 'Give the reason (at least 10 characters); it is recorded on every change.' };
+  var plan = _clnPlan(p.kind, refs);
+  var missing = refs.filter(function (r) { return !plan.items.some(function (it) { return it.ref === r; }); });
+  var blocked = plan.items.filter(function (it) { return it.blocked; });
+  if (missing.length || blocked.length) return { success: false, message: (missing.length ? 'No longer in the preview: ' + missing.join(', ') + '. ' : '') +
+    blocked.map(function (it) { return it.ref + ': ' + it.blocked; }).join(' ') + ' Preview again.' };
+  var no = _nextNumber('O2CCleanups', 1, 'CLN'), at = _now(), who = String(p.actorName || ''), dels = [];
+  plan.items.forEach(function (it) {
+    it.changes.forEach(function (c) {
+      if (c.del) { dels.push(c); return; }
+      var H = SCHEMA[c.sheet], sh = _sheet(c.sheet);
+      Object.keys(c.after).forEach(function (col) { sh.getRange(c.rowIndex, H.indexOf(col) + 1, 1, 1).setValues([[c.after[col]]]); });
+      _append('O2CCleanups', [no, p.kind, it.ref, c.sheet, c.keyCol, c.key, JSON.stringify(c.before), JSON.stringify(c.after), reason.slice(0, 300), who, at, '', '', '']);
+    });
+    _append('Overrides', [at, who, _sgRole(p), 'applyCleanup', it.ref, 'cleanup:' + p.kind, it.before != null ? it.before : '', it.after != null ? it.after : '', (no + ': ' + reason).slice(0, 300)]);
+  });
+  dels.sort(function (x, y) { return x.sheet === y.sheet ? y.rowIndex - x.rowIndex : (x.sheet < y.sheet ? -1 : 1); });
+  dels.forEach(function (c) {
+    _sheet(c.sheet).deleteRow(c.rowIndex);
+    var ref = plan.items.filter(function (it) { return it.changes.indexOf(c) >= 0; })[0];
+    _append('O2CCleanups', [no, p.kind, ref ? ref.ref : '', c.sheet, c.keyCol, c.key, JSON.stringify(c.row), '"deleted"', reason.slice(0, 300), who, at, '', '', '']);
+  });
+  _refStore('applyCleanup', p.clientRef, no);
+  var n = plan.items.reduce(function (t, it) { return t + it.changes.length; }, 0);
+  return { success: true, cleanupNo: no, refNo: no, records: plan.items.length, changes: n,
+           message: no + ': ' + plan.items.length + ' record(s) corrected (' + n + ' change' + (n === 1 ? '' : 's') + '). Undo is on the clean-up page.' };
+}
+
+function undoCleanup(p) {
+  if (!_o2cRoleIn(p, ['director'])) return { success: false, message: 'Only the director undoes a clean-up.' };
+  var reason = String(p.reason || '').trim();
+  if (reason.length < 10) return { success: false, needsReason: 'undoCleanup', message: 'Say why (at least 10 characters).' };
+  var rows = _o2cRowsIf('O2CCleanups').filter(function (r) { return String(r['Cleanup No']) === String(p.cleanupNo) && !String(r['Undone At'] || ''); });
+  if (!rows.length) return { success: false, message: 'Nothing to undo on ' + p.cleanupNo + '.' };
+  // edits first: each must still hold what the clean-up wrote
+  var plan = [], clash = [], used = {};
+  rows.forEach(function (r) {
+    var sheet = String(r['Sheet']), after = JSON.parse(String(r['After JSON'] || 'null'));
+    if (after === 'deleted') { plan.push({ log: r, restore: JSON.parse(String(r['Before JSON'])) }); return; }
+    var H = SCHEMA[sheet], keyCol = String(r['Key Col']), key = String(r['Key']);
+    var hit = _rows(sheet).filter(function (x) {
+      return !used[sheet + '#' + x.rowIndex] && String(x[keyCol]) === key && Object.keys(after).every(function (c) {
+        var v = x[c] instanceof Date ? _dateStr(x[c]) : x[c];
+        return typeof after[c] === 'number' ? Math.abs(_num(v) - after[c]) < 0.005 : String(v) === String(after[c]); });
+    })[0];
+    if (!hit) clash.push(sheet + ' ' + key);
+    else used[sheet + '#' + hit.rowIndex] = true;
+    if (hit) plan.push({ log: r, sheet: sheet, H: H, rowIndex: hit.rowIndex, before: JSON.parse(String(r['Before JSON'])) });
+  });
+  if (clash.length) return { success: false, message: 'Changed since the clean-up, so it is not undone: ' + clash.join(', ') + '. Correct those by hand.' };
+  var at = _now(), who = String(p.actorName || ''), L = SCHEMA.O2CCleanups, lsh = _sheet('O2CCleanups');
+  plan.forEach(function (x) {
+    if (x.restore) {
+      var S = SCHEMA[String(x.log['Sheet'])], iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+      _append(String(x.log['Sheet']), S.map(function (h) { var v = x.restore[h]; return v === undefined ? '' : (typeof v === 'string' && iso.test(v) ? new Date(v) : v); }));
+    }
+    else { var sh = _sheet(x.sheet); Object.keys(x.before).forEach(function (c) { sh.getRange(x.rowIndex, x.H.indexOf(c) + 1, 1, 1).setValues([[x.before[c]]]); }); }
+    lsh.getRange(x.log.rowIndex, L.indexOf('Undone By') + 1, 1, 3).setValues([[who, at, reason.slice(0, 300)]]);
+  });
+  _append('Overrides', [at, who, _sgRole(p), 'undoCleanup', String(p.cleanupNo), 'cleanup-undone', '', '', reason.slice(0, 300)]);
+  return { success: true, cleanupNo: String(p.cleanupNo), restored: plan.length, message: p.cleanupNo + ' undone: ' + plan.length + ' change(s) put back.' };
+}
+
+function getCleanups(p) {
+  if (!_o2cRoleIn(p || {}, ['director', 'admin', 'accounting', 'management'])) return { success: false, message: 'Not allowed.' };
+  var by = {};
+  _o2cRowsIf('O2CCleanups').forEach(function (r) {
+    var no = String(r['Cleanup No']), g = by[no] || (by[no] = { cleanupNo: no, kind: String(r['Kind']), title: _CLN_KINDS[String(r['Kind'])] || String(r['Kind']),
+      reason: String(r['Reason'] || ''), appliedBy: String(r['Applied By'] || ''), appliedAt: _dateStr(r['Applied At']), refs: {}, changes: 0, undone: 0, undoneBy: '', undoneAt: '' });
+    g.refs[String(r['Ref'])] = true; g.changes++;
+    if (String(r['Undone At'] || '')) { g.undone++; g.undoneBy = String(r['Undone By'] || ''); g.undoneAt = _dateStr(r['Undone At']); }
+  });
+  return { success: true, data: Object.keys(by).sort().reverse().map(function (k) { var g = by[k]; g.refs = Object.keys(g.refs); return g; }) };
+}
+
 var HANDLERS = {
   getVersion: getVersion,
   setOrderMode: setOrderMode, setPeriodLock: setPeriodLock, getPeriodLocks: getPeriodLocks, getO2COrder: getO2COrder,   // A426
   createShipment: createShipment, voidShipment: voidShipment, deleteShipment: deleteShipment,   // A426 B
   createDelivery: createDelivery, voidDelivery: voidDelivery, getDeliveries: getDeliveries,
   setInvoiceReceived: setInvoiceReceived, previewDueDates: previewDueDates,   // A426 D4
+  previewCleanup: previewCleanup, applyCleanup: applyCleanup, undoCleanup: undoCleanup, getCleanups: getCleanups,   // A426 section 6
   recordCashPurchase: recordCashPurchase,                                     // A426 F3
   recordCollectionBatch: recordCollectionBatch, recordCustomerAdvance: recordCustomerAdvance,   // A426 G
   applyCustomerAdvance: applyCustomerAdvance, voidCustomerAdvance: voidCustomerAdvance, getCustomerAdvances: getCustomerAdvances,
@@ -25820,6 +26077,7 @@ var MUTATIONS = {
   setInvoiceReceived: 1,                                                // A426 D4
   recordCashPurchase: 1,                                                // A426 F3 — pays a supplier
   recordCollectionBatch: 1, recordCustomerAdvance: 1, applyCustomerAdvance: 1, voidCustomerAdvance: 1,   // A426 G — money in
+  applyCleanup: 1, undoCleanup: 1,                                      // A426 section 6 — corrects old records
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334: voids and deleteRow()s, so the lock matters
   convertWebRequest: 1, setWebRequestStatus: 1, eraseWebRequest: 1,   // A338 (collectWebsiteRequestsNow takes its own lock)
   peSaveTables: 1, peSetApprovalCode: 1, peSaveRecord: 1,             // A340
