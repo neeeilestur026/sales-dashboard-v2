@@ -2418,7 +2418,27 @@ function _initThirteenthYearSelector() {
   }
 }
 
+/* A425 — the tab opens on the imported checked file when the year has one (js/thirteenth-month.js,
+   loaded the first time the tab is opened so the page's first paint does not carry it); the
+   payroll-register figure below stays as the "From payroll" view, and is what shows if the script
+   cannot load. */
+function _m13Ready() {
+  if (typeof m13LoadTab === 'function') return Promise.resolve(true);
+  if (typeof loadLib !== 'function') return Promise.resolve(false);
+  return loadLib('js/thirteenth-month.js').then(() => typeof m13LoadTab === 'function', () => false);
+}
 async function load13thMonth() {
+  if (await _m13Ready()) return m13LoadTab();
+  return _load13thFromPayroll();
+}
+async function m13Import() {
+  if (await _m13Ready()) return m13PickFile();
+  alert('The import could not load. Check the connection and try again.');
+}
+const _M13_PAYROLL_HEAD = '<tr><th>#</th><th>Last name</th><th>First name</th><th>Status</th><th class="num">Months worked</th><th class="num">Cutoffs</th><th class="num">Total basic pay (₱)</th><th class="num">13th month pay (₱)</th></tr>';
+async function _load13thFromPayroll() {
+  const table = document.getElementById('thirteenthTable');
+  if (table && table.tHead) table.tHead.innerHTML = _M13_PAYROLL_HEAD;
   const sel = document.getElementById('thirteenthYear');
   const year = parseInt(sel ? sel.value : new Date().getFullYear(), 10);
   _thirteenthYear = year;

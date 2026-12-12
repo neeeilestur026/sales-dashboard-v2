@@ -230,6 +230,36 @@ function hxIncentiveSlipHtml(s, pr, opts) {
   </div>`;
 }
 
+/* A425 — THE 13TH MONTH SLIP. The same paper as the payslip: the company head, who and which year, the
+ * basic pay of every cutoff that was paid, the total, and the total divided by 12. `m` is the imported
+ * row ({ year, coverage, lines:[{label, basic}], cutoffs, totalBasic, thirteenth }) and `s` carries the
+ * employee's name, exactly as a released payslip does. The director's own notes (remarks) are not
+ * printed: they are for the office. */
+function hx13thSlipHtml(s, m, opts) {
+  const footer = (opts && opts.footer) || ('Generated ' + new Date().toLocaleString('en-PH'));
+  const row = (label, val, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td class="l">${hxEscBlank(label)}</td><td class="r">${val}</td></tr>`;
+  const lines = (m.lines || []).filter(l => (Number(l.basic) || 0) > 0);
+  const pr = { label: '13th month pay ' + (m.year || ''), range: m.coverage || '' };
+  return `<div class="payslip m13slip">
+    ${hxSlipHead('13TH MONTH PAY', s, pr)}
+    <div class="ps-sep"></div>
+    <div class="ps-sec">Basic pay per cutoff</div>
+    <table class="ps-t"><tbody>${lines.map(l => row(l.label, hxPeso(l.basic))).join('')}</tbody></table>
+    <div class="ps-sep"></div>
+    <table class="ps-t"><tbody>
+      ${row('Total basic pay', hxPeso(m.totalBasic), 'sub')}
+      ${row('Cutoffs paid', String(lines.length))}
+      ${row('Divided by', '12')}
+    </tbody></table>
+    <div class="ps-sep"></div>
+    <table class="ps-t ps-net-t"><tbody><tr><td class="l">13TH MONTH PAY</td><td class="r">${hxPeso(m.thirteenth)}</td></tr></tbody></table>
+    <div class="ps-kv ps-how">Paid separately, not included in your payslip.</div>
+    <div class="ps-sep"></div>
+    ${hxSlipTail(s, footer, '13th month slip')}
+  </div>`;
+}
+function hxIs13th(row) { return !!(row && row.slip && row.slip.kind === 'thirteenth' && row.slip.m13); }
+
 /* ── A313 — the PDF, rendered in ONE place too ────────────────────────────────────────────────
  * Moved verbatim from director-home.js so the employee's "Download PDF" (home card, My payslips
  * page) produces exactly the file the director prints. Loaded on demand from cdnjs, inside a
@@ -378,4 +408,14 @@ function hxIncentiveSlipDownload(row) {
   const footer = 'Released ' + String(row.releasedAt || '').slice(0, 16) + (row.releasedBy ? ' by ' + row.releasedBy : '');
   hxRenderPayslipPdf(hxIncentiveSlipHtml(s, pr, { footer }), 'Incentive_Slip_' + safe + '_' + String(row.period || '') + '.pdf', true,
     { what: 'incentive slip' });
+}
+
+/* A425 — a released 13th month slip as its own one-receipt PDF. */
+function hx13thDownload(row) {
+  if (!hxIs13th(row)) return;
+  const s = row.slip.s, m = row.slip.m13;
+  const safe = String(s.empName || row.employee || '13th').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
+  const footer = 'Released ' + String(row.releasedAt || '').slice(0, 16) + (row.releasedBy ? ' by ' + row.releasedBy : '');
+  hxRenderPayslipPdf(hx13thSlipHtml(s, m, { footer }), '13th_Month_' + safe + '_' + String(m.year || '') + '.pdf', true,
+    { what: '13th month slip' });
 }

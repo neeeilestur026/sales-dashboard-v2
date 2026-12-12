@@ -287,9 +287,11 @@
                 <button type="button" class="btn-sm" onclick="load13thMonth()">Refresh</button>
                 <button type="button" class="btn-sm" onclick="export13thMonthExcel()">Export Excel</button>
                 <button type="button" class="btn-sm" onclick="print13thMonth()">Print or PDF</button>
+                <button type="button" class="btn-sm" onclick="m13Import()">Import file</button>   <!-- A425 -->
               </div>
             </div>
-            <p class="dh-note">Computed from the payroll register: total basic pay earned in the selected year divided by 12. Inactive or resigned employees are prorated automatically, since their basic pay reflects only the months worked.</p>
+            <div class="m13-bar" id="m13Bar"></div>   <!-- A425: which figures, the import, releasing -->
+            <p class="dh-note" id="thirteenthNote">Computed from the payroll register: total basic pay earned in the selected year divided by 12. Inactive or resigned employees are prorated automatically, since their basic pay reflects only the months worked.</p>
             <div class="dh-table-wrap">
               <table class="pay-table" id="thirteenthTable">
                 <thead><tr><th>#</th><th>Last name</th><th>First name</th><th>Status</th><th class="num">Months worked</th><th class="num">Cutoffs</th><th class="num">Total basic pay (₱)</th><th class="num">13th month pay (₱)</th></tr></thead>

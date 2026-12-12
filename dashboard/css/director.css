@@ -342,6 +342,25 @@ body.dh .navbar { background:var(--bg-card); border-bottom-color:var(--border); 
   body.dh table { break-inside:avoid; }
 }
 
+/* ── A425 · the 13th month tab: imported file or payroll, the import preview, the slip column ─────── */
+body.dh .m13-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:0 0 10px; }
+body.dh .m13-bar:empty { display:none; }
+body.dh .m13-seg { display:inline-flex; padding:2px; border-radius:var(--dh-r-pill); background:var(--dh-inset); border:1px solid var(--dh-hair-2); }
+body.dh .m13-seg button { border:0; background:transparent; padding:5px 12px; border-radius:var(--dh-r-pill); font:600 12px/1.2 var(--dh-text); color:var(--dh-ink-2); cursor:pointer; transition:background .15s var(--dh-ease), color .15s var(--dh-ease), transform .1s var(--dh-ease); }
+body.dh .m13-seg button.on { background:var(--dh-page); color:var(--dh-ink); box-shadow:0 1px 2px rgba(15,23,48,.12); }
+body.dh .m13-seg button:active, body.dh .m13-slip .btn-sm:active { transform:scale(.97); }
+body.dh .m13-src { font:400 12.5px/1.45 var(--dh-text); color:var(--dh-ink-2); }
+body.dh .m13-src b { color:var(--dh-ink); font-variant-numeric:tabular-nums; }
+body.dh .m13-acts { display:inline-flex; gap:8px; margin-left:auto; }
+body.dh .m13-slip { white-space:nowrap; }
+body.dh .pay-table td.m13-rem { white-space:normal; min-width:140px; max-width:220px; }
+body.dh .m13-slip .btn-sm + .btn-sm { margin-left:4px; }
+body.dh .m13-slip .dh-dim { margin-left:6px; }
+body.dh .m13-slip .m13-done { color:var(--dh-green, var(--dh-navy-text)); }
+body.dh .dh-modal.wide.m13-modal { width:min(920px, 95vw); }
+body.dh .m13-prev tr.m13-warn td { background:var(--dh-red-soft); }
+body.dh .m13-problems { margin:0 0 12px; padding:10px 14px 10px 28px; border-radius:var(--dh-r-sm); background:var(--dh-red-soft); color:var(--dh-red); font:600 12.5px/1.5 var(--dh-text); }
+
 /* ── 14 · reduced motion ─────────────────────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   body.dh *, body.dh *::before, body.dh *::after { transition:none !important; animation:none !important; }

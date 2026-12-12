@@ -67,6 +67,10 @@ function makeSheet(name, grid) {
           grid[row - 1][col - 1] = v;
           return rng;
         },
+        clearContent: () => {                         // A425 — blanks the cells, keeps the rows (as Sheets does)
+          for (let r = 0; r < nRows; r++) { const dst = grid[row - 1 + r]; if (dst) for (let c = 0; c < nCols; c++) dst[col - 1 + c] = ''; }
+          return rng;
+        },
         setFontWeight: () => rng,
         setNumberFormat: () => rng,
         setBackground: () => rng
