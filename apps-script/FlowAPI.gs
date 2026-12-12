@@ -10825,7 +10825,9 @@ function createPaymentRequest(p) {
     // validated against it and downgraded to 'Custom' on a mismatch instead of overwriting money.
     poTotalSnap = rem ? rem.amount : _poPayablePHP(poNo);
     poPaidSnap = rem ? rem.paid : 0;
-    portion = _prCoherentPortion(p.paymentPortion, amount, rem);
+    // A426 — measured in the currency the amount is in (cap = the USD balance on a USD order). Against `rem`
+    // (pesos) a full USD payment never matched and was always saved as 'Custom' ("Partial").
+    portion = _prCoherentPortion(p.paymentPortion, amount, cap);
   } else {
     if (!p.payee) return { success: false, message: 'Payee is required.' };
     if (amount <= 0) return { success: false, message: 'Amount must be greater than zero.' };
@@ -10961,7 +10963,7 @@ function updatePaymentRequest(p) {
     set['Amount'] = amt;
     set['Currency'] = upCur;
     set['Amount (PHP) Est'] = _poEstPHPFor(r['PO No'], amt, upCur);   // A325 — it went stale on every edit
-    set['Payment Portion'] = _prCoherentPortion(p.paymentPortion, amt, rem);
+    set['Payment Portion'] = _prCoherentPortion(p.paymentPortion, amt, upCap);   // A426 — in the request's own currency
     set['PO Total (PHP)'] = rem ? rem.amount : _poPayablePHP(r['PO No']);
     set['PO Paid Before (PHP)'] = rem ? rem.paid : 0;
   } else if (p.amount !== undefined) {
