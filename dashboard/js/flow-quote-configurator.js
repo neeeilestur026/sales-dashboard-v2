@@ -124,6 +124,8 @@ function qcInit(opts) {
   qcAddRow();
   if (qcRole === 'admin' || qcRole === 'director') qcLoadInventory();
   qcRenderTotals();
+  const sec = document.getElementById('qcCreate');       // A424 — opened before the page had started: load the picker now
+  if (sec && sec.hasAttribute && !sec.hasAttribute('hidden')) qcEnsureClientPick();
 }
 
 /* Show/hide the create half. Collapsed on a plain visit so the history is the landing view; opened by
@@ -1841,19 +1843,46 @@ let qcPickFor = '';             // 'new' (by hand) · 'pr' (a request on no clie
 let qcPrClientNo = null;        // the request's own client on the ?fromPR path; null until the request is read
 let qcPickLoading = null;
 const QC_PICK_FILLS = ['qcAddress', 'qcAttention', 'qcDesignation', 'qcEmail', 'qcPlantSite'];
-function qcEnsureClientPick() {
-  if (!qcPickLoading) qcPickLoading = qcLoadClientPick().catch(() => { /* the builder stays as it was */ });
+/* A424 — Gerald, 12 Dec 2026: the builder said "Choose the client from your Client Book" with no picker on screen, so the
+   quotation could not be saved at all. New Quotation answers before the page has finished starting (qcInit waits for the
+   inventory), and a load that ran then saw no role, skipped the picker and was kept for the page's life — as was a load
+   whose read dropped. Now the role comes from the session when qcInit has not run yet, a load that mounted nothing is
+   tried again on the next ask, and the server's needClient reads the book again (force: it is 204 or later). */
+function qcEnsureClientPick(force) {
+  if (qcPick) return Promise.resolve();
+  if (!qcPickLoading || force) {
+    const run = qcLoadClientPick(force).catch(() => { /* the builder stays as it was */ });
+    qcPickLoading = run;
+    run.then(() => { if (!qcPick && qcPickLoading === run) qcPickLoading = null; });
+  }
   return qcPickLoading;
 }
-async function qcLoadClientPick() {
-  if (qcPick || qcRole !== 'sales' || typeof cpMount !== 'function' || typeof cpLoadBook !== 'function') return;
+function qcPickRole() {
+  if (qcRole) return qcRole;
+  try { return String((JSON.parse(localStorage.getItem('session') || '{}') || {}).role || ''); } catch (e) { return ''; }
+}
+async function qcLoadClientPick(force) {
+  if (qcPick || qcPickRole() !== 'sales' || typeof cpMount !== 'function' || typeof cpLoadBook !== 'function') return;
   const row = document.getElementById('qcClientPickRow');
   if (!row) return;
-  const book = await cpLoadBook();
+  const book = await cpLoadBook({ force: !!force });
   if (!book.ok || qcPick) return;
   qcPick = cpMount(row, { inputId: 'qcClientNo', clients: book.clients, lists: book.lists, what: 'quotation',
     onPick: qcClientPicked, submitId: 'qcFinalizeBtn', whyId: 'qcClientWhy' });
+  if (!qcPick) return;
+  const cust = document.getElementById('qcCustomer');           // A424 — a customer typed (or filled in by the browser)
+  if (cust && cust.addEventListener) cust.addEventListener('change', () => qcPickTyped(true));   // that is a book client: chosen
   qcSyncClientPick();
+}
+/** A424 — the Customer box names exactly one client in the rep's book (its name or another spelling, any case): choose
+ *  it. Quiet on the box's change; at save time it says so, so the rep sees the book's spelling before the PDF is made. */
+function qcPickTyped(quiet) {
+  if (!qcPick || qcPickFor !== 'new' || qcPick.value() || qcPick.isHidden()) return false;
+  const typed = String((document.getElementById('qcCustomer') || {}).value || '').trim();
+  if (!typed || !qcPick.suggest(typed)) return false;
+  const c = qcPick.client() || {};
+  if (!quiet) qcMsg('Chosen from your Client Book: ' + c.company + '. Check the client, then press ' + qcFinalizeLabel() + ' again.', true);
+  return true;
 }
 /** What the picker does for the quotation on screen now. */
 function qcSyncClientPick() {
@@ -1861,7 +1890,7 @@ function qcSyncClientPick() {
   const fresh = !qcQuotationNo && qcMode !== 'document';
   const cfg = (typeof qCfg !== 'undefined' && qCfg) || {};
   qcPickFor = !fresh ? '' : !qcFromPr ? 'new' : (qcPrClientNo === '' ? 'pr' : '');
-  if (qcPickFor === 'new') qcPick.setMode({ hidden: false, required: cpRequired(qcRole, cfg), label: 'Client', hint: '' });
+  if (qcPickFor === 'new') qcPick.setMode({ hidden: false, required: cpRequired(qcPickRole(), cfg), label: 'Client', hint: '' });
   else if (qcPickFor === 'pr') qcPick.setMode({ hidden: false, required: false, label: 'Put this request on a client',
     hint: qcFromPr + ' is not on a client in your Client Book yet. Choosing one keeps the request and this quotation with it.' });
   else qcPick.setMode({ hidden: true, required: false });
@@ -1895,8 +1924,12 @@ function qcClientParam() {
 }
 /** The server still asked for the client (needClient): say it at the picker, and at the top of the builder. */
 async function qcNeedClient(message) {
-  await qcEnsureClientPick();
-  if (qcPick) { qcPickFor = 'new'; qcPick.showError(message, true); }
+  await qcEnsureClientPick(true);                         // A424 — the picker never loaded: read the book now
+  if (qcPick) {
+    qcPickFor = 'new';
+    if (qcPickTyped()) return;                            // the customer typed is a book client: chosen, press again
+    qcPick.showError(message, true);
+  }
   qcMsg(message, false);
 }
 
@@ -1909,6 +1942,7 @@ async function qcFinalize() {
   const btn = document.getElementById('qcFinalizeBtn');
   if (!val('qcNo').trim()) { qcMsg('Quotation No is required — it is your own code' + (qcNoSuggestOn() ? ' (a suggestion is filled in when the server can make one).' : ', not auto-generated.'), false); return; }
   if (!val('qcSubject').trim()) { qcMsg('Subject is required — it prints on the document.', false); return; }
+  if (!qcQuotationNo && qcPick && qcPick.isRequired() && qcPickTyped()) return;             // A424 — the customer typed is a book client
   if (!qcQuotationNo && qcPick && !qcPick.check()) { qcMsg(CP_MISSING, false); return; }   // A407 — the client, from the rep's book
   if (!qcFromPr && !val('qcCustomer').trim()) { qcMsg('Customer is required.', false); return; }
   const priced = qcItems.filter(i => (i.itemNo || i.itemName));

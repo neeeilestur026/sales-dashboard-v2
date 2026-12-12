@@ -470,11 +470,15 @@ function flowItemCardHref(itemId, itemNo, itemName) {
   return 'item-book.html?' + (itemId ? 'id=' + encodeURIComponent(itemId) : 'no=' + encodeURIComponent(itemNo || 'N/A') + '&name=' + encodeURIComponent(itemName || ''));
 }
 
+/* A424 — a version read that failed is not remembered: the next ask reads again. It was kept for the page's life, so one
+   dropped read hid every version-gated feature (the quotation builder's Client Book picker) until a reload. */
 function flowVersionAtLeast(n) {
   if (!_flowVerPromise) {
-    _flowVerPromise = fetchFlow('getVersion')
+    const p = fetchFlow('getVersion')
       .then(r => (r && r.success) ? flowNum(r.version) : 0)
       .catch(() => 0);
+    _flowVerPromise = p;
+    p.then(v => { if (!v && _flowVerPromise === p) _flowVerPromise = null; });
   }
   return _flowVerPromise.then(v => v >= n);
 }
