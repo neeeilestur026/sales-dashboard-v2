@@ -680,6 +680,7 @@ SECURED_ACTIONS = [
     "verifyReturnToSales", "voidCollection", "voidInvoice", "retireDuplicateReceivables",
     "removeReceivable",   # A342
     "restateAPPaid",   # A372 — a director correction
+    "setOrderMode", "setPeriodLock",   # A426 — the director: an order's way, the month lock
     "archiveSupplierBookSupplier", "getSupplierBook", "importSupplierBookHistory", "importSupplierBookList", "mergeSupplierBookSupplier", "saveSupplierBookSupplier",   # A374 — the supplier list
     # A316 — the warehouse scanner (dashboard/scan.html)
     "dispatchByScan", "linkBarcode", "receiveByScan", "saveScanCount", "uploadScanPhoto", "setItemTracking", "registerAssets", "returnByScan", "ensureItemLabels", "logLabelPrint", "getScanContext", "getScanLookup", "getLabels", "getStockInOptions", "getScanPhotos", "createItemByScan", "saveAccount", "saveAccountRule", "resolveBooksInboxItem", "getBooksCoverage", "syncBooks", "ingestBookEvents", "getBooksStatus", "getAccounts", "getAccountRules", "getTaxCodes", "getGLEntries", "getGLTrialBalance", "getBooksInbox", "recordFieldCollection", "recordNotCollected", "acknowledgeFieldCollection", "undoFieldCollection", "uploadCollectionPhoto", "getCollectorQueue", "getFieldCollectionNotices",

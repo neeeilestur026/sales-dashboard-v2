@@ -648,7 +648,19 @@ var SCHEMA = {
   SalesPlan: ['Owner', 'Year', 'Annual Target', 'Month Split JSON', 'Tier Targets JSON', 'Note', 'Created By', 'Created At', 'Updated By', 'Updated At'],
   SalesPlanAccounts: ['Owner', 'Year', 'Client No', 'Company', 'Tier', 'Target', 'Focus', 'Status', 'Updated By', 'Updated At'],
   SalesOpps: ['Opp No', 'Owner', 'Source', 'Record No', 'Client No', 'Company', 'Project', 'Category', 'Value', 'Stage', 'Probability', 'Expected Close',
-              'Decision Maker', 'Next Action', 'Next Action Date', 'Notes', 'Client Ref', 'Created By', 'Created At', 'Updated By', 'Updated At', 'Closed At', 'Archived At']
+              'Decision Maker', 'Next Action', 'Next Action Date', 'Notes', 'Client Ref', 'Created By', 'Created At', 'Updated By', 'Updated At', 'Closed At', 'Archived At'],
+  /* A426 — order to collection. SIDE SHEETS ONLY: no existing sheet changes width, so every old row keeps its
+     shape and switching o2c off leaves nothing half-read. OrderMode is append-only (the last row per order wins).
+     O2CReceipts: how each receiving of a new order was costed (the advances it used and the rest at the day's
+     rate). InvoiceCost: where each invoice line's units came from (the order's own lots, the shelf, or not yet
+     received = an estimate). CostAdjustments: an estimate settled by the receipt that followed. */
+  OrderMode: ['SO No', 'Mode', 'Set By', 'Set At', 'Note'],
+  O2CReceipts: ['MR No', 'PO No', 'SO No', 'Date', 'Currency', 'FC Value', 'Advance FC', 'Advance PHP', 'Rest FC', 'Rate', 'Rate From',
+                'Cost PHP', 'Shipment ID', 'Status', 'Created By', 'Created At'],
+  InvoiceCost: ['INV No', 'Line', 'SO No', 'Item ID', 'Qty', 'From Order Qty', 'From Stock Qty', 'Estimated Qty', 'Purchase Cost',
+                'Charges Cost', 'Estimated Cost', 'Cost', 'Lots JSON', 'DR No', 'Created At'],
+  CostAdjustments: ['Adj No', 'SO No', 'INV No', 'Line', 'Item ID', 'MR No', 'Qty', 'Estimated Unit', 'Actual Purchase Unit',
+                    'Actual Charges Unit', 'Difference', 'Status', 'Created By', 'Created At']
 };
 
 // ── Chart of Accounts (seeded) ───────────────────────────────────────────────
@@ -916,6 +928,7 @@ var _SECURED = {
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334
   removeReceivable: 1,                                                  // A342 — a director correction
   restateAPPaid: 1,                                                     // A372 — a director correction
+  setOrderMode: 1, setPeriodLock: 1,                                    // A426 — the director: an order's way, the month lock
   dispatchByScan: 1, linkBarcode: 1, receiveByScan: 1, saveScanCount: 1,   // A316
   uploadScanPhoto: 1, setItemTracking: 1, registerAssets: 1, returnByScan: 1, ensureItemLabels: 1, logLabelPrint: 1,   // A318
   createItemByScan: 1,   // A319
@@ -1017,6 +1030,7 @@ function _dispatch(params) {
   _ROWS_MEMO = MUTATIONS[action] ? null : {};      // AS-2 — reads memoise each tab for this execution
   _BOOKS_CFG = _BOOKS_ACCTS = _BOOKS_PERIODS = _BOOKS_EVX = _BOOKS_IBX = null;   // A320 — the books caches live for one call
   _SG_CFG = null; _SG_INTERNAL = false;           // A331 — the safeguard switches are read once per call
+  _O2C_CFG = _O2C_MODES = null;                  // A426 — the order-to-collection switches and order ways, once per call
   try {
     var handler = HANDLERS[action];
     if (!handler) return _json({ success: false, message: 'Unknown action: ' + action });
@@ -4905,9 +4919,11 @@ function deleteQuotation(p) {
 // ════════════════════════════════════════════════════════════════════════════
 function getSalesOrders() {
   var items = _rows('SalesOrderItems');
-  return { success: true, data: _rows('SalesOrders').map(function (s) {
+  var o2cOn = _o2cOn(), o2cModes = o2cOn ? _o2cModes() : {};   // A426 — each order's way, only while the switch is on
+  return { success: true, o2c: o2cOn || undefined, data: _rows('SalesOrders').map(function (s) {
     var its = items.filter(function (r) { return String(r['SO No']) === String(s['SO No']); });
     return {
+      orderWay: o2cOn ? (o2cModes[String(s['SO No']).trim()] === 'new' ? 'new' : 'legacy') : undefined,
       soNo: String(s['SO No']), quotationNo: s['Quotation No'], date: s['Date'], customer: s['Customer'],
       status: s['Status'], total: _num(s['Total']), createdBy: s['Created By'], createdAt: s['Created At'],
       supplierType: s['Supplier Type'] || '', rowIndex: s.rowIndex,
@@ -5080,7 +5096,8 @@ function _sgResolve(problems, p, action, refNo) {
   var reason = String((p && p.overrideReason) || '').trim();
   if (reason.length < 10) {
     return { success: false, needsReason: problems.map(function (x) { return x.rule; }).join(','),
-      problems: problems.map(function (x) { return { rule: x.rule, ref: x.ref || refNo || '', expected: x.expected, entered: x.entered, message: x.message }; }),
+      problems: problems.map(function (x) { return { rule: x.rule, ref: x.ref || refNo || '', expected: x.expected, entered: x.entered,
+                                                     kind: x.kind || undefined, message: x.message }; }),   // A426 kind: 'text' is not money
       message: problems.map(function (x) { return x.message; }).join(' ') +
                ' To save anyway, give the reason (at least 10 characters); it is recorded.' };
   }
@@ -5221,9 +5238,11 @@ function createSalesOrder(p) {
   _registerClient(p.customer);   // A193 — pin the spelling before it names a folder
   _adoptSoDocs(no);              // A193 — pull the quotation/PR documents out of _Pre-Sales Order
   _refStore('createSalesOrder', p.clientRef, no);
+  var o2cWay = _o2cMarkCreated(no, p);   // A426 — created on or after the cutover: recorded the new way
   var wonQ = '';
   try { wonQ = _soLinkQuote(no, p.quotationNo, p.actorName || p.createdBy); } catch (e) { wonQ = ''; }   // A407 — never block the order
-  return { success: true, soNo: no, vatType: sgVat, quotationNo: wonQ || String(p.quotationNo || ''), quoteWon: !!wonQ, message: 'Sales Order created.' };
+  return { success: true, soNo: no, vatType: sgVat, quotationNo: wonQ || String(p.quotationNo || ''), quoteWon: !!wonQ,
+           orderWay: o2cWay || undefined, message: 'Sales Order created.' };
 }
 
 /** Create a Shipment row for a Sales Order if one doesn't already exist (keyed by SO No). */
@@ -6824,7 +6843,10 @@ function voidInvoice(p) {
      writes no inventory), so voiding one puts nothing back. Without this its one '(migrated)' line
      became a new Inventory row "Migrated legacy sales" with a balance of 1. */
   var voidMigrated = String(inv['Created By'] || '').indexOf('Migrated') === 0;
-  var voidLines = _rows('InvoiceItems').filter(function (it) { return !voidMigrated && String(it['INV No']) === String(p.invNo); });
+  /* A426 — an invoice costed from its order's own units (InvoiceCost) puts back exactly what it took, at the value
+     it took it at (_o2cRestoreInvoice below); the line-by-line return is for every other invoice. */
+  var voidO2c = _rows('InvoiceCost').filter(function (c) { return String(c['INV No']) === String(p.invNo); });
+  var voidLines = _rows('InvoiceItems').filter(function (it) { return !voidMigrated && !voidO2c.length && String(it['INV No']) === String(p.invNo); });
   /* A387 — strict: the stock goes back to the row each line carries, which is the row it was costed from. A line
      with no such row (older invoices) is matched the strict way; one that cannot be placed comes back in needsItem,
      answered with lineItems { lineNo: itemId | 'skip' } — and 'skip' only for a line that cost nothing (COGS 0),
@@ -6847,6 +6869,7 @@ function voidInvoice(p) {
       _applyInventory(_normItemNo(it['Item No']), it['Item Name'], _num(it['Qty']), null, null, null,
         vSt ? _ibEnsureId(vSt.row) : it['Item ID']);
     });
+  if (voidO2c.length) _o2cRestoreInvoice(p.invNo, voidO2c);
 
   var arSh = _sheet('ARAging');
   ars.sort(function (a, b) { return b.rowIndex - a.rowIndex; }).forEach(function (a) {
@@ -6859,6 +6882,7 @@ function voidInvoice(p) {
     String(p.reason) + ' — voided by ' + (p.actorName || 'unknown') + ' on ' + _dateStr(_now()));
 
   _booksSyncInvoice(p.invNo, _dateStr(_now()), p.actorName);   // A320 — a reversal dated today, at the original COGS
+  if (_o2cIsNew(inv['SO No'])) _o2cRefreshSafe(inv['SO No']);    // A426
   return { success: true, invNo: p.invNo, arRemoved: ars.length,
     message: 'Invoice ' + p.invNo + ' voided — stock restored, receivable removed and the journal cleared.' };
 }
@@ -8342,6 +8366,20 @@ function createReceiving(p) {
     }
   }
 
+  /* A426 — with the order-to-collection switch on (books off), a receipt is costed by the books engine's
+     rule (_o2cReceiptBasis): what was paid by the day the goods arrived at the pesos paid, the rest at
+     that day's rate. Never a fraction of what happens to be paid, never ₱0. And a PO that is not Approved
+     is received only with a recorded reason (Neil, 12 Dec). */
+  var _o2 = !_bk && _o2cOn() && !!p.poNo, _o2PO = null, _o2Rate = null, _o2Problems = [];
+  if (_o2) {
+    _o2PO = _o2cPO(p.poNo);
+    _o2Rate = _o2cReceiptRate(_o2PO, p);
+    if (!(_o2Rate.rate > 0)) return { success: false, message: 'Enter the exchange rate on the day the goods were received.' };
+    var _o2St = String((_o2PO && _o2PO['Status']) || '').trim();
+    if (_o2PO && _o2St !== 'Approved') _o2Problems.push({ rule: 'unapprovedPO', ref: String(p.poNo), expected: 'Approved', entered: _o2St || 'no status', kind: 'text',
+      message: p.poNo + ' is ' + (_o2St || 'not approved') + ', not Approved.' });
+  }
+
   // Authoritative bases: PO total (FC) and AP paid (PHP) for this PO.
   var poTotalFC = _poTotalFC(p.poNo) || (function () {
     var t = 0; items.forEach(function (it) { t += _num(it.price) * _num(it.qty); }); return t;
@@ -8362,14 +8400,14 @@ function createReceiving(p) {
 
   // A145: receiving costs inventory from AP Paid (PHP). If nothing is paid yet, every unit lands at ₱0 —
   // a silent zero cost basis that then books COGS 0 on the invoice. Refuse unless explicitly confirmed.
-  if (p.poNo && !(paidPHP > 0) && !p.confirmUnpaid && !_bk) {   // A320: with the books on, unpaid goods are a payable
+  if (p.poNo && !(paidPHP > 0) && !p.confirmUnpaid && !_bk && !_o2) {   // A426: costed at the PO, never ₱0   // A320: with the books on, unpaid goods are a payable
     return { success: false, unpaid: true,
       message: 'No AP payment recorded for ' + p.poNo + ' yet — receiving now would set a ₱0 landed cost. Record the payment in AP Aging first, or confirm to proceed with a ₱0 cost basis.' };
   }
   /* A158 — the same trap one step along: a PARTIAL payment costs every unit at that fraction. A 30%
      deposit books the goods at 30% of their true cost, the invoice then books COGS at 30%, and the
      gross margin reads ~70 points too high. Only the exactly-zero case warned before. */
-  if (p.poNo && paidPHP > 0 && !p.confirmPartialPay && !_bk) {
+  if (p.poNo && paidPHP > 0 && !p.confirmPartialPay && !_bk && !_o2) {
     var apAmt = _rows('APAging').filter(function (a) { return String(a['PO No'] || '') === String(p.poNo); })
       .reduce(function (s, a) { return s + _num(a['Amount (PHP)']); }, 0);
     if (apAmt > 0 && paidPHP < apAmt - 0.005) {
@@ -8401,6 +8439,12 @@ function createReceiving(p) {
     }), 'receive');
     if (_ibRc.needs.length) return _ibNeedsReply(_ibRc.needs, 'receiving');
   }
+  if (_o2) {   // A426 — the last check before anything is written
+    var _o2Dates = _o2cDateProblems('receiving', p);
+    if (_o2Dates.refuse) return { success: false, message: _o2Dates.refuse };
+    var _o2Block = _o2cResolve(_o2Problems.concat(_o2Dates.problems), p, 'createReceiving', String(p.poNo || ''));
+    if (_o2Block) return _o2Block;
+  }
 
   var no = p.mrNo || _nextNumber('MaterialsReceiving', 1, 'MR');
   // SO No (13th col) comes from the PO so receiving joins back to its sales order.
@@ -8429,6 +8473,11 @@ function createReceiving(p) {
     var _bkLocalVat = (_bkCur === 'PHP' && vat > 0) ? _cents(vat) : 0;
     _bkTotal = _pesos(_bkBasis.totalC - _bkLocalVat);
   }
+  var _o2Basis = null, _o2New = _o2 && _o2cIsNew(rcSoNo);
+  if (_o2) {   // A426 — the same per-unit split the books use, from _o2cReceiptBasis
+    _o2Basis = _o2cReceiptBasis(p.poNo, Math.round(rcFC * 100) / 100, p.date || _now(), _o2Rate.rate, no);
+    _bkTotal = _o2Basis.total;
+  }
   items.forEach(function (it, idx) {
     var unitPriceFC = _num(it.price);
     var qty = _num(it.qty);
@@ -8452,7 +8501,10 @@ function createReceiving(p) {
     // Final inventory cost = landed (PHP); add the received quantity.
     // A145: normalize the key so N/A-ish codes hit the same row _ensureInventoryStock/_findInventory use.
     // A159: itemId (description as fallback) — without it every no-code receipt blended into one row.
-    if (!rcDone) _applyInventory(_normItemNo(it.itemNo), it.itemName, qty, purchasePHP, shipPerUnit, 'PHP', rcId);
+    /* A426 — on a new order, units that settle an invoice already issued beyond what was received have left
+       already: they are costed onto that invoice (CostAdjustments) and never enter stock. */
+    var rcSettled = (_o2New && rcId && !rcDone) ? _o2cSettleEstimates(rcSoNo, rcId, no, qty, purchasePHP, shipPerUnit, p.actorName || p.receivedBy) : 0;
+    if (!rcDone && qty - rcSettled > 0) _applyInventory(_normItemNo(it.itemNo), it.itemName, qty - rcSettled, purchasePHP, shipPerUnit, 'PHP', rcId);
     purchaseTot += purchasePHP * qty;
     shipTot += shipPerUnit * qty;
     receivedFC += unitPriceFC * qty;
@@ -8468,6 +8520,12 @@ function createReceiving(p) {
     { account: ACC.CASH, credit: shipTot + vatAlloc, memo: 'Shipping + VAT for ' + no }
   ]);
   _refStore('createReceiving', p.clientRef, no);
+  if (_o2) {   // A426 — how this receipt was costed, so the next receipt of the PO does not use the same payments twice
+    _append('O2CReceipts', [no, String(p.poNo), rcSoNo, p.date || _now(), _o2cPOCurrency(_o2PO), _o2cR2(rcFC), _o2Basis.advFC, _o2Basis.advPHP,
+      _o2Basis.restFC, _o2Rate.rate, _o2Rate.from, _o2Basis.total, String(p.shipmentId || ''), _o2Basis.provisional ? 'Provisional' : 'Final',
+      String(p.actorName || p.receivedBy || ''), _now()]);
+    if (_o2New) { _o2cPostAdjJournal(no, p.date || _now()); _o2cRefreshSafe(rcSoNo); }
+  }
   if (p.poNo) { try { _scanClearCount(p.poNo); } catch (e) {} }   // A316 — a warehouse count is used up once received
   if (_bk) {   // A320 — the books
     _docMetaSet('Receiving', no, { receiptRate: _bkCur !== 'PHP' ? _bkRate : undefined, importEntryNo: p.importEntryNo, importReleaseDate: p.importReleaseDate,
@@ -9500,6 +9558,7 @@ function createInvoice(p) {
      order's total. Problems are collected here and resolved once, just before the number is taken. */
   var sgProblems = [];
   var sgSo = p.soNo ? _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === String(p.soNo); })[0] : null;
+  var _o2New = _o2cIsNew(p.soNo);   // A426 — a new order is costed from its own receipts, and a second invoice is normal
   if (_sgOn() && sgSo && !_sgSameClient(p.customer, sgSo['Customer'])) {
     return _sgRefuse('This invoice is for ' + p.customer + ' but ' + p.soNo + ' is ' + sgSo['Customer'] + '. An invoice goes to its sales order\'s customer.');
   }
@@ -9527,7 +9586,7 @@ function createInvoice(p) {
 
   /* A158 — issuing more than is on hand booked full COGS while _applyInventory clamped the balance at
      zero, so the shortfall simply disappeared and the Inventory ledger and sheet diverged for good. */
-  if (!p.confirmShort) {
+  if (!p.confirmShort && !_o2New) {   // A426 — a new order's plan below says where every unit comes from instead
     var short = [];
     items.forEach(function (it, i) {
       /* A276 — a hire line's quantity is a number of DAYS. Comparing it with an on-hand balance asks
@@ -9549,7 +9608,7 @@ function createInvoice(p) {
   }
 
   /* A158 — an SO invoiced twice creates a second full AR row, so the customer appears to owe it twice. */
-  if (p.soNo && (_sgOn() || !p.confirmReinvoice)) {
+  if (p.soNo && !_o2New && (_sgOn() || !p.confirmReinvoice)) {   // A426 — on a new order a further invoice is normal
     var prior = _rows('Invoices').filter(function (v) {
       return String(v['SO No'] || '') === String(p.soNo) && String(v['Voided'] || '') !== 'true';
     });
@@ -9559,7 +9618,10 @@ function createInvoice(p) {
           ' (' + prior.map(function (v) { return v['INV No']; }).join(', ') + ').';
       // A331 — a second invoice on one order is a reasoned decision (a down payment's balance, a
       // progress billing), not a yes/no click.
-      if (_sgOn()) sgProblems.push({ rule: 'reinvoice', ref: String(p.soNo), expected: priorTotal, entered: prior.length + 1, message: priorMsg });
+      /* A426 — the figures are words: this rule counts invoices, and a bare number was shown as money ("Entered ₱2.00"). */
+      if (_sgOn()) sgProblems.push({ rule: 'reinvoice', ref: String(p.soNo), kind: 'text',
+        expected: prior.length + ' invoice' + (prior.length === 1 ? '' : 's') + ' so far (' + priorTotal.toFixed(2) + ' billed)',
+        entered: 'invoice no. ' + (prior.length + 1), message: priorMsg });
       else return { success: false, needsConfirm: 'alreadyInvoiced', priorInvoices: prior.length, priorTotal: priorTotal,
         message: priorMsg + ' Issue another?' };
     }
@@ -9605,6 +9667,10 @@ function createInvoice(p) {
     if (_rateIn === 0 && _vatType !== 'VAT-0' && _vatType !== 'VAT-EX') return { success: false, message: 'A 0% invoice must say whether it is zero-rated or VAT-exempt.' };
     if (_rateIn > 0 && _vatType && _vatType !== 'VAT-12') return { success: false, message: 'A zero-rated or exempt invoice carries 0% VAT.' };
   }
+  /* A426 — before the reasons are asked: where each goods line of a new order comes from (its own lots, the
+     shelf, or not received yet), and the date rules for every invoice while o2c is on. */
+  var _o2Pre = _o2cInvoicePre(p, items, sgSo, _o2New, _ibIv, _kindOf);
+  if (_o2Pre.refuse) return { success: false, message: _o2Pre.refuse };
   if (_sgOn()) {
     // the revenue this invoice will carry (not the deposit), worked out before anything is written
     var sgRevenue = 0;
@@ -9619,12 +9685,16 @@ function createInvoice(p) {
           message: 'This invoice bills ' + sgRevenue.toFixed(2) + ' before VAT, but ' + p.soNo + ' has ' + sgLeft.toFixed(2) +
                    ' left of its ' + sgOrder.toFixed(2) + ' (' + sgBilled.toFixed(2) + ' already invoiced).' });
       }
-      var sgSame = sgLive.filter(function (v) { return _sgSameClient(v['Customer'], p.customer) && Math.abs(_num(v['Total Sales']) - sgRevenue) < 0.01; });
+      var sgSame = _o2New ? [] : sgLive.filter(function (v) { return _sgSameClient(v['Customer'], p.customer) && Math.abs(_num(v['Total Sales']) - sgRevenue) < 0.01; });   // A426: a new order checks the delivery instead
       if (sgSame.length) sgProblems.push({ rule: 'duplicateInvoice', ref: String(p.soNo), expected: 'a new amount', entered: Math.round(sgRevenue * 100) / 100,
         message: 'Invoice ' + sgSame.map(function (v) { return v['INV No']; }).join(', ') + ' already bills ' + p.customer + ' ' + sgRevenue.toFixed(2) + ' on ' + p.soNo + '.' });
     }
+    sgProblems = sgProblems.concat(_o2Pre.problems);   // A426 — one dialog for every reason this save needs
     var sgBlock = _sgResolve(sgProblems, p, 'createInvoice', String(p.soNo || p.invNo || ''));
     if (sgBlock) return sgBlock;
+  } else {
+    var _o2Block = _o2cResolve(_o2Pre.problems, p, 'createInvoice', String(p.soNo || p.invNo || ''));
+    if (_o2Block) return _o2Block;
   }
   var no = p.invNo || _nextNumber('Invoices', 1, 'INV');
   var totalCOGS = 0, zeroCogsLines = 0, ambiguousLines = 0;
@@ -9670,6 +9740,8 @@ function createInvoice(p) {
     if (ivStep && ivStep.none) notStockLines++;
     var landed = inv ? _num(inv['Landed Cost/Unit']) : 0;
     var lineCOGS = qty * landed;
+    var o2pl = _o2Pre.plan ? _o2Pre.plan.lines[i] : null;   // A426 — a new order's line costs what its own units cost
+    if (o2pl) { lineCOGS = o2pl.cost; landed = qty > 0 ? Math.round(o2pl.cost / qty * 10000) / 10000 : 0; }
     if (qty > 0 && !(landed > 0) && !(ivStep && ivStep.none)) zeroCogsLines++;   // A145: line issued with no cost basis → COGS 0
     totalCOGS += lineCOGS; goodsSales += lineSales;
     return [no, it.itemNo, it.itemName, qty, price, lineSales, landed, lineCOGS,
@@ -9696,6 +9768,8 @@ function createInvoice(p) {
     if (_kindOf(it) !== 'goods') return;
     var dSt = _ibIv ? _ibIv.steps[i] : null;
     if (dSt && dSt.none) return;                            // A387 — not a stock item: nothing to deduct
+    var o2l = _o2Pre.plan ? _o2Pre.plan.lines[i] : null;
+    if (o2l) { _o2cIssueLine(no, i + 1, p.soNo, o2l, p.drNo); return; }   // A426 — out at the cost it was costed at
     _applyInventory(_normItemNo(it.itemNo), it.itemName, -_num(it.qty), null, null, null,
       dSt ? _ibEnsureId(dSt.row) : it.itemId); // deduct stock
   });
@@ -9729,6 +9803,7 @@ function createInvoice(p) {
   // A278 — the same expression as the AR debit above, so the receivable and the ledger cannot drift.
   _append('ARAging', [arNo, no, p.soNo || '', p.customer, goodsSales + serviceSales + vat + depositTotal, 0, 'Unpaid', arDue, '', _now(), _now()]);
   _refStore('createInvoice', p.clientRef, no);
+  if (_o2New) _o2cRefreshSafe(p.soNo);   // A426 — the order's cost sheet reads its records
   if (_vatType || p.zeroRatingRef) _docMetaSet('Invoice', no, { vatType: _vatType || undefined, zeroRatingRef: p.zeroRatingRef }, p.actorName);
   _booksSyncInvoice(no, null, p.actorName);   // A320
   return { success: true, invNo: no, arNo: arNo, zeroCogsLines: zeroCogsLines, notStockLines: notStockLines,
@@ -11250,7 +11325,8 @@ function getSOCostDetails(p) {
       shippingCost: _num(r['Shipping Cost']), localCharges: _num(r['Local Charges']),
       deliveryToOffice: _num(r['Delivery to Office']), deliveryToClient: _num(r['Delivery to Client']),
       totalCOGS: _num(r['Total COGS']), grossProfit: _num(r['Gross Profit']),
-      source: r['Source'], createdAt: r['Created At'], rowIndex: r.rowIndex
+      source: r['Source'], createdAt: r['Created At'], rowIndex: r.rowIndex,
+      readOnly: String(r['Source'] || '') === 'Records (A426)' && _o2cIsNew(r['SO No']) ? true : undefined   // A426 — a read-out
     };
   }) };
 }
@@ -11514,6 +11590,9 @@ function previewReceivingReversal(p) {
 function reverseReceiving(p) {
   var pre = previewReceivingReversal(p);
   if (!pre.success) return pre;
+  /* A426 — a receipt whose units an invoice of its order already used cannot be undone under that invoice. */
+  var o2cUsed = _o2cOn() ? _o2cReceiptInUse(p.mrNo) : [];
+  if (o2cUsed.length) return { success: false, message: 'Invoice ' + o2cUsed.join(', ') + ' already used the goods of ' + p.mrNo + '. Void the invoice first, then reverse the receiving.' };
   if (!pre.canReverse) return { success: false, message: pre.message };
   if (!p.confirmReverse) {
     return { success: false, needsConfirm: 'reverseReceiving', preview: pre,
@@ -11532,6 +11611,11 @@ function reverseReceiving(p) {
   _rows('MaterialsReceiving').filter(function (m) { return String(m['MR No']) === String(p.mrNo); })
     .sort(function (a, b) { return b.rowIndex - a.rowIndex; }).forEach(function (m) { mrSh.deleteRow(m.rowIndex); });
   _booksSafe('MR:' + p.mrNo, function () { return _glWithdraw('MR:' + p.mrNo, _dateStr(_now()), 'receiving reversed', p.actorName); });   // A320
+  if (_o2cOn()) {   // A426 — the PO's payments are free for its next receipt again, and the order's cost sheet follows
+    _o2cMarkReceiptReversed(p.mrNo);
+    _removeJournal('O2CADJ', String(p.mrNo));
+    if (pre.soNo && _o2cIsNew(pre.soNo)) _o2cRefreshSafe(pre.soNo);
+  }
   return { success: true, mrNo: String(p.mrNo), reversed: pre.lines.length,
     valueRemoved: pre.valueRemoved, poNo: pre.poNo,
     message: 'Receiving ' + p.mrNo + ' reversed — ₱' + pre.valueRemoved.toFixed(2) +
@@ -11557,6 +11641,7 @@ function _deleteMigratedReceivingForSO(soNo) {
 function _writeMigratedRecordsForSO(cd, force) {
   var soNo = String(cd['SO No'] || '');
   if (!soNo) return { invoice: false, receiving: false };
+  if (_o2cIsNew(soNo)) return { invoice: false, receiving: false };   // A426 — a new order's cost sheet writes nothing
   var sales = _num(cd['Sales']), cogs = _num(cd['Total COGS']);
   var customer = cd['Customer'] || '(unknown)', date = cd['Date'] || _now();
   var hasReal = _soHasRealInvoice(soNo);
@@ -11659,6 +11744,7 @@ function backfillMigratedRecords(p) {
   cds.forEach(function (c) {
     var soNo = String(c['SO No'] || '');
     if (!soNo) { skipped++; return; }
+    if (_o2cIsNew(soNo)) { skipped++; return; }   // A426 — a new order's cost sheet is a read-out: never a migrated invoice
     _setSoSupplierType(soNo, c['COGS Type']);   // auto-match the Intl/Local label from the cost type
     var sales = _num(c['Sales']), cogs = _num(c['Total COGS']);
     var customer = c['Customer'] || '(unknown)', date = c['Date'] || _now();
@@ -11709,6 +11795,10 @@ function saveSOCostDetails(p) {
   var c = (typeof p.record === 'string') ? JSON.parse(p.record || '{}') : (p.record || p);
   var soNo = c.soNo != null ? String(c.soNo) : '';
   if (!soNo) return { success: false, message: 'SO No is required.' };
+  /* A426 — a new order's cost is read from its receivings, invoices and payments; its cost sheet is a read-out
+     and writing it by hand would count the cost twice. */
+  if (_o2cIsNew(soNo)) return { success: false, readOnly: true,
+    message: soNo + ' is recorded the new way: its cost sheet is read from its receivings, invoices and payments and cannot be edited by hand.' };
   var cogsType = String(c.cogsType || 'local');
   // Recompute Total COGS from the components (international includes shipping/bank/duties/local).
   var totalCOGS = _num(c.purchaseOfGoods) + _num(c.deliveryToOffice) + _num(c.deliveryToClient);
@@ -18529,6 +18619,7 @@ var _MODULE_MAP = {
   retireDuplicateReceivables: ['AR Aging', 'Duplicates retired'],   // A334
   removeReceivable: ['AR Aging', 'Receivable removed'],   // A342
   restateAPPaid: ['AP Aging', 'Paid restated'],   // A372
+  setOrderMode: ['Sales Order', 'Way changed'], setPeriodLock: ['Month check', 'Month lock'],   // A426
   convertWebRequest: ['Website request', 'Pricing request made'],    // A338
   setWebRequestStatus: ['Website request', 'Status changed'], eraseWebRequest: ['Website request', 'Personal data erased'],
   peSaveTables: ['Pricing engine', 'Tables saved'], peSetApprovalCode: ['Pricing engine', 'Approval code set'],   // A340
@@ -22168,12 +22259,13 @@ function _periodStatus(period) {
 /** True when a document dated `date` may still be created or changed. Only enforced while the Books
  *  are switched on (shadow or on); with the engine off nothing is ever refused. */
 function _periodOpen(date) {
-  if (!_booksOn()) return true;
+  if (!_booksOn()) return _o2cPeriodOpen(date);   // A426 — the month lock (off unless o2cMonthLock), on this same Periods sheet
   var d = _dateStr(date);
   if (!d) return true;
   return _periodStatus(_periodOf(d)) !== 'Closed';
 }
 function _periodRefusal(date) {
+  if (!_booksOn()) return _o2cPeriodRefusal(date);   // A426
   return { success: false, periodClosed: true,
     message: _periodOf(date) + ' is closed in the books. Record the correction in the open month (a credit memo, or void and re-create), or ask accounting to reopen ' + _periodOf(date) + '.' };
 }
@@ -23786,8 +23878,747 @@ function peGetRecord(p) {
            tablesVersion: _num(x['Table Version']), inputs: _peJson(x['Inputs JSON']), result: _peJson(x['Result JSON']), savedAt: _webIso(x['Saved At']) };
 }
 
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+//  A426 · ORDER TO COLLECTION — new orders are recorded from their own documents (Neil, 12 Dec 2026)
+//
+//  WHY. 111 of the 117 real invoices on live were written by the cost sheet (one "Migrated legacy sale"
+//  line carrying the order's whole cost), and the few made through the forms took their cost from a
+//  running average per stock item (two orders of one item mixed their costs) and from the pesos already
+//  paid (goods received before payment went in at ₱0). From the cutover a NEW order is recorded from its
+//  receivings, deliveries, invoices and payments, and its cost sheet becomes a read-out of them.
+//
+//  SWITCHES (FlowSettings). Each is OFF unless its value is exactly 'on' — the reverse of _settingOn — so a
+//  missing row can never switch anything on:
+//    o2c           the master switch. Off: every hook below is a pass-through and FlowAPI behaves as 204.
+//    o2cStart      the cutover day (default 2027-01-01). An order CREATED on or after it is a new order.
+//    o2cMonthLock  months close themselves on day o2cCloseDay (default 10) of the next month, from
+//                  o2cLockFrom (default 2027-01). Only the director reopens one.
+//    o2cDueDate    a receivable's due date counts from the day the client received the invoice.
+//
+//  THE ORDER'S WAY is written in OrderMode, append-only (the last row for an order wins, so every change
+//  keeps its history). No row = legacy: every order made before the cutover, and the three open orders
+//  that cross it, keep working exactly as today. The director may move an order either way (setOrderMode).
+//
+//  Neil's decisions (12 Dec 2026): the books engine's receipt rule (advances at the pesos paid, the rest
+//  at the rate on the day the goods arrive, a later difference is forex gain or loss); receiving against
+//  an unapproved PO needs a reason; months auto-close on the 10th; the due date counts from the day the
+//  client received the invoice; the cost sheet is a read-out for new orders; cutover 1 Jan 2027; the books
+//  stay off; "outside…" payments are for the director and admin only.
+// ════════════════════════════════════════════════════════════════════════════════════════════════
+var _O2C_CFG = null;     // per execution (reset in _dispatch)
+var _O2C_MODES = null;   // SO No → 'new' | 'legacy' (reset in _dispatch and on every write to OrderMode)
+
+function _o2cCfg() {
+  if (_O2C_CFG) return _O2C_CFG;
+  var all = {};
+  try { all = getFlowSettings().data || {}; } catch (e) { all = {}; }
+  var is = function (k) { return String(all[k] == null ? '' : all[k]).trim().toLowerCase() === 'on'; };
+  var start = _dateStr(all.o2cStart);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) start = '2027-01-01';
+  var lockFrom = _dateStr(all.o2cLockFrom);
+  lockFrom = /^\d{4}-\d{2}/.test(lockFrom) ? lockFrom.slice(0, 7) : '2027-01';
+  var closeDay = Math.round(_num(all.o2cCloseDay));
+  if (!(closeDay >= 1 && closeDay <= 28)) closeDay = 10;
+  var on = is('o2c');
+  _O2C_CFG = { on: on, start: start, monthLock: on && is('o2cMonthLock'), lockFrom: lockFrom, closeDay: closeDay,
+               dueRule: on && is('o2cDueDate') };
+  return _O2C_CFG;
+}
+function _o2cOn() { return _o2cCfg().on; }
+function _o2cR2(n) { return Math.round(_num(n) * 100) / 100; }
+function _o2cRole(p) { return String((p && p.actorRole) || '').trim().toLowerCase(); }
+
+function _o2cModes() {
+  if (_O2C_MODES) return _O2C_MODES;
+  var m = {};
+  _rows('OrderMode').forEach(function (r) {
+    var k = String(r['SO No'] || '').trim();
+    if (k) m[k] = String(r['Mode'] || '').trim().toLowerCase() === 'new' ? 'new' : 'legacy';
+  });
+  _O2C_MODES = m;
+  return m;
+}
+/** Is this sales order recorded the new way? Always false while the switch is off. */
+function _o2cIsNew(soNo) {
+  if (!soNo || !_o2cOn()) return false;
+  return _o2cModes()[String(soNo).trim()] === 'new';
+}
+function _o2cSetMode(soNo, mode, by, note) {
+  _append('OrderMode', [String(soNo).trim(), mode, String(by || ''), _now(), String(note || '').slice(0, 300)]);
+  _O2C_MODES = null;
+}
+/** createSalesOrder: an order created on or after the cutover is a new order. */
+function _o2cMarkCreated(soNo, p) {
+  var c = _o2cCfg();
+  if (!c.on || _dateStr(_now()) < c.start) return '';
+  _o2cSetMode(soNo, 'new', (p && (p.actorName || p.createdBy)) || '', 'Created on or after ' + c.start);
+  return 'new';
+}
+
+/** Same contract as _sgResolve (needsReason → the shared reason dialog → Overrides), but answering to the
+ *  o2c switch alone: an A426 rule must not vanish because the A331 safeguards were turned off. */
+function _o2cResolve(problems, p, action, refNo) {
+  if (!problems || !problems.length || !_o2cOn()) return null;
+  var reason = String((p && p.overrideReason) || '').trim();
+  if (reason.length < 10) {
+    return { success: false, needsReason: problems.map(function (x) { return x.rule; }).join(','),
+      problems: problems.map(function (x) { return { rule: x.rule, ref: x.ref || refNo || '', expected: x.expected, entered: x.entered,
+                                                     kind: x.kind || '', message: x.message }; }),
+      message: problems.map(function (x) { return x.message; }).join(' ') +
+               ' To save anyway, give the reason (at least 10 characters); it is recorded.' };
+  }
+  problems.forEach(function (x) {
+    _append('Overrides', [_now(), String((p && p.actorName) || ''), _o2cRole(p), action, x.ref || refNo || '', x.rule,
+      x.expected == null ? '' : x.expected, x.entered == null ? '' : x.entered, reason.slice(0, 300)]);
+  });
+  return null;
+}
+
+/** setOrderMode({soNo, mode: 'new'|'legacy', note}) — the director moves one order between the two ways.
+ *  To 'new' only before the order's first invoice and with no cost-sheet records (they would count the
+ *  cost twice). Back to 'legacy' is always allowed: it is the way back. */
+function setOrderMode(p) {
+  if (_o2cRole(p) !== 'director') return { success: false, message: 'Only the director can move an order between the old and the new way.' };
+  if (!_o2cOn()) return { success: false, message: 'The new order recording is switched off (FlowSettings o2c).' };
+  var soNo = String((p && p.soNo) || '').trim(), mode = String((p && p.mode) || '').trim().toLowerCase();
+  if (mode !== 'new' && mode !== 'legacy') return { success: false, message: 'Say new or legacy.' };
+  var so = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === soNo; })[0];
+  if (!so) return { success: false, message: 'Sales order ' + soNo + ' not found.' };
+  var was = _o2cIsNew(soNo) ? 'new' : 'legacy';
+  if (was === mode) return { success: true, soNo: soNo, mode: mode, unchanged: true, message: soNo + ' is already recorded the ' + (mode === 'new' ? 'new' : 'old') + ' way.' };
+  if (mode === 'new') {
+    var inv = _rows('Invoices').filter(function (v) { return String(v['SO No']) === soNo && String(v['Voided'] || '') !== 'true'; });
+    if (inv.length) return { success: false, message: soNo + ' already has invoice ' + inv.map(function (v) { return v['INV No']; }).join(', ') +
+      '. An order moves to the new way before its first invoice, so its cost is never counted twice.' };
+    var mig = _rows('MaterialsReceiving').filter(function (m) { return String(m['SO No']) === soNo && String(m['Received By']) === 'Migrated (legacy)'; });
+    if (mig.length) return { success: false, message: soNo + "'s cost sheet already wrote receiving " + mig.map(function (m) { return m['MR No']; }).join(', ') +
+      '. Keep it the old way, or clear the cost sheet first.' };
+  }
+  _o2cSetMode(soNo, mode, p.actorName, p.note || ('Moved by the director from ' + was));
+  if (mode === 'new') { try { _o2cRefreshCostSheet(soNo); } catch (e) {} }
+  return { success: true, soNo: soNo, mode: mode, refNo: soNo,
+    message: soNo + (mode === 'new' ? ' is now recorded the new way: its cost sheet reads its receivings and invoices.'
+                                    : ' is back to the old way: its cost sheet can be edited by hand again.') };
+}
+
+// ── A · COST PER ORDER ─────────────────────────────────────────────────────────────────────────────
+
+function _o2cPO(poNo) {
+  return _rows('PurchaseOrders').filter(function (r) { return String(r['PO No']) === String(poNo); })[0] || null;
+}
+function _o2cPOCurrency(po) { return String((po && po['Currency']) || 'PHP').trim().toUpperCase() || 'PHP'; }
+
+/** Every settled supplier payment on a PO, each with its day, its foreign amount and the pesos that
+ *  settled it (bank charge excluded — that is ours, never the supplier's). Requests marked Paid carry
+ *  all three. Pesos put on the payable outside a request ("outside…") have no foreign amount and no day
+ *  of their own: they count at the PO's rate, on the day the payable was last changed. */
+function _o2cPOPayments(poNo) {
+  var po = _o2cPO(poNo), cur = _o2cPOCurrency(po), isFC = cur !== 'PHP';
+  var rate = isFC ? _num(po && po['Exchange Rate']) : 1;
+  var out = [], viaPR = 0;
+  _rows('PaymentRequests').forEach(function (r) {
+    if (String(r['Type']) !== 'PO' || String(r['PO No'] || '') !== String(poNo) || String(r['Status']) !== 'Paid') return;
+    var debited = _num(r['Actual Debited (PHP)']), charge = _num(r['Bank Charge (PHP)']);
+    var rc = String(r['Currency'] || 'PHP').trim().toUpperCase(), amt = Math.abs(_num(r['Amount']));
+    var php = debited > 0 ? debited - charge : (rc !== 'PHP' ? _num(r['Amount (PHP) Est']) : amt);
+    var fc = rc !== 'PHP' ? amt : (isFC ? (rate > 0 ? php / rate : 0) : php);
+    out.push({ ref: String(r['PR No']), date: _dateStr(r['Value Date']) || _dateStr(r['Paid At']), fc: fc, php: php, charge: charge });
+    viaPR += php;
+  });
+  var ap = _rows('APAging').filter(function (a) { return String(a['PO No'] || '') === String(poNo); });
+  var apPaid = ap.reduce(function (s, a) { return s + _num(a['Paid (PHP)']); }, 0);
+  var extra = _o2cR2(apPaid - viaPR);
+  if (extra > 0.005) {
+    var when = ap.reduce(function (d, a) { var x = _dateStr(a['Updated At']); return x > d ? x : d; }, '');
+    out.push({ ref: 'outside', date: when, fc: isFC ? (rate > 0 ? extra / rate : 0) : extra, php: extra, charge: 0, outside: true });
+  }
+  return out;
+}
+
+/** What a PO's receipts before this one already took out of its payments: A426 receipts from their own
+ *  record, receipts made before A426 from what they booked. Neither is counted twice. */
+function _o2cPOConsumed(poNo, excludeMr) {
+  var used = { fc: 0, php: 0 }, mine = {};
+  _rows('O2CReceipts').forEach(function (r) {
+    if (String(r['PO No']) !== String(poNo)) return;
+    mine[String(r['MR No'])] = true;
+    if (String(r['MR No']) === String(excludeMr || '') || String(r['Status']) === 'Reversed') return;
+    used.fc += _num(r['Advance FC']); used.php += _num(r['Advance PHP']);
+  });
+  var older = {};
+  _rows('MaterialsReceiving').forEach(function (m) {
+    var no = String(m['MR No']);
+    if (String(m['PO No'] || '') === String(poNo) && !mine[no] && no !== String(excludeMr || '') && String(m['Received By']) !== 'Migrated (legacy)') older[no] = true;
+  });
+  _rows('ReceivingItems').forEach(function (r) {
+    if (!older[String(r['MR No'])]) return;
+    used.fc += _num(r['Purchase Price/Unit (FC)']) * _num(r['Qty Received']);
+    used.php += _num(r['Purchase Price/Unit (PHP)']) * _num(r['Qty Received']);
+  });
+  return used;
+}
+
+/** THE RECEIPT RULE (the books engine's, used with the books off): what was paid on the PO by the day the
+ *  goods arrived counts at the pesos paid; the rest at `rate`, the rate on that day. Never ₱0. */
+function _o2cReceiptBasis(poNo, rcFC, date, rate, excludeMr) {
+  var day = _dateStr(date) || _dateStr(_now());
+  var advFC = 0, advPHP = 0;
+  _o2cPOPayments(poNo).forEach(function (x) {
+    if (!x.date || x.date <= day) { advFC += x.fc; advPHP += x.php; }
+  });
+  var used = _o2cPOConsumed(poNo, excludeMr);
+  advFC -= used.fc; advPHP -= used.php;
+  if (!(advFC > 0.005) || !(advPHP > 0.005)) { advFC = 0; advPHP = 0; }
+  var useFC = Math.min(rcFC, advFC), usePHP = advFC > 0 ? advPHP * useFC / advFC : 0;
+  var restFC = Math.max(0, rcFC - useFC);
+  return { advFC: _o2cR2(useFC), advPHP: _o2cR2(usePHP), restFC: _o2cR2(restFC), rate: rate,
+           total: _o2cR2(usePHP + restFC * rate), provisional: restFC > 0.005 };
+}
+
+/** The receiving's rate and its source. A peso PO is 1. A foreign one takes the rate typed for the day the
+ *  goods arrived, else the PO's own rate (flagged, so a person confirms it). */
+function _o2cReceiptRate(po, p) {
+  if (_o2cPOCurrency(po) === 'PHP') return { rate: 1, from: 'PHP' };
+  var typed = _num(p && p.receiptRate);
+  if (typed > 0) return { rate: typed, from: 'typed' };
+  var poRate = _num(po && po['Exchange Rate']);
+  return poRate > 0 ? { rate: poRate, from: 'PO' } : { rate: 0, from: '' };
+}
+
+/** One order's lots: what its own receivings brought in, per Item ID and receiving, first in first out,
+ *  less what its live invoices took (InvoiceCost) and what settled an estimate (CostAdjustments). */
+function _o2cLots(soNo) {
+  var so = String(soNo), mrs = {};
+  _rows('MaterialsReceiving').forEach(function (m) {
+    if (String(m['SO No'] || '') === so && String(m['Received By']) !== 'Migrated (legacy)') mrs[String(m['MR No'])] = _dateStr(m['Date']);
+  });
+  var lots = {}, byKey = {};
+  _rows('ReceivingItems').forEach(function (r) {
+    var mr = String(r['MR No']), id = String(r['Item ID'] || '').trim();
+    if (!mrs.hasOwnProperty(mr) || !id) return;
+    var q = _num(r['Qty Received']);
+    if (!(q > 0)) return;
+    var k = mr + '|' + id, lot = byKey[k];
+    if (!lot) { lot = byKey[k] = { mr: mr, date: mrs[mr], itemId: id, qty: 0, pv: 0, sv: 0, used: 0 }; (lots[id] = lots[id] || []).push(lot); }
+    lot.qty += q; lot.pv += q * _num(r['Purchase Price/Unit (PHP)']); lot.sv += q * _num(r['Shipping/Unit (PHP)']);
+  });
+  var voided = _o2cVoidedInvoices();
+  _rows('InvoiceCost').forEach(function (c) {
+    if (String(c['SO No']) !== so || voided[String(c['INV No'])]) return;
+    var taken = [];
+    try { taken = JSON.parse(String(c['Lots JSON'] || '[]')); } catch (e) { taken = []; }
+    taken.forEach(function (t) { var lot = byKey[String(t.mr) + '|' + String(c['Item ID'])]; if (lot) lot.used += _num(t.qty); });
+  });
+  _rows('CostAdjustments').forEach(function (a) {
+    if (String(a['SO No']) !== so || String(a['Status']) === 'Void') return;
+    var lot = byKey[String(a['MR No']) + '|' + String(a['Item ID'])];
+    if (lot) lot.used += _num(a['Qty']);
+  });
+  Object.keys(lots).forEach(function (id) {
+    lots[id].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.mr < b.mr ? -1 : 1); });
+    lots[id].forEach(function (l) { l.unitP = l.qty > 0 ? l.pv / l.qty : 0; l.unitS = l.qty > 0 ? l.sv / l.qty : 0; l.avail = Math.max(0, l.qty - l.used); });
+  });
+  return lots;
+}
+function _o2cVoidedInvoices() {
+  var v = {};
+  _rows('Invoices').forEach(function (r) { if (String(r['Voided'] || '') === 'true') v[String(r['INV No'])] = true; });
+  return v;
+}
+
+/** The order's estimate for an item it has not received yet: its own PO line at the PO's rate. */
+function _o2cPOEstimate(soNo, itemId) {
+  var pos = {};
+  _rows('PurchaseOrders').forEach(function (r) {
+    if (String(r['SO No']) === String(soNo) && String(r['Status']) !== 'Rejected') pos[String(r['PO No'])] = r;
+  });
+  var best = 0;
+  _rows('PurchaseOrderItems').forEach(function (it) {
+    var po = pos[String(it['PO No'])];
+    if (!po || String(it['Item ID'] || '') !== String(itemId)) return;
+    var rate = _o2cPOCurrency(po) === 'PHP' ? 1 : _num(po['Exchange Rate']);
+    var u = _num(it['Purchase Price/Unit (FC)']) * rate;
+    if (u > best) best = u;
+  });
+  return best;
+}
+
+/** createInvoice on a new order: where each goods line's units and cost come from, decided before anything
+ *  is written. First the order's own lots (FIFO), then stock already on the shelf at its average, and only
+ *  then units not received yet, at the PO's estimate (a recorded reason; the receipt settles it later).
+ *  rows: [{ i, row, qty }] — the resolved stock row of each goods line that is a stock item. */
+function _o2cInvoicePlan(soNo, rows) {
+  var lots = _o2cLots(soNo), usedRow = {}, plan = {}, beyond = [];
+  rows.forEach(function (x) {
+    var row = x.row, id = String((row && row['Item ID']) || '').trim(), want = _num(x.qty);
+    var key = row ? String(row.rowIndex) : '';
+    var have = row ? Math.max(0, _num(row['Available Balance']) - (usedRow[key] || 0)) : 0;
+    var pl = { i: x.i, row: row, itemId: id, qty: want, name: x.name || id, fromOrder: 0, fromStock: 0, estimated: 0,
+               pCost: 0, sCost: 0, eCost: 0, eUnit: 0, lots: [], lastDate: '' };
+    var left = want;
+    (lots[id] || []).forEach(function (l) {
+      if (left <= 0 || have <= 0 || l.avail <= 0) return;
+      var q = Math.min(left, l.avail, have);
+      l.avail -= q; left -= q; have -= q; pl.fromOrder += q;
+      if (l.date > pl.lastDate) pl.lastDate = l.date;
+      pl.pCost += q * l.unitP; pl.sCost += q * l.unitS;
+      pl.lots.push({ mr: l.mr, qty: q, p: _o2cR2(l.unitP * 100) / 100, s: _o2cR2(l.unitS * 100) / 100 });
+    });
+    if (left > 0 && have > 0 && row) {
+      var q2 = Math.min(left, have);
+      left -= q2; pl.fromStock = q2;
+      pl.pCost += q2 * _num(row['Purchase Price/Unit']); pl.sCost += q2 * _num(row['Shipping Cost/Unit']);
+    }
+    if (left > 0) {
+      pl.estimated = left;
+      var openLot = (lots[id] || []).filter(function (l) { return l.avail > 0; })[0];
+      pl.eUnit = openLot ? openLot.unitP + openLot.unitS : (_o2cPOEstimate(soNo, id) || (row ? _num(row['Landed Cost/Unit']) : 0));
+      pl.eCost = left * pl.eUnit;
+      beyond.push(pl);
+    }
+    usedRow[key] = (usedRow[key] || 0) + pl.fromOrder + pl.fromStock;
+    pl.pCost = _o2cR2(pl.pCost); pl.sCost = _o2cR2(pl.sCost); pl.eCost = _o2cR2(pl.eCost);
+    pl.cost = _o2cR2(pl.pCost + pl.sCost + pl.eCost);
+    plan[x.i] = pl;
+  });
+  return { lines: plan, beyond: beyond };
+}
+
+/** Move stock in or out of one Inventory row and keep its VALUE exact: an issue takes out the cost it was
+ *  costed at (not the row's average), a return puts back what it took. The average of what is left is
+ *  what is left divided by the units left. dQty < 0 issues; the two values carry the same sign. */
+function _o2cMoveStock(row, dQty, dPurchase, dCharges) {
+  if (!row || !(row.rowIndex > 1)) return;
+  var fresh = _rows('Inventory').filter(function (r) { return r.rowIndex === row.rowIndex; })[0];
+  if (fresh) ['Available Balance', 'Purchase Price/Unit', 'Shipping Cost/Unit', 'Type', 'Currency'].forEach(function (k) { row[k] = fresh[k]; });
+  var q0 = _num(row['Available Balance']), p0 = _num(row['Purchase Price/Unit']), s0 = _num(row['Shipping Cost/Unit']);
+  var q1 = q0 + _num(dQty);
+  if (q1 < 0) q1 = 0;
+  var pv = q0 * p0 + _num(dPurchase), sv = q0 * s0 + _num(dCharges);
+  var p1 = q1 > 0 ? Math.max(0, pv / q1) : p0, s1 = q1 > 0 ? Math.max(0, sv / q1) : s0;
+  var c = _invComputed(q1, p1, s1);
+  _sheet('Inventory').getRange(row.rowIndex, 3, 1, 7).setValues([[q1, p1, s1, c.landed, c.total, row['Currency'] || 'PHP', _now()]]);
+  if (String(row['Type']) !== 'Stock') { _sheet('Inventory').getRange(row.rowIndex, 10, 1, 1).setValues([['Stock']]); row['Type'] = 'Stock'; }
+  row['Available Balance'] = q1; row['Purchase Price/Unit'] = p1; row['Shipping Cost/Unit'] = s1;
+  row['Landed Cost/Unit'] = c.landed; row['Total Landed Cost'] = c.total;
+}
+function _o2cRowById(itemId) {
+  if (!itemId) return null;
+  return _rows('Inventory').filter(function (r) { return String(r['Item ID'] || '') === String(itemId); })[0] || null;
+}
+
+/** createReceiving on a new order: units that settle an invoice already issued beyond what was received
+ *  do not go into stock (they have left already). Oldest estimate first. Returns the qty settled. */
+function _o2cSettleEstimates(soNo, itemId, mrNo, qty, unitP, unitS, by) {
+  if (!itemId || !(qty > 0)) return 0;
+  var voided = _o2cVoidedInvoices(), settled = {};
+  _rows('CostAdjustments').forEach(function (a) {
+    if (String(a['Status']) === 'Void') return;
+    var k = String(a['INV No']) + '|' + String(a['Line']);
+    settled[k] = (settled[k] || 0) + _num(a['Qty']);
+  });
+  var open = _rows('InvoiceCost').filter(function (c) {
+    return String(c['SO No']) === String(soNo) && String(c['Item ID']) === String(itemId) && !voided[String(c['INV No'])] && _num(c['Estimated Qty']) > 0;
+  }).sort(function (a, b) { return a.rowIndex - b.rowIndex; });   // appended in the order they were issued
+  var left = qty, done = 0;
+  open.forEach(function (c) {
+    if (left <= 0) return;
+    var k = String(c['INV No']) + '|' + String(c['Line']);
+    var still = _num(c['Estimated Qty']) - (settled[k] || 0);
+    if (!(still > 0)) return;
+    var q = Math.min(left, still), eUnit = _num(c['Estimated Qty']) > 0 ? _num(c['Estimated Cost']) / _num(c['Estimated Qty']) : 0;
+    _append('CostAdjustments', [_nextNumber('CostAdjustments', 1, 'CA'), String(soNo), String(c['INV No']), _num(c['Line']), String(itemId), String(mrNo),
+      q, _o2cR2(eUnit * 100) / 100, _o2cR2(unitP * 100) / 100, _o2cR2(unitS * 100) / 100, _o2cR2(q * (unitP + unitS - eUnit)), 'Settled', String(by || ''), _now()]);
+    left -= q; done += q;
+  });
+  return done;
+}
+/** The journal of a receiving's settled estimates: the difference between what the invoice costed and what
+ *  the goods really cost, moved from Inventory to COGS. Recomputed from the live adjustments each time. */
+function _o2cPostAdjJournal(mrNo, date) {
+  var diff = 0;
+  _rows('CostAdjustments').forEach(function (a) {
+    if (String(a['MR No']) === String(mrNo) && String(a['Status']) !== 'Void') diff += _num(a['Difference']);
+  });
+  diff = _o2cR2(diff);
+  if (Math.abs(diff) < 0.005) { _removeJournal('O2CADJ', String(mrNo)); return; }
+  _postJournal('O2CADJ', String(mrNo), date || _now(), 'PHP', diff > 0
+    ? [{ account: ACC.COGS, debit: diff, memo: 'Actual cost of goods invoiced before receipt — ' + mrNo },
+       { account: ACC.INV, credit: diff, memo: 'Actual cost of goods invoiced before receipt — ' + mrNo }]
+    : [{ account: ACC.INV, debit: -diff, memo: 'Actual cost below the estimate — ' + mrNo },
+       { account: ACC.COGS, credit: -diff, memo: 'Actual cost below the estimate — ' + mrNo }]);
+}
+
+/** The cost build-up of one new order, from its records. Read-only. */
+function _o2cOrderCost(soNo) {
+  var so = String(soNo), voided = _o2cVoidedInvoices();
+  var invs = _rows('Invoices').filter(function (v) { return String(v['SO No']) === so && !voided[String(v['INV No'])]; });
+  var live = {};
+  invs.forEach(function (v) { live[String(v['INV No'])] = true; });
+  var sales = invs.reduce(function (s, v) { return s + _num(v['Total Sales']); }, 0);
+  var mrs = {};
+  _rows('MaterialsReceiving').forEach(function (m) {
+    if (String(m['SO No'] || '') !== so || String(m['Received By']) === 'Migrated (legacy)') return;
+    mrs[String(m['MR No'])] = { duties: _num(m['Customs Duties (PHP)']), delivery: _num(m['Delivery Charges (PHP)']), other: _num(m['Other Charges (PHP)']) };
+  });
+  var out = { purchase: 0, duties: 0, delivery: 0, other: 0, estimated: 0, received: 0, receivedPurchase: 0 };
+  var share = function (mr, amount) {
+    var m = mrs[mr], t = m ? m.duties + m.delivery + m.other : 0;
+    if (!(t > 0)) { out.other += amount; return; }
+    out.duties += amount * m.duties / t; out.delivery += amount * m.delivery / t; out.other += amount * m.other / t;
+  };
+  _rows('InvoiceCost').forEach(function (c) {
+    if (String(c['SO No']) !== so || !live[String(c['INV No'])]) return;
+    var taken = [];
+    try { taken = JSON.parse(String(c['Lots JSON'] || '[]')); } catch (e) { taken = []; }
+    var lotS = 0;
+    taken.forEach(function (t) { var s = _num(t.qty) * _num(t.s); lotS += s; share(String(t.mr), s); });
+    out.purchase += _num(c['Purchase Cost']);
+    out.other += Math.max(0, _num(c['Charges Cost']) - lotS);          // charges carried by stock taken off the shelf
+    out.estimated += _num(c['Estimated Cost']);
+  });
+  _rows('CostAdjustments').forEach(function (a) {
+    if (String(a['SO No']) !== so || String(a['Status']) === 'Void' || !live[String(a['INV No'])]) return;
+    var q = _num(a['Qty']);
+    out.estimated -= q * _num(a['Estimated Unit']);
+    out.purchase += q * _num(a['Actual Purchase Unit']);
+    share(String(a['MR No']), q * _num(a['Actual Charges Unit']));
+  });
+  _rows('ReceivingItems').forEach(function (r) {
+    if (!mrs[String(r['MR No'])]) return;
+    out.received += _num(r['Total Landed Cost']);
+    out.receivedPurchase += _num(r['Purchase Price/Unit (PHP)']) * _num(r['Qty Received']);
+  });
+  var poSet = {}, bank = 0;
+  _rows('PurchaseOrders').forEach(function (po) { if (String(po['SO No']) === so) poSet[String(po['PO No'])] = true; });
+  _rows('PaymentRequests').forEach(function (r) {
+    if (String(r['Status']) === 'Paid' && (poSet[String(r['PO No'] || '')] || String(r['SO No'] || '') === so)) bank += _num(r['Bank Charge (PHP)']);
+  });
+  var soldShare = out.receivedPurchase > 0 ? Math.min(1, out.purchase / out.receivedPurchase) : (out.purchase > 0 ? 1 : 0);
+  out.bank = bank * soldShare;
+  out.bankTotal = bank;
+  out.deliveryToClient = _o2cDeliveryCost(so);
+  out.fx = _o2cOrderFx(so);
+  out.sales = sales;
+  Object.keys(out).forEach(function (k) { if (typeof out[k] === 'number') out[k] = _o2cR2(out[k]); });
+  out.cogs = _o2cR2(out.purchase + out.duties + out.delivery + out.other + out.estimated + out.bank + out.deliveryToClient);
+  out.provisional = out.estimated > 0.005 || _o2cOrderProvisional(so);
+  return out;
+}
+/** A426 B fills this from the delivery records; until then an order has no delivery-to-client cost. */
+function _o2cDeliveryCost(soNo) {
+  var t = 0;
+  try { _rows('Deliveries').forEach(function (d) { if (String(d['SO No']) === String(soNo) && String(d['Status']) !== 'Void') t += _num(d['Delivery Cost (PHP)']); }); } catch (e) { t = 0; }
+  return t;
+}
+/** Is any receipt of this order costed on a part not yet paid (the rest at the receipt day's rate)? */
+function _o2cOrderProvisional(soNo) {
+  var pending = false;
+  _rows('O2CReceipts').forEach(function (r) {
+    if (String(r['SO No']) !== String(soNo) || String(r['Status']) === 'Reversed' || !(_num(r['Rest FC']) > 0.005)) return;
+    var paid = 0, rcvd = 0;
+    _o2cPOPayments(r['PO No']).forEach(function (x) { paid += x.fc; });
+    _rows('O2CReceipts').forEach(function (o) { if (String(o['PO No']) === String(r['PO No']) && String(o['Status']) !== 'Reversed') rcvd += _num(o['FC Value']); });
+    if (paid < rcvd - 0.005) pending = true;
+  });
+  return pending;
+}
+/** Forex gain (−) or loss (+) on this order's POs: payments made after the goods arrived, against the rate
+ *  their unpaid part was costed at. It never changes the order's cost (Neil's rule 1, 12 Dec). */
+function _o2cOrderFx(soNo) {
+  var fx = 0;
+  var pos = {};
+  _rows('O2CReceipts').forEach(function (r) { if (String(r['SO No']) === String(soNo) && String(r['Status']) !== 'Reversed') (pos[String(r['PO No'])] = pos[String(r['PO No'])] || []).push(r); });
+  Object.keys(pos).forEach(function (poNo) {
+    var recs = pos[poNo], restFC = 0, restPHP = 0, first = '';
+    recs.forEach(function (r) { restFC += _num(r['Rest FC']); restPHP += _num(r['Rest FC']) * _num(r['Rate']); var d = _dateStr(r['Date']); if (!first || d < first) first = d; });
+    if (!(restFC > 0.005)) return;
+    var aFC = 0, aPHP = 0;
+    _o2cPOPayments(poNo).forEach(function (x) { if (x.date && x.date > first) { aFC += x.fc; aPHP += x.php; } });
+    if (!(aFC > 0.005)) return;
+    var covered = Math.min(aFC, restFC);
+    fx += aPHP * covered / aFC - restPHP * covered / restFC;
+  });
+  return _o2cR2(fx);
+}
+
+/** Keep a new order's SOCostDetails row in step with its records, so every report that reads the cost sheet
+ *  (profit, the Income Statement, the Month check) reads the records without being changed. The row says
+ *  Source 'Records (A426)'; the cost editor shows it read-only. Same column rules as saveSOCostDetails. */
+function _o2cRefreshCostSheet(soNo) {
+  if (!_o2cIsNew(soNo)) return null;
+  var c = _o2cOrderCost(soNo);
+  var so = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === String(soNo); })[0] || {};
+  var intl = _soSupplierKind(soNo) === 'intl';
+  var purchase = c.purchase + c.estimated, duties = c.duties, delivery = c.delivery, other = c.other, bank = c.bank;
+  if (!intl) { purchase += duties + other + bank; duties = 0; other = 0; bank = 0; }   // a local order's formula counts only these three
+  var total = _o2cR2(purchase + delivery + c.deliveryToClient + (intl ? bank + duties + other : 0));
+  var rowArr = [String(soNo), so['Customer'] || '', so['Date'] || '', c.sales, intl ? 'international' : 'local', _o2cR2(purchase),
+    _o2cR2(bank), _o2cR2(duties), 0, '', 0, _o2cR2(other), _o2cR2(delivery), c.deliveryToClient,
+    total, _o2cR2(c.sales - total), 'Records (A426)', _now()];
+  var sh = _sheet('SOCostDetails');
+  var existing = _rows('SOCostDetails').filter(function (r) { return String(r['SO No']) === String(soNo); })[0];
+  if (existing) sh.getRange(existing.rowIndex, 1, 1, rowArr.length).setValues([rowArr]);
+  else _append('SOCostDetails', rowArr);
+  return c;
+}
+function _o2cRefreshSafe(soNo) { try { return _o2cRefreshCostSheet(soNo); } catch (e) { return null; } }
+
+
+
+/** createInvoice: the A426 checks that come before any reason is asked. With o2c off it returns nothing. */
+function _o2cInvoicePre(p, items, so, isNew, ibIv, kindOf) {
+  var out = { refuse: '', problems: [], plan: null };
+  if (!_o2cOn()) return out;
+  var goodsDate = '';
+  if (isNew) {
+    var rows = [];
+    items.forEach(function (it, i) {
+      if (kindOf(it) !== 'goods') return;
+      var st = ibIv ? ibIv.steps[i] : null;
+      if (st && st.none) return;
+      var row = st ? st.row : _findInventory(_normItemNo(it.itemNo), { itemId: it.itemId, description: it.itemName });
+      if (row && row._ambiguous) row = null;
+      rows.push({ i: i, row: row, qty: _num(it.qty), name: String(it.itemName || it.itemNo || 'item') });
+    });
+    out.plan = _o2cInvoicePlan(p.soNo, rows);
+    Object.keys(out.plan.lines).forEach(function (k) { var d = out.plan.lines[k].lastDate || ''; if (d > goodsDate) goodsDate = d; });
+    if (out.plan.beyond.length) {
+      var b = out.plan.beyond;
+      out.problems.push({ rule: 'beyondReceived', ref: String(p.soNo), kind: 'text',
+        expected: b.map(function (x) { return (x.qty - x.estimated) + ' × ' + x.name; }).join('; ') + ' on hand for this order',
+        entered: b.map(function (x) { return x.qty + ' × ' + x.name; }).join('; '),
+        message: b.map(function (x) {
+          return x.estimated + ' × ' + x.name + ' ' + (x.estimated === 1 ? 'has' : 'have') + ' not been received for ' + p.soNo +
+                 (x.eUnit > 0 ? ' (costed at ' + x.eUnit.toFixed(2) + ' each until the goods arrive)' : ' (no PO cost to go by: costed at 0 until the goods arrive)');
+        }).join('; ') + '.' });
+    }
+  }
+  var dates = _o2cDateProblems('invoice', p, { ref: String(p.soNo || ''), soDate: so ? _o2cValidDay(so['Date']) : '', goodsDate: goodsDate });
+  out.refuse = dates.refuse;
+  out.problems = out.problems.concat(dates.problems);
+  return out;
+}
+
+/** createInvoice, one goods line of a new order: stock out at the value it was costed at, and the record of
+ *  where its units came from (InvoiceCost), which is what the order's lots and a later void read. */
+function _o2cIssueLine(invNo, line, soNo, pl, drNo) {
+  var row = pl.row, id = pl.itemId;
+  if (row && !id) id = pl.itemId = _ibEnsureId(row);
+  var out = pl.fromOrder + pl.fromStock;
+  if (row && out > 0) _o2cMoveStock(row, -out, -pl.pCost, -pl.sCost);
+  _append('InvoiceCost', [invNo, line, String(soNo || ''), id || '', pl.qty, pl.fromOrder, pl.fromStock, pl.estimated, pl.pCost, pl.sCost,
+    pl.eCost, pl.cost, JSON.stringify(pl.lots), String(drNo || ''), _now()]);
+}
+
+/** voidInvoice on an invoice costed by A426: exactly what left stock goes back, at the value it left at —
+ *  plus the goods that arrived later to settle its estimates (they never entered stock; with the invoice
+ *  gone they are stock now). The order's lots free themselves: a voided invoice's InvoiceCost is not read. */
+function _o2cRestoreInvoice(invNo, costRows) {
+  var adj = _rows('CostAdjustments').filter(function (a) { return String(a['INV No']) === String(invNo) && String(a['Status']) !== 'Void'; });
+  var stCol = SCHEMA.CostAdjustments.indexOf('Status') + 1, mrs = {};
+  costRows.forEach(function (c) {
+    var q = _num(c['From Order Qty']) + _num(c['From Stock Qty']), pv = _num(c['Purchase Cost']), sv = _num(c['Charges Cost']);
+    adj.forEach(function (a) {
+      if (_num(a['Line']) !== _num(c['Line'])) return;
+      q += _num(a['Qty']); pv += _num(a['Qty']) * _num(a['Actual Purchase Unit']); sv += _num(a['Qty']) * _num(a['Actual Charges Unit']);
+    });
+    var row = _o2cRowById(c['Item ID']);
+    if (row && q > 0) _o2cMoveStock(row, q, pv, sv);
+  });
+  adj.forEach(function (a) { _sheet('CostAdjustments').getRange(a.rowIndex, stCol, 1, 1).setValues([['Void']]); mrs[String(a['MR No'])] = true; });
+  Object.keys(mrs).forEach(function (mr) { _o2cPostAdjJournal(mr); });
+}
+
+/** reverseReceiving on a receipt whose units an invoice already used: refused (void the invoice first). */
+function _o2cReceiptInUse(mrNo) {
+  var voided = _o2cVoidedInvoices(), used = [];
+  _rows('InvoiceCost').forEach(function (c) {
+    if (voided[String(c['INV No'])]) return;
+    var taken = [];
+    try { taken = JSON.parse(String(c['Lots JSON'] || '[]')); } catch (e) { taken = []; }
+    if (taken.some(function (t) { return String(t.mr) === String(mrNo) && _num(t.qty) > 0; }) && used.indexOf(String(c['INV No'])) < 0) used.push(String(c['INV No']));
+  });
+  _rows('CostAdjustments').forEach(function (a) {
+    if (String(a['MR No']) === String(mrNo) && String(a['Status']) !== 'Void' && used.indexOf(String(a['INV No'])) < 0) used.push(String(a['INV No']));
+  });
+  return used;
+}
+function _o2cMarkReceiptReversed(mrNo) {
+  var col = SCHEMA.O2CReceipts.indexOf('Status') + 1;
+  _rows('O2CReceipts').forEach(function (r) {
+    if (String(r['MR No']) === String(mrNo)) _sheet('O2CReceipts').getRange(r.rowIndex, col, 1, 1).setValues([['Reversed']]);
+  });
+}
+
+/** getO2COrder({soNo}) — a new order's read-out: per line ordered / received / invoiced (B adds shipped and
+ *  delivered, G collected), and the cost built from its records. Read-only. */
+function getO2COrder(p) {
+  var soNo = String((p && p.soNo) || '').trim();
+  if (!soNo) return { success: false, message: 'soNo required.' };
+  var so = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === soNo; })[0];
+  if (!so) return { success: false, message: 'Sales order ' + soNo + ' not found.' };
+  var isNew = _o2cIsNew(soNo), voided = _o2cVoidedInvoices();
+  var lines = _rows('SalesOrderItems').filter(function (r) { return String(r['SO No']) === soNo; }).map(function (r) {
+    return { itemId: String(r['Item ID'] || ''), itemNo: String(r['Item No'] || ''), itemName: String(r['Item Name'] || ''),
+             ordered: _num(r['Qty']), price: _num(r['Price/Unit']), purchased: 0, received: 0, invoiced: 0, delivered: 0, shipped: 0 };
+  });
+  var byId = {};
+  lines.forEach(function (l) { if (l.itemId) byId[l.itemId] = l; });
+  var pos = {};
+  _rows('PurchaseOrders').forEach(function (r) { if (String(r['SO No']) === soNo && String(r['Status']) !== 'Rejected') pos[String(r['PO No'])] = true; });
+  _rows('PurchaseOrderItems').forEach(function (r) { var l = pos[String(r['PO No'])] && byId[String(r['Item ID'] || '')]; if (l) l.purchased += _num(r['Qty']); });
+  var mrs = {};
+  _rows('MaterialsReceiving').forEach(function (m) { if (String(m['SO No'] || '') === soNo && String(m['Received By']) !== 'Migrated (legacy)') mrs[String(m['MR No'])] = true; });
+  _rows('ReceivingItems').forEach(function (r) { var l = mrs[String(r['MR No'])] && byId[String(r['Item ID'] || '')]; if (l) l.received += _num(r['Qty Received']); });
+  var invs = {};
+  _rows('Invoices').forEach(function (v) { if (String(v['SO No']) === soNo && !voided[String(v['INV No'])]) invs[String(v['INV No'])] = true; });
+  _rows('InvoiceItems').forEach(function (r) { var l = invs[String(r['INV No'])] && byId[String(r['Item ID'] || '')]; if (l) l.invoiced += _num(r['Qty']); });
+  _o2cLineExtras(soNo, byId);
+  return { success: true, soNo: soNo, orderWay: isNew ? 'new' : 'legacy', o2c: _o2cOn(), lines: lines,
+           cost: isNew ? _o2cOrderCost(soNo) : null,
+           receipts: _rows('O2CReceipts').filter(function (r) { return String(r['SO No']) === soNo; }).map(function (r) {
+             return { mrNo: String(r['MR No']), poNo: String(r['PO No']), date: _dateStr(r['Date']), currency: String(r['Currency'] || ''),
+                      fcValue: _num(r['FC Value']), advanceFC: _num(r['Advance FC']), advancePHP: _num(r['Advance PHP']), restFC: _num(r['Rest FC']),
+                      rate: _num(r['Rate']), rateFrom: String(r['Rate From'] || ''), costPHP: _num(r['Cost PHP']), status: String(r['Status'] || '') }; }) };
+}
+/** A426 B and G add shipped, delivered and collected per line here. */
+function _o2cLineExtras(soNo, byId) { }
+
+// ── D · DATES AND THE MONTH LOCK ───────────────────────────────────────────────────────────────────
+
+/** A real calendar day as yyyy-MM-dd, or '' (2027-13-45, 2026-02-30 and "next week" are not days). */
+function _o2cValidDay(v) {
+  if (v instanceof Date) return isNaN(v.getTime()) ? '' : _dateStr(v);
+  var s = String(v == null ? '' : v).trim();
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/);
+  if (!m) return '';
+  var y = +m[1], mo = +m[2], d = +m[3];
+  if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1) return '';
+  var days = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return d > days ? '' : m[1] + '-' + m[2] + '-' + m[3];
+}
+function _o2cAddDays(day, n) {
+  var m = String(day).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  var t = Date.UTC(+m[1], +m[2] - 1, +m[3]) + Math.round(_num(n)) * 86400000, d = new Date(t);
+  var z = function (x) { return (x < 10 ? '0' : '') + x; };
+  return d.getUTCFullYear() + '-' + z(d.getUTCMonth() + 1) + '-' + z(d.getUTCDate());
+}
+function _o2cDaysBetween(a, b) {
+  var p = function (s) { var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
+  var x = p(a), y = p(b);
+  return isNaN(x) || isNaN(y) ? null : Math.round((y - x) / 86400000);
+}
+
+/** THE MONTH LOCK, on the books' own Periods sheet (one lock, Neil's rule 3). With o2cMonthLock on, a month
+ *  from o2cLockFrom closes by itself on day o2cCloseDay of the next month; the director may close it
+ *  earlier, and only the director reopens one — for seven days, after which it closes again by itself. */
+function _o2cCloseDayOf(period) {
+  var m = String(period).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return '';
+  var y = +m[1], mo = +m[2] + 1;
+  if (mo > 12) { mo = 1; y++; }
+  var c = _o2cCfg().closeDay;
+  return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (c < 10 ? '0' : '') + c;
+}
+function _o2cPeriodRow(period) {
+  return _rows('Periods').filter(function (r) { return String(r['Period']) === String(period); }).pop() || null;
+}
+/** 'Open' | 'Closed' and why, for one month. Reads nothing while the lock is off. */
+function _o2cPeriodState(period, today) {
+  var c = _o2cCfg();
+  if (!c.monthLock || !/^\d{4}-\d{2}$/.test(String(period)) || String(period) < c.lockFrom) return { status: 'Open', why: 'not locked' };
+  today = today || _dateStr(_now());
+  var row = _o2cPeriodRow(period), st = row ? String(row['Status'] || '') : '';
+  if (st === 'Closed') return { status: 'Closed', why: 'closed by ' + String(row['Closed By'] || 'the director') };
+  if (st === 'Open' && row && row['Reopened At']) {
+    var until = _o2cAddDays(_dateStr(row['Reopened At']), 7);
+    if (today < until) return { status: 'Open', why: 'reopened by ' + String(row['Reopened By'] || 'the director') + ' until ' + until, until: until };
+  }
+  var closeOn = _o2cCloseDayOf(period);
+  return today >= closeOn ? { status: 'Closed', why: 'closed by itself on ' + closeOn, auto: true } : { status: 'Open', why: 'closes on ' + closeOn, closesOn: closeOn };
+}
+function _o2cPeriodOpen(date) {
+  var d = _o2cValidDay(date);   // a day that is not a day is refused by the date rules, with that reason
+  if (!d || !_o2cCfg().monthLock) return true;
+  return _o2cPeriodState(_periodOf(d)).status !== 'Closed';
+}
+function _o2cPeriodRefusal(date) {
+  var p = _periodOf(date);
+  return { success: false, periodClosed: true,
+    message: p + ' is closed. Record it in the open month, or ask the director to reopen ' + p + '.' };
+}
+
+/** setPeriodLock({period: 'yyyy-MM', lock: 'close'|'reopen', reason}) — the director only. */
+function setPeriodLock(p) {
+  if (_o2cRole(p) !== 'director') return { success: false, message: 'Only the director closes or reopens a month.' };
+  if (!_o2cCfg().monthLock) return { success: false, message: 'The month lock is switched off (FlowSettings o2cMonthLock).' };
+  var period = String((p && p.period) || '').trim(), act = String((p && p.lock) || '').trim().toLowerCase();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return { success: false, message: 'Say which month, as yyyy-MM.' };
+  if (act !== 'close' && act !== 'reopen') return { success: false, message: 'Say close or reopen.' };
+  var reason = String((p && p.reason) || '').trim();
+  if (act === 'reopen' && reason.length < 10) return { success: false, message: 'Give the reason for reopening ' + period + ' (at least 10 characters); it is recorded.' };
+  var row = _o2cPeriodRow(period), sh = _sheet('Periods'), who = String(p.actorName || ''), now = _now();
+  var vals = act === 'close'
+    ? [period, 'Closed', row ? row['Checklist JSON'] || '' : '', who, now, row ? row['Reopened By'] || '' : '', row ? row['Reopened At'] || '' : '', reason]
+    : [period, 'Open', row ? row['Checklist JSON'] || '' : '', row ? row['Closed By'] || '' : '', row ? row['Closed At'] || '' : '', who, now, reason];
+  if (row) sh.getRange(row.rowIndex, 1, 1, vals.length).setValues([vals]);
+  else _append('Periods', vals);
+  _BOOKS_PERIODS = null;
+  _append('Overrides', [now, who, 'director', 'setPeriodLock', period, act === 'close' ? 'month-closed' : 'month-reopened', '', '', reason || '(closed)']);
+  return { success: true, period: period, refNo: period, status: act === 'close' ? 'Closed' : 'Open',
+    message: act === 'close' ? period + ' is closed.' : period + ' is open for seven days, until ' + _o2cAddDays(_dateStr(now), 7) + '.' };
+}
+/** getPeriodLocks({months}) — the lock of the last few months, for the Month check. Read-only. */
+function getPeriodLocks(p) {
+  var c = _o2cCfg(), n = Math.min(24, Math.max(1, Math.round(_num(p && p.months)) || 6)), out = [];
+  var today = _dateStr(_now()), y = +today.slice(0, 4), m = +today.slice(5, 7);
+  for (var i = 0; i < n; i++) {
+    var per = y + '-' + (m < 10 ? '0' : '') + m, st = _o2cPeriodState(per, today);
+    out.push({ period: per, status: st.status, why: st.why, closesOn: st.closesOn || '', until: st.until || '' });
+    m--; if (m < 1) { m = 12; y--; }
+  }
+  return { success: true, on: c.monthLock, lockFrom: c.lockFrom, closeDay: c.closeDay, data: out };
+}
+
+/** The date rules of one save (Neil's brief D1–D2), while o2c is on:
+ *    refuse  a day that is not a day, or a day in a closed month;
+ *    reason  an invoice before its order or before its goods arrived; a collection before its invoice or in
+ *            the future; a receiving in the future.
+ *  Only the date being saved is checked, so an old row with an odd stored date still saves. */
+function _o2cDateProblems(kind, p, ctx) {
+  var out = { refuse: '', problems: [] };
+  if (!_o2cOn()) return out;
+  ctx = ctx || {};
+  var raw = p && p.date;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return out;   // the server's own day
+  var day = _o2cValidDay(raw);
+  if (!day) { out.refuse = '"' + String(raw) + '" is not a date. Enter it as yyyy-mm-dd.'; return out; }
+  if (!_o2cPeriodOpen(day)) { out.refuse = _o2cPeriodRefusal(day).message; return out; }
+  var today = _dateStr(_now()), ref = String(ctx.ref || '');
+  if (day > today && (kind === 'collection' || kind === 'receiving' || kind === 'invoice')) {
+    out.problems.push({ rule: 'futureDate', ref: ref, expected: 'today or earlier (' + today + ')', entered: day, kind: 'text',
+      message: 'This ' + kind + ' is dated ' + day + ', after today.' });
+  }
+  if (kind === 'invoice' && ctx.soDate && day < ctx.soDate) {
+    out.problems.push({ rule: 'dateBeforeOrder', ref: ref, expected: 'on or after ' + ctx.soDate, entered: day, kind: 'text',
+      message: 'The invoice is dated ' + day + ', before its sales order (' + ctx.soDate + ').' });
+  }
+  if (kind === 'invoice' && ctx.goodsDate && day < ctx.goodsDate) {
+    out.problems.push({ rule: 'dateBeforeGoods', ref: ref, expected: 'on or after ' + ctx.goodsDate, entered: day, kind: 'text',
+      message: 'The invoice is dated ' + day + ', before the goods ' + (ctx.goodsWhat || 'were received') + ' (' + ctx.goodsDate + ').' });
+  }
+  if (kind === 'collection' && ctx.invDate && day < ctx.invDate) {
+    out.problems.push({ rule: 'dateBeforeInvoice', ref: ref, expected: 'on or after ' + ctx.invDate, entered: day, kind: 'text',
+      message: 'The payment is dated ' + day + ', before its invoice (' + ctx.invDate + ').' });
+  }
+  return out;
+}
+
 var HANDLERS = {
   getVersion: getVersion,
+  setOrderMode: setOrderMode, setPeriodLock: setPeriodLock, getPeriodLocks: getPeriodLocks, getO2COrder: getO2COrder,   // A426
   getSuppliers: getSuppliers, saveSupplier: saveSupplier, deleteSupplier: deleteSupplier,
   getClients: getClients, saveClient: saveClient, deleteClient: deleteClient,
   getInventory: getInventory, addInventoryItem: addInventoryItem,
@@ -24002,6 +24833,7 @@ var MUTATIONS = {
   reverseReceiving: 1,
   removeReceivable: 1,                                                  // A342: deleteRow()s under the lock
   restateAPPaid: 1,                                                     // A372: rewrites a payable and its journal under the lock
+  setOrderMode: 1, setPeriodLock: 1,                                    // A426 — an order's way; the month lock
   voidCollection: 1, voidInvoice: 1, retireDuplicateReceivables: 1,   // A334: voids and deleteRow()s, so the lock matters
   convertWebRequest: 1, setWebRequestStatus: 1, eraseWebRequest: 1,   // A338 (collectWebsiteRequestsNow takes its own lock)
   peSaveTables: 1, peSetApprovalCode: 1, peSaveRecord: 1,             // A340
