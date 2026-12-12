@@ -11,6 +11,12 @@ let ivViewer = false;    // A231: management looks, does not touch
    shown before saving, and a re-invoice or over-billing asks for a recorded reason instead of a yes/no. */
 let ivSg = false;
 let ivLive = [];         // live (not voided) invoices, for "already invoiced" on the billing panel
+/* A426 — order to collection (FlowAPI 205), only while getSalesOrders says o2c: a new-way order's invoice bills
+   one of its deliveries, and the list shows the day the client received each invoice. Those parts live in
+   js/flow-invoices-o2c.js, fetched only once the switch is on; off, the page is what it was. */
+let ivO2c = false, ivDrs = [], ivDrNo = null, ivRcvd = {};   // ivDrNo: null = not picked yet, '' = no delivery
+function ivIsNew(s) { return ivO2c && !!s && s.orderWay === 'new' && typeof ivDrLoad === 'function'; }
+function ivO2cHook(s) { if (typeof ivDrLoad === 'function') ivDrLoad(s); }
 
 document.addEventListener('DOMContentLoaded', async () => {
   /* A268 — collapse the form so the list below can own the screen and be the only thing that
@@ -56,8 +62,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function loadSOOptions() {
-  try { const r = await fetchFlow('getSalesOrders'); ivSOs = (r && r.data) || []; }
+  try { const r = await fetchFlow('getSalesOrders'); ivSOs = (r && r.data) || []; ivO2c = !!(r && r.o2c); }
   catch (e) { ivSOs = []; }
+  if (ivO2c && typeof loadLib === 'function') await loadLib('js/flow-invoices-o2c.js').catch(() => {});   // A426
   // Most recent sales order first (by date, then SO number).
   ivSOs.sort((a, b) =>
     (flowDate(b.date) || '').localeCompare(flowDate(a.date) || '') ||
@@ -96,7 +103,7 @@ function loadFromSO() {
   const no = document.getElementById('loadSO').value;
   const s = ivSOs.find(x => String(x.soNo) === String(no));   // migrated SOs may have numeric ids
   ivCurrent = s || null;
-  if (!s) { document.getElementById('itemRows').innerHTML = ''; ivBillingPanel(0); return; }
+  if (!s) { document.getElementById('itemRows').innerHTML = ''; ivBillingPanel(0); ivO2cHook(null); return; }
   document.getElementById('soNo').value = s.soNo;
   document.getElementById('customer').value = s.customer;
   /* Lines first, then the VAT: ivFollowOrder recalculates, and recalc walks the rendered rows — before
@@ -104,6 +111,7 @@ function loadFromSO() {
      left its lines and totals on screen. */
   renderItems();
   if (ivSg) ivFollowOrder(s);
+  ivO2cHook(s);   // A426 — a new order's deliveries
 }
 
 /* A331 — the invoice bills the ORDER's customer at the ORDER's VAT type. The server refuses another
@@ -267,6 +275,7 @@ async function saveInvoice() {
     const zr = document.getElementById('zeroRatingRef').value.trim();
     if (payload.vatType === 'VAT-0' && zr) payload.zeroRatingRef = zr;
   }
+  if (ivIsNew(ivCurrent) && ivDrNo) payload.drNo = ivDrNo;   // A426 — the delivery this invoice bills
   btn.disabled = true; btn.textContent = 'Saving...';
   try {
     let res = await postFlow('createInvoice', payload);
@@ -288,12 +297,17 @@ async function saveInvoice() {
         const picks = await ipPick(res.needsItem, { what: 'invoice', stock: ivInventory });
         if (!picks) { flowMsg('formMsg', 'Invoice not issued: say which stock item each line is.', false); return; }
         payload.items = JSON.stringify(JSON.parse(payload.items).map((it, i) => picks[i] !== undefined ? Object.assign({}, it, { pick: picks[i] }) : it));
-      } else if (ivSg && res.needsReason) {
+      } else if ((ivSg || ivO2c) && res.needsReason) {   // A426: the o2c rules ask too
         // A331 — re-invoicing, billing above the order, the same amount twice, another VAT type: a
         // recorded reason instead of a yes/no.
         const reason = await flowAskReason(res);
         if (!reason) { flowMsg('formMsg', 'Invoice not issued. ' + res.message, false); return; }
         extra.overrideReason = reason;
+      } else if (res.missingDocs && res.drNo && ivIsNew(ivCurrent) && ivDrs.some(d => d.drNo === res.drNo && !d.signedOnFile)) {
+        // A426 — the delivery's signed receipt is missing: open that delivery's Documents window
+        flowMsg('formMsg', res.message + ' Attach it, then issue the invoice again.', false);
+        ivDrAttach(res.drNo);
+        return;
       } else break;
       res = await postFlow('createInvoice', Object.assign({}, payload, extra));
     }
@@ -314,6 +328,7 @@ function resetForm() {
   document.getElementById('customer').readOnly = false;
   const ivNote = document.getElementById('ivVatNote'); if (ivNote) ivNote.hidden = true;
   const ivB = document.getElementById('ivBilling'); if (ivB) ivB.hidden = true;
+  ivO2cHook(null);   // A426
   const ivn = document.getElementById('invNo'); if (ivn) ivn.value = '';
   document.getElementById('date').value = flowToday();
   document.getElementById('itemRows').innerHTML = '';
@@ -334,13 +349,16 @@ async function loadInvoices() {
     const list = (res && res.data) || [];
     ivLive = list.filter(v => !v.voided);   // A331 — the billing panel's "already invoiced"
     if (!list.length) { c.innerHTML = flowEmpty('No invoices yet.', ['New invoice', 'loadSO']); return; }
-    c.innerHTML = `<table class="flow-table"><thead><tr><th>INV No</th><th>SO</th><th>Date</th><th>Customer</th><th class="num">Net Sales</th><th class="num">VAT</th><th class="num">Total Due</th><th class="num">COGS</th><th class="num">Gross Profit</th><th>Items</th><th></th></tr></thead><tbody>${list.map(v => `
+    const rcv = ivO2c && typeof ivRcvdCell === 'function';   // A426 — the "Client received" column
+    if (rcv) await ivLoadReceived();
+    c.innerHTML = `<table class="flow-table"><thead><tr><th>INV No</th><th>SO</th><th>Date</th><th>Customer</th><th class="num">Net Sales</th><th class="num">VAT</th><th class="num">Total Due</th><th class="num">COGS</th><th class="num">Gross Profit</th><th>Items</th>${
+      rcv ? '<th title="The due date can count from it">Client received</th>' : ''}<th></th></tr></thead><tbody>${list.map(v => `
       <tr><td>${flowEsc(v.invNo)}</td><td>${flowEsc(v.soNo)}</td><td>${flowDate(v.date)}</td><td>${flowEsc(v.customer)}</td>
       <td class="num">${flowMoney(v.totalSales, 'PHP')}</td>
       <td class="num">${flowMoney(v.vat || 0, 'PHP')}</td>
       <td class="num">${flowMoney(v.totalDue != null ? v.totalDue : v.totalSales, 'PHP')}</td>
       <td class="num">${flowMoney(v.totalCOGS, 'PHP')}</td>
-      <td class="num">${flowMoney(v.totalSales - v.totalCOGS, 'PHP')}</td><td>${v.items.length}</td>
+      <td class="num">${flowMoney(v.totalSales - v.totalCOGS, 'PHP')}</td><td>${v.items.length}</td>${rcv ? `<td>${ivRcvdCell(v)}</td>` : ''}
       <td style="white-space:nowrap;"><button class="link-btn" onclick='openDocsModal("Invoice","${flowEsc(v.invNo)}")'>Docs</button>${
         ivCanRename ? `<button class="link-btn" style="margin-left:0.4rem;" title="Put your own invoice number on this record" onclick='renameInvoiceAction(${JSON.stringify(String(v.invNo))})'>Edit No</button>` : ''
       }${

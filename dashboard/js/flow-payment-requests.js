@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   await prInitPayGate();   // A156: Mark Paid only once the backend is v92
   await loadPRs();
+  if (String(prSession.role || '').toLowerCase() === 'director') prCashInit();   // A426 F3
   hxDeepLink(() => flowOpenNew('loadPO'));   // A378 — the phone app's + button
 });
 
@@ -786,4 +787,14 @@ async function prGenPdf(no) {
     await postFlow('savePaymentRequestPDF', { prNo: r.prNo, pdfBase64: b64, fileName: 'Payment_Request_' + r.prNo + '.pdf' }).catch(() => {});
     loadPRs();
   } catch (e) { alert(e.message); }
+}
+
+/* A426 F3 — the director's "I paid this supplier myself" lives in js/flow-pr-cash.js. It is read and drawn only for the
+   director, and only while o2c is on (getAPAging says so); off, or for anyone else, the page is exactly as it was. */
+async function prCashInit() {
+  const ap = await fetchFlow('getAPAging').catch(() => null);
+  if (!ap || !ap.o2c || typeof loadLib !== 'function') return;
+  /* this page has no reason dialog of its own (js/flow-reason.js): it comes with the form, for a save the server questions */
+  const libs = ['js/flow-pr-cash.js'].concat(typeof flowWithReason === 'function' ? [] : ['js/flow-reason.js']);
+  if (await Promise.all(libs.map(u => loadLib(u))).then(() => true, () => false)) prCashStart(ap.data || []);
 }

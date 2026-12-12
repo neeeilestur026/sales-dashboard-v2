@@ -48,3 +48,4 @@
   .report-sheet { border: none; box-shadow: none; }
   .mc-sec, table { break-inside: avoid; }
 }
+#mcOrderRec[hidden] { display: none; }   /* A426 — .btn would show it */

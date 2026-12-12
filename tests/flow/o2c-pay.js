@@ -29,7 +29,9 @@ function boot(settings) {
     SalesOrders: [{ 'SO No': 'SO-A', 'Date': '2026-11-02', 'Customer': 'ACME', 'Status': 'Open', 'Total': 10000, 'Supplier Type': 'Local' }],
     PurchaseOrders: [{ 'PO No': 'PO-C', 'SO No': 'SO-A', 'Date': '2026-11-03', 'Supplier': 'Hardware Depot', 'Currency': 'PHP', 'Total Purchase (FC)': 2500, 'Status': 'Approved', 'Exchange Rate': 1 }],
     PurchaseOrderItems: [], APAging: [{ 'AP No': 'AP-C', 'PO No': 'PO-C', 'Supplier': 'Hardware Depot', 'Currency': 'PHP', 'Amount (FC)': 2500, 'Amount (PHP)': 2500, 'Status': 'Unpaid', 'Paid (PHP)': 0, 'Notes': '' }],
-    PaymentRequests: [], Documents: [{ 'Doc ID': 'DOC-R1', 'Module': 'Purchase Order', 'Ref No': 'PO-C', 'Doc Type': 'supplier sales invoice', 'File Name': 'receipt.jpg', 'Drive Link': 'https://drive/x', 'File ID': 'f1' }],
+    PaymentRequests: [], Documents: [{ 'Doc ID': 'DOC-R1', 'Module': 'Purchase Order', 'Ref No': 'PO-C', 'Doc Type': 'supplier sales invoice', 'File Name': 'receipt.jpg', 'Drive Link': 'https://drive/x', 'File ID': 'f1' },
+                                   { 'Doc ID': 'DOC-OTHER', 'Module': 'Purchase Order', 'Ref No': 'PO-Z', 'Doc Type': 'supplier sales invoice', 'File Name': 'z.jpg' },
+                                   { 'Doc ID': 'DOC-GEN', 'Module': 'Purchase Order', 'Ref No': 'PO-C', 'Doc Type': 'Generated PDF', 'File Name': 'po.pdf' }],
     Suppliers: [{ 'Supplier': 'Hardware Depot' }], Journal: [], ActivityLog: [], Overrides: [], OrderMode: [], SOCostDetails: []
   };
   return { ctx: load(undefined, store), store };
@@ -42,6 +44,8 @@ sec('F3 · a cash purchase the director paid himself');
   const { ctx, store } = boot();
   ok('accounting cannot record it', !cash(ctx, ACC).success);
   ok('  no receipt, no entry', !cash(ctx, { receiptDocId: '' }).success);
+  ok('  another PO\'s receipt is refused', !cash(ctx, { receiptDocId: 'DOC-OTHER' }).success);
+  ok('  the PO\'s own generated PDF is not a receipt', !cash(ctx, { receiptDocId: 'DOC-GEN' }).success);
   ok('  a USD PO is not a cash purchase', !(() => { store.PurchaseOrders[0].Currency = 'USD'; const r = cash(ctx); store.PurchaseOrders[0].Currency = 'PHP'; return r.success; })());
   ok('  "Paypal" is not one of the three methods', !cash(ctx, { method: 'Paypal' }).success);
   let r = cash(ctx, { amount: 3000 });

@@ -57,6 +57,8 @@ async function load() {
     return;
   }
   fillMonths();
+  const orLink = document.getElementById('mcOrderRec');   // A426
+  if (orLink) orLink.hidden = !(mcSession.role === 'director' || mcData.o2c);
   render();
 }
 

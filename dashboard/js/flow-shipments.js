@@ -8,6 +8,19 @@ let shViewer = false;     // A231: management looks, does not touch
 let shList = [];
 let shDocs = [];          // documents for the open shipment
 let shCurrent = null;     // open shipment timeline payload
+/* A426 — a new order's shipments (FlowAPI 205): status worked out, forwarder, lines, several per order. The screens
+   live in js/flow-o2c-orders.js, fetched only once getShipments says the switch is on; off, this page is as before. */
+let shO2c = false;
+function shO2cLoad() {
+  if (typeof o2cShipTimeline === 'function') return Promise.resolve(true);
+  return new Promise(done => {
+    const sc = document.createElement('script');
+    sc.src = 'js/flow-o2c-orders.js';
+    sc.onload = () => done(typeof o2cShipTimeline === 'function');
+    sc.onerror = () => done(false);
+    (document.head || document.body).appendChild(sc);
+  });
+}
 
 const SH_DOC_MAX_MB = 10;
 
@@ -29,6 +42,8 @@ async function loadShipments() {
   try {
     const r = await fetchFlow('getShipments');
     shList = (r && r.data) || [];
+    shO2c = !!(r && r.o2c) && await shO2cLoad();   // A426
+    if (shO2c) o2cShipToolbar();
     // newest first
     shList.sort((a, b) => (flowDate(b.createdAt) || '').localeCompare(flowDate(a.createdAt) || '') ||
       String(b.shipmentId).localeCompare(String(a.shipmentId)));
@@ -41,7 +56,7 @@ function renderShipments() {
   const q = (document.getElementById('shSearch').value || '').trim().toLowerCase();
   const st = document.getElementById('shStatus').value;
   const rows = shList.filter(s => {
-    if (st && (s.status || 'Pending') !== st) return false;
+    if (st && (shO2c ? !o2cShipStatusIs(s, st) : (s.status || 'Pending') !== st)) return false;   // A426: "In transit" is worked out
     if (q && !((s.shipmentId + ' ' + (s.soNo || '') + ' ' + (s.customer || '')).toLowerCase().includes(q))) return false;
     return true;
   });
@@ -55,11 +70,11 @@ function renderShipments() {
     const p = s.progress || { done: 0, total: 0 };
     const pct = p.total ? Math.round((p.done + (p.skipped || 0)) / p.total * 100) : 0;
     return `<tr>
-      <td>${flowEsc(s.shipmentId)}</td>
-      <td>${flowEsc(s.soNo || '—')}</td>
+      <td>${flowEsc(s.shipmentId)}${shO2c && s.orderWay === 'new' ? o2cShipSummary(s) : ''}</td>
+      <td>${flowEsc(s.soNo || '—')}${shO2c && s.orderWay === 'new' ? o2cWayTag('new') : ''}</td>
       <td>${flowEsc(s.customer || '—')}</td>
       <td>${shKindBadge(s.supplierKind)}</td>
-      <td><span class="flow-badge b-open">${flowEsc(s.status || 'Pending')}</span></td>
+      <td>${shO2c && s.statusComputed ? o2cShipStatus(s) : `<span class="flow-badge b-open">${flowEsc(s.status || 'Pending')}</span>`}</td>
       <td><span class="sh-prog"><span class="sh-bar"><span style="width:${pct}%;"></span></span><span style="font-size:0.74rem;color:var(--hx-ink-3);">${p.done}/${p.total}</span></span></td>
       <td><button class="link-btn" onclick='shOpen("${flowEsc(s.shipmentId)}")'>Timeline</button></td>
     </tr>`;
@@ -187,6 +202,7 @@ function shRenderTimeline() {
     document.querySelectorAll('#shTlBody .sh-editgrid input, #shTlBody .sh-editgrid select')
       .forEach(el => { el.disabled = true; });
   }
+  if (shO2c) o2cShipTimeline(shList.find(x => String(x.shipmentId) === String(s.shipmentId)));   // A426 — new orders only
 }
 
 async function shStage(stageKey, stageStatus) {
@@ -242,7 +258,8 @@ async function shSaveHeader() {
   const msg = document.getElementById('shHeadMsg');
   msg.textContent = 'Saving…';
   try {
-    const r = await postFlow('updateShipment', {
+    // A426 — a new order's shipment: no status (it is worked out), plus its forwarder and lines
+    const r = await postFlow('updateShipment', (shO2c && o2cShipIsNew(id)) ? o2cShipHeaderPayload(id) : {
       shipmentId: id,
       mode: document.getElementById('shMode').value, status: document.getElementById('shStatusEdit').value,
       etd: document.getElementById('shEtd').value, eta: document.getElementById('shEta').value,

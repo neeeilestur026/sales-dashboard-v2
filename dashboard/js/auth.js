@@ -1080,7 +1080,7 @@ function renderNavbar(activePage) {
       </div>`;
   } else if (session.role === 'director') {
     const dirPayablesActive = ['supplier-list', 'flow-payment-requests', 'flow-other-payables', 'director-expenses', 'flow-commissions', 'commission-payout-report', 'commission-rates', 'flow-travel', 'flow-payments'].includes(activePage);   // A207 · A212 · A223
-    const dirReportsActive = ['director-sales-orders', 'accounting-summary', 'balance-sheet', 'ap-aging-monthly', 'flow-month-check'].includes(activePage);
+    const dirReportsActive = ['director-sales-orders', 'accounting-summary', 'balance-sheet', 'ap-aging-monthly', 'flow-month-check', 'flow-order-recording'].includes(activePage);   // A426
     const dirTeamActive = ['all-daily-reports', 'team-daily-reports', 'team-performance', 'management-itinerary', 'client-visits', 'shutdown-calendar', 'bulletin', 'sales-plan', 'follow-up-guide'].includes(activePage);   // A216, A366, A369, A390, A391, A393, A403
     const dirAcctActive = ['director-emails', 'email-setup', 'change-password', 'pf-admin', 'collection-details'].includes(activePage);
     // A175: one quotation page — the builder and the history live together on flow-quotations.html.
@@ -1151,6 +1151,7 @@ function renderNavbar(activePage) {
           <a href="payroll-books.html" class="${activePage === 'payroll-books' ? 'active' : ''}">Payroll in the Books</a>
           <a href="ap-aging-monthly.html" class="${activePage === 'ap-aging-monthly' ? 'active' : ''}">Monthly AP Aging</a>
           <a href="month-check.html" class="${activePage === 'flow-month-check' ? 'active' : ''}">Month check</a>   <!-- A331 -->
+          <a href="order-recording.html" class="${activePage === 'flow-order-recording' ? 'active' : ''}">Order recording</a>   <!-- A426 -->
         </div>
       </div>
       <div class="nav-dropdown">

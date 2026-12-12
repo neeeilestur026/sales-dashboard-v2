@@ -8,6 +8,12 @@ let rcPaidPHP = 0;
 let rcShip = { duties: 0, vat: 0, delivery: 0, other: 0 };
 let rcSession = null;
 let rcViewer = false;        // A231: management looks, does not touch
+/* A426 — order to collection (FlowAPI 205). getAPAging says whether the switch is on. Then a NEW-way order's
+   foreign PO asks the rate in pesos per unit of its currency, its goods arrive on one of its shipments (picked
+   in the page when there are several), and an unapproved PO or a date rule needs a recorded reason. With the
+   switch off nothing here draws or asks: the page is what it was. */
+let rcO2c = false;
+let rcWays = {};             // SO No → 'new' | 'legacy', read only while the switch is on
 
 document.addEventListener('DOMContentLoaded', async () => {
   /* A268 — collapse the form so the list below can own the screen and be the only thing that
@@ -27,6 +33,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderFlowNav('flow-receiving.html');
   document.getElementById('date').value = flowToday();
   await Promise.all([loadPOOptions(), loadAP()]);
+  if (rcO2c) {   // A426 — the cost rule the server now uses, said above the table and followed by the preview
+    rcLoadWays();
+    const r = document.getElementById('rcReceiptRate'); if (r) r.addEventListener('input', recalc);
+    const ex = [...document.querySelectorAll('#formCard p')].find(x => /^Purchase\/unit \(PHP\) = AP Paid/.test(x.textContent));
+    if (ex) ex.textContent = ex.textContent.replace(/^[^.]*\./, 'Purchase/unit (PHP): what was paid by the day received, at the pesos paid; the rest at the PO price × the rate on the day received.');
+  }                                // A426 — in the background; the PO pick re-reads it
   await loadReceiving(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   hxDeepLink(() => flowOpenNew('loadPO'));   // A378 — the phone app's + button
 });
@@ -46,8 +58,40 @@ async function loadPOOptions() {
 }
 
 async function loadAP() {
-  try { const r = await fetchFlow('getAPAging'); rcAP = (r && r.data) || []; }
+  try { const r = await fetchFlow('getAPAging'); rcAP = (r && r.data) || []; rcO2c = !!(r && r.o2c); }
   catch (e) { rcAP = []; }
+}
+
+/* A426 — which way each order is recorded. Read only with the switch on. */
+async function rcLoadWays() {
+  try { const r = await fetchFlow('getSalesOrders'); ((r && r.data) || []).forEach(s => { rcWays[String(s.soNo)] = s.orderWay; }); }
+  catch (e) { return; }
+  if (rcCurrent) rcRateNote(rcCurrent);
+}
+function rcRateNow() {
+  return String((rcCurrent && rcCurrent.currency) || 'PHP').toUpperCase() === 'PHP' ? 1 : flowNum(document.getElementById('rcReceiptRate').value);
+}
+function rcIsNew(p) { return rcO2c && !!p && rcWays[String(p.soNo || '')] === 'new'; }
+
+/* A426 — a new order's foreign PO: the rate is pesos per 1 unit of the PO's currency on the day the goods
+   arrived, prefilled with the PO's own rate. Any other PO keeps the A320 label as it was. */
+function rcRateNote(p) {
+  const blk = document.getElementById('rcRateBlock'), lab = blk && blk.querySelector('label');
+  if (!rcO2c || !lab) return;
+  const cur = String((p && p.currency) || 'PHP').toUpperCase(), on = rcIsNew(p) && cur !== 'PHP';
+  if (!lab.dataset.base) lab.dataset.base = lab.textContent;
+  lab.textContent = on ? 'Rate on the day received (pesos per 1 ' + cur + ')' : lab.dataset.base;
+  let hint = document.getElementById('rcRateHint');
+  if (!hint && on) {
+    hint = document.createElement('div'); hint.id = 'rcRateHint'; hint.className = 'ivx-hint';
+    hint.style.cssText = 'font-size:.76rem;margin-top:.25rem;';
+    blk.appendChild(hint);
+  }
+  if (!hint) return;
+  hint.hidden = !on;
+  hint.textContent = flowNum(p && p.exchangeRate) > 0
+    ? 'Filled in from the PO (' + flowNum(p.exchangeRate) + '). Change it if the rate on the day the goods arrived was different.'
+    : 'Enter the rate on the day the goods arrived.';
 }
 
 function _paidForPO(poNo) {
@@ -72,8 +116,15 @@ function loadFromPO() {
   document.getElementById('shipImportBlock').hidden = !_fc;
   document.getElementById('shipLocalBlock').hidden = _fc;
   ['shipImportEntry', 'shipDutiable', 'shipRelease', 'shipTin', 'shipSi'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  rcRateNote(p);                                           // A426
   // A145: landed cost comes from the AP Paid (PHP). Warn up front if nothing is paid yet (→ ₱0 cost).
-  if (!(rcPaidPHP > 0)) {
+  if (!(rcPaidPHP > 0) && rcO2c) {
+    /* A426 — with the switch on a receipt is never ₱0: what is unpaid is costed at the PO price, at the day's rate.
+       A plain note (neither green nor red, no toast): nothing is wrong. */
+    const m = document.getElementById('formMsg');
+    m.className = 'flow-msg'; m.style.display = 'block';
+    m.textContent = `No payment recorded for ${p.poNo} yet. The goods will be costed at the PO price${_fc ? ', in pesos at the rate on the day received' : ''}.`;
+  } else if (!(rcPaidPHP > 0)) {
     flowMsg('formMsg', `⚠ No AP payment recorded for ${p.poNo} yet — receiving now would set a ₱0 landed cost. Record the payment in AP Aging first.`, false);
   } else {
     const m = document.getElementById('formMsg'); if (m) m.style.display = 'none';
@@ -131,7 +182,8 @@ function recalc() {
   document.querySelectorAll('#itemRows tr').forEach(tr => {
     const price = flowNum(tr.querySelector('.price').value);
     const qty = flowNum(tr.querySelector('.qty').value);
-    const purchasePHP = rcPoTotalFC > 0 ? (rcPaidPHP * price / rcPoTotalFC) : 0;
+    /* A426 — switch on and nothing paid: the server costs the goods at the PO price × the day's rate, never ₱0 */
+    const purchasePHP = rcO2c && !(rcPaidPHP > 0) ? price * rcRateNow() : rcPoTotalFC > 0 ? (rcPaidPHP * price / rcPoTotalFC) : 0;
     const shipUnit = !(qty > 0) ? 0 : rcFC > 0 ? (invShipping * price / rcFC) : (rcQty > 0 ? invShipping / rcQty : 0);
     const landed = purchasePHP + shipUnit;
     const tot = landed * qty;
@@ -200,6 +252,9 @@ function rcChoose(opts) {
         <h3 id="rcChoiceTitle">${esc(o.title || '')}</h3>
         <div class="sub">${esc(o.message || '')}</div>
         ${(o.items || []).length ? `<ul class="rc-choice-list">${o.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+        ${(o.options || []).length ? `<div style="display:grid;gap:6px;">${o.options.map(c =>   /* A426 — one full-width button per thing to pick */
+          `<button type="button" class="btn btn-secondary" style="display:flex;flex-direction:column;align-items:flex-start;width:100%;white-space:normal;text-align:left;" data-choice="${esc(c.id)}"><b>${esc(c.label)}</b>${
+            c.sub ? `<span style="font-weight:400;font-size:12px;color:var(--hx-ink-3);">${esc(c.sub)}</span>` : ''}</button>`).join('')}</div>` : ''}
         <div class="flow-modal-foot">${(o.choices || []).map(c =>
           /* "rc-close" lets the phone sheet's swipe-down (apple.js closeControl) find the Go back button */
           `<button type="button" class="btn ${c.primary ? 'btn-primary' : 'btn-secondary'}${c.id === 'back' ? ' rc-close' : ''}" data-choice="${esc(c.id)}">${esc(c.label)}</button>`).join('')}</div>
@@ -222,6 +277,26 @@ function rcChoose(opts) {
     const first = ov.querySelector('.btn-primary') || ov.querySelector('button');
     if (first) first.focus();
   });
+}
+
+/* A426 — the shipments the server offered, one button each; resolves the chosen Shipment ID or ''. */
+async function rcPickShipment(list) {
+  const pick = await rcChoose({
+    title: 'Which shipment did these goods come on?',
+    message: list.length + ' shipments of this order could carry ' + (rcCurrent ? rcCurrent.poNo : 'it') + '. Pick the one the goods arrived on.',
+    options: list.map(s => ({ id: 'shp:' + s.shipmentId, label: s.shipmentId,
+      sub: [s.poNo ? 'PO ' + s.poNo : '', s.eta ? 'ETA ' + flowDate(s.eta) : '', s.awb ? 'AWB ' + s.awb : ''].filter(Boolean).join(' · ') })),
+    choices: [{ id: 'back', label: 'Go back' }]
+  });
+  return String(pick || '').indexOf('shp:') === 0 ? pick.slice(4) : '';
+}
+
+/* A426 — the reason dialog (js/flow-reason.js) is fetched the first time a receiving needs one. Only the
+   switch asks for a reason here, so with it off the page loads exactly what it always did. */
+async function rcWithReason(res, resend) {
+  if (!res || res.success || !res.needsReason) return res;
+  if (typeof flowWithReason !== 'function' && typeof loadLib === 'function') { try { await loadLib('js/flow-reason.js'); } catch (e) { /* below */ } }
+  return typeof flowWithReason === 'function' ? flowWithReason(res, resend) : res;
 }
 
 async function saveReceiving() {
@@ -318,6 +393,16 @@ async function saveReceiving() {
       payload.items = JSON.stringify(JSON.parse(payload.items).map((it, i) => picks[i] !== undefined ? Object.assign({}, it, { pick: picks[i] }) : it));
       res = await postFlow('createReceiving', Object.assign({}, payload, extra));
     }
+    /* A426 — a new order's goods arrive on one of its shipments. With several live the server will not guess:
+       pick it here, and the same receiving goes again naming it. */
+    if (!res.success && res.needsShipment && res.needsShipment.length) {
+      const sid = await rcPickShipment(res.needsShipment);
+      if (!sid) { flowMsg('formMsg', 'Not received yet: choose the shipment these goods came on.', false); return; }
+      extra.shipmentId = sid;
+      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+    }
+    // A426 — an unapproved PO or a date rule: the recorded reason, then the same receiving (same clientRef)
+    res = await rcWithReason(res, more => postFlow('createReceiving', Object.assign({}, payload, extra, more)));
     if (!res.success) throw new Error(res.message);
     flowMsg('formMsg', `${res.message} (${res.mrNo})`, true);
     resetForm();
@@ -332,6 +417,7 @@ function resetForm() {
   document.getElementById('loadPO').value = '';
   document.getElementById('supplier').value = '';
   document.getElementById('currency').value = '';
+  rcRateNote(null);                                        // A426 — back to the plain label
   syncShipDisplay();
   document.getElementById('date').value = flowToday();
   document.getElementById('itemRows').innerHTML = '';

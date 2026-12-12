@@ -4,6 +4,11 @@ let apSession = null;
 let apCanDelete = false;   // A145: only admin/accounting may remove a stale AP row
 let apReqByNo = {};        // A224: PR No → the payment request, so the row knows its method + status
 let apAnomalies = null;    // A247: previewAPAgingAnomalies, or null when it could not be read
+/* A426 — FlowAPI 205's new way of recording orders, on when getAPAging says o2c. Then an overpayment is its own
+   figure (each payable counts up to its amount, never below zero), a new order's PO shows the status its payments
+   give, and only the director or admin records a payment made outside the system. Off: exactly as before. */
+let apO2C = false;
+const apOutsideOk = () => !apO2C || ['director', 'admin'].includes(String((apSession && apSession.role) || '').toLowerCase());
 
 document.addEventListener('DOMContentLoaded', async () => {
   apSession = requireOversight();
@@ -38,6 +43,7 @@ async function loadAP() {
     ]);
     apAnomalies = (anom && anom.success) ? anom : null;
     apData = (res && res.data) || [];
+    apO2C = !!(res && res.o2c);   // A426
     apReqByNo = {};
     ((reqs && reqs.data) || []).forEach(r => { apReqByNo[String(r.prNo)] = r; });
     render();
@@ -144,6 +150,7 @@ function render() {
 
   c.innerHTML =
     apAnomalyBanner()
+    + apOverpaidNote(rows)
     + `<div class="lv-sec-title">Open payables <span class="lv-sub">· ${open.length} listed · the totals above cover exactly these</span></div>`
     + openTable
     /* A224 — this said "paid" and summed Amount (PHP), the PAYABLE. Two different facts, and A221
@@ -155,7 +162,7 @@ function render() {
         title: 'Settled payables',
         count: history.length,
         subtotalLabel: 'paid',
-        subtotal: history.reduce((t, r) => t + flowNum(r.paidPHP), 0),
+        subtotal: history.reduce((t, r) => t + apPaidIn(r), 0),
         tableHtml: histTable
       });
   updateKpis(open);
@@ -163,7 +170,17 @@ function render() {
 
 /** Still in play: anything not fully settled. */
 function apIsOpen(r) { return String(r.status || '').toLowerCase() !== 'paid'; }
-function apOutstanding(r) { return flowNum(r.amountPHP) - flowNum(r.paidPHP); }
+/* A426 — with o2c on, a payable counts up to its amount: what was paid above it is the `overpaid` the server
+   works out, shown apart (apOverpaidNote and the row's chip), so it can never make the total owed shrink. */
+function apOutstanding(r) { const d = flowNum(r.amountPHP) - flowNum(r.paidPHP); return apO2C ? Math.max(0, d) : d; }
+function apPaidIn(r) { return flowNum(r.paidPHP) - (apO2C ? flowNum(r.overpaid) : 0); }
+function apOverpaidNote(rows) {
+  const over = apO2C ? (rows || []).filter(r => flowNum(r.overpaid) > 0) : [];
+  if (!over.length) return '';
+  return `<div class="flow-guide-line" style="margin-bottom:0.6rem;"><b>${over.length} payable(s) were paid more than they owe — ${
+    flowMoney(over.reduce((t, r) => t + flowNum(r.overpaid), 0), 'PHP')} in all:</b> ${over.map(r => `${flowEsc(r.apNo)} (${flowMoney(r.overpaid, 'PHP')})`).join(', ')}.
+    Kept out of the totals, which count each payable up to its amount. Ask the supplier for it back or use it on their next bill.</div>`;
+}
 
 function apHead() {
   return `<thead><tr>
@@ -178,7 +195,7 @@ function apHead() {
 /** The on-screen proof that the Unpaid KPI is the sum of the Outstanding actually listed. */
 function apFoot(open) {
   const amt = open.reduce((t, r) => t + flowNum(r.amountPHP), 0);
-  const paid = open.reduce((t, r) => t + flowNum(r.paidPHP), 0);
+  const paid = open.reduce((t, r) => t + apPaidIn(r), 0);   // A426: an overpayment is not counted here
   // A221: the Implied-rate column was inserted at index 6, so Paid moved 8 -> 9 and the span 12 -> 13.
   return flowLedgerFootRow([
     { at: 5, value: flowMoney(amt, 'PHP') },
@@ -249,17 +266,23 @@ function rowHtml(r) {
      Payment now happens on the payment request, which checks all three. The figure is still shown,
      with the requests that produced it, so the row stays explainable. */
   const settled = flowNum(r.paidPHP);
+  /* A426 — a new order's PO: the status its payments give, read only (the server keeps it), and an overpayment
+     as its own chip. "outside…" only for the director and admin while o2c is on (the server refuses the rest). */
+  const computed = apO2C && r.statusComputed !== undefined && r.statusComputed !== null;
+  const over = apO2C && flowNum(r.overpaid) > 0
+    ? ` <span class="ar-follow" title="Paid ${flowMoney(r.overpaid, 'PHP')} more than this payable. Not in the totals.">overpaid ${flowMoney(r.overpaid, 'PHP')}</span>` : '';
   return `<tr data-row="${r.rowIndex}" data-apno="${flowEsc(r.apNo)}">
     <td>${flowEsc(r.apNo)}</td><td>${flowEsc(r.poNo)}</td><td>${flowEsc(r.supplier)}</td><td>${flowEsc(r.currency)}</td>
     <td class="num">${flowMoney(r.amountFC, r.currency)}</td>
     <td class="num"><input type="number" step="any" min="0" class="f-php" value="${r.amountPHP || ''}" placeholder="0.00"></td>
     <td class="num">${apImpliedRate(r)}</td>
-    <td><select class="f-status">${['Unpaid','Partial','Paid'].map(s => `<option${s === r.status ? ' selected' : ''}>${s}</option>`).join('')}</select></td>
+    <td>${computed ? `<span title="Worked out from what was paid on this order's PO${r.statusSaved ? ' (saved as ' + flowEsc(r.statusSaved) + ')' : ''}">${flowStatusBadge(r.statusComputed)}</span>`
+      : `<select class="f-status">${['Unpaid','Partial','Paid'].map(s => `<option${s === r.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`}</td>
     <td><input type="date" class="f-due" value="${flowDate(r.dueDate)}"></td>
-    <td class="num">${settled ? flowMoney(settled, 'PHP') : '<span style="color:var(--text-muted,#64748b);">—</span>'}
-      <button class="link-btn" style="display:block;font-size:0.68rem;margin-left:auto;"
+    <td class="num">${settled ? flowMoney(settled, 'PHP') : '<span style="color:var(--text-muted,#64748b);">—</span>'}${over}
+      ${apOutsideOk() ? `<button class="link-btn" style="display:block;font-size:0.68rem;margin-left:auto;"
         onclick='apExternalPayment("${flowEsc(r.apNo)}", ${r.rowIndex}, ${settled})'
-        title="Only for a payment genuinely made outside the system — it asks for a reason and records it">outside…</button></td>
+        title="Only for a payment genuinely made outside the system — it asks for a reason and records it">outside…</button>` : ''}</td>
     <td><input type="text" class="f-notes" value="${flowEsc(r.notes)}"></td>
     <td>${apRequestCell(r)}</td>
     <td style="white-space:nowrap;"><button class="link-btn" onclick="saveRow(${r.rowIndex}, this)">Save</button>
@@ -305,7 +328,7 @@ async function saveRow(rowIndex, btn) {
     // A171 — `value || 0` used to turn a BLANK box into a real ₱0 and wipe the payable. Send
     // undefined instead: the server's `set()` skips it and leaves the stored figure alone.
     amountPHP: tr.querySelector('.f-php').value === '' ? undefined : tr.querySelector('.f-php').value,
-    status: tr.querySelector('.f-status').value,
+    status: tr.querySelector('.f-status') ? tr.querySelector('.f-status').value : undefined,   // A426: none on a computed row
     dueDate: tr.querySelector('.f-due').value,
     // A221: paidPHP is deliberately NOT sent. It is recorded by marking the payment request paid,
     // or — for a payment genuinely made outside the system — through apExternalPayment below.
@@ -332,6 +355,7 @@ async function saveRow(rowIndex, btn) {
    sealed shut; it just stops being the silent default. It asks for the figure AND a reason, and the
    reason is stamped into the row's Notes where it stays visible afterwards. */
 async function apExternalPayment(apNo, rowIndex, current) {
+  if (!apOutsideOk()) { flowMsg('msg', 'Only the director or admin records a payment made outside the system.', false); return; }   // A426 F2
   const raw = prompt('Payment recorded OUTSIDE the system for ' + apNo +
     '.\n\nNormally you mark the payment request paid instead — that checks the approval, the payment ' +
     'method and the proof of payment.\n\nTotal paid (PHP) for this payable:', String(current || 0));
