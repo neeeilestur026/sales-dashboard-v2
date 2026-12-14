@@ -592,7 +592,7 @@ async function submitCollection() {
     if (chq && chq.value.trim()) payload.chequeNo = chq.value.trim();
     let res = await postFlow('recordCollection', payload);
     // A331 — a safeguard asks for the reason; the same payload (same clientRef) goes again with it.
-    if (arSg) res = await flowWithReason(res, extra => postFlow('recordCollection', Object.assign({}, payload, extra)));
+    if (arSg) res = await flowWithReason(res, extra => postFlow('recordCollection', Object.assign({}, payload, extra)), arChequeHint(res, payload));
     // A158: this would collect more than the receivable is due — a real overpayment happens, but it
     // should be a decision rather than a silent entry that only gets flagged afterwards.
     if (!res.success && res.needsConfirm === 'overCollect') {
@@ -606,6 +606,26 @@ async function submitCollection() {
     setTimeout(closeCollect, 800);
   } catch (e) { flowMsg('collectMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Record'; }
+}
+
+/* A427 F7 — a cheque number used before is usually ONE cheque paying several invoices of the customer. Its form exists
+   (Record one payment for several invoices, flow-ar-o2c.js) but nobody found it: the reason window now offers it,
+   carrying over the customer, this invoice, the date, method and references typed here. */
+function arChequeHint(res, payload) {
+  if (!res || !/duplicateReference/.test(String(res.needsReason || '')) || typeof arBatchOpen !== 'function') return undefined;
+  const ar = arData.find(r => String(r.arNo) === String(payload.arNo));
+  if (!ar) return undefined;
+  return { action: { note: 'Does this cheque pay several invoices of ' + (ar.customer || 'this customer') + '? Record it once over all of them instead.',
+    label: 'One payment, several invoices', run: () => {
+      closeCollect();
+      arBatchOpen();
+      const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== '') el.value = v; };
+      set('arbCust', ar.customer); arBatchFill();
+      set('arbDate', payload.date); set('arbMethod', payload.method); set('arbRef', payload.ref); set('arbCheque', payload.chequeNo);
+      set('arbDep', payload.depositedTo); set('arbNotes', payload.notes);
+      const tr = document.querySelector(`#arbLines tr[data-ar="${CSS.escape(String(ar.arNo))}"] .arb-pick`);
+      if (tr) { tr.checked = true; tr.dispatchEvent(new Event('change', { bubbles: true })); }
+    } } };
 }
 
 /* A426 — the columns, and the script that draws everything new. flow-ar-o2c.js is fetched only once the server says o2c

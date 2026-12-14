@@ -279,6 +279,15 @@ html[data-skin="ledger"][data-look="apple"] body.lg .lg-scroll .flow-table thead
 /* the email page's header button is painted white inline (on the coloured header): a dark label in both themes */
 html[data-skin="ledger"][data-look="apple"] .em-hero .btn { color: var(--a-ink-on-white); }
 
+/* A427 E3 — the strip of flow pages repeated the sidebar. Where the sidebar is on screen (900 px and wider) a link the
+   person's menu already holds (.in-rail, js/flow-api.js) or a held one (.is-soon) is hidden; what is left sits under a
+   quiet "More pages", and a strip with nothing left is not drawn. */
+@media (min-width: 900px) {
+  html[data-skin="ledger"][data-look="apple"] .flow-nav .flow-tab.in-rail, html[data-skin="ledger"][data-look="apple"] .flow-nav .flow-tab.is-soon { display: none; }
+  html[data-skin="ledger"][data-look="apple"] .flow-nav:not(:has(.flow-tab:not(.in-rail):not(.is-soon))) { display: none; }
+  html[data-skin="ledger"][data-look="apple"] .flow-nav:has(.flow-tab.in-rail)::before { content: "More pages"; align-self: center; margin-right: 6px; color: var(--l-ink-3); font: 500 12px/1.2 var(--l-sans); }
+}
+
 /* ─── 12 · Narrow screens: the sidebar becomes a drawer ────────────────────────────────── */
 @media (max-width: 899px) {
   html[data-skin="ledger"][data-look="apple"] body { padding-left: 0; padding-bottom: 0; }

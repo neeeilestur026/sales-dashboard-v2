@@ -123,6 +123,7 @@ const EXCEPTIONS = {
     previewPricingRequestOwners:   'a preview — pinned by pr-owner.js',
     previewReceivingReversalReport:'a preview',
     previewDueDates:               'A426 D4 — a preview: how every open receivable\'s due date would move; writes nothing',
+    previewInvoiceCost:            'A427 F2 — the cost an invoice of a new order will be saved at; writes nothing',
     previewCleanup:                'A426 section 6 — a preview of a clean-up of old records; writes nothing',
     getCleanups:                   'A426 section 6 — the list of clean-ups applied, for Undo; writes nothing',
     getCommissionRequests:         'A207 — a secured READ, deliberately; reads take no lock',

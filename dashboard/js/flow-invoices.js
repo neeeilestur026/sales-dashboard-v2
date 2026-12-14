@@ -16,6 +16,9 @@ let ivLive = [];         // live (not voided) invoices, for "already invoiced" o
    js/flow-invoices-o2c.js, fetched only once the switch is on; off, the page is what it was. */
 let ivO2c = false, ivDrs = [], ivDrNo = null, ivRcvd = {};   // ivDrNo: null = not picked yet, '' = no delivery
 function ivIsNew(s) { return ivO2c && !!s && s.orderWay === 'new' && typeof ivDrLoad === 'function'; }
+/* A427 F2 — a new-way order's invoice is saved at its OWN receiving cost, not the stock average this screen used to
+   show; previewInvoiceCost (FlowAPI 206) says what each line will be saved at. { key, lines } or { failed }. */
+let ivCostPv = null;
 function ivO2cHook(s) { if (typeof ivDrLoad === 'function') ivDrLoad(s); }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -159,21 +162,45 @@ function ivBillingPanel(thisRevenue) {
     : 'This sales order has no total, so billing cannot be compared with it.';
 }
 
+/** A427 F3 — what each line of order s is already billed on its live invoices, matched as the server matches (Item
+ *  ID, then item code, then name), a line the order repeats filled in turn. A second invoice starts from the rest. */
+function ivBilledQtys(s) {
+  const lines = (s && s.items) || [], out = lines.map(() => 0);
+  const nm = x => String((x && x.itemName) || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const code = x => { const c = String((x && x.itemNo) || '').trim().toLowerCase(); return /^(n\/?a|-+|tba|none)?$/.test(c) ? '' : c; };
+  const at = b => {
+    let hit = b.itemId ? lines.map((l, i) => (l.itemId && String(l.itemId) === String(b.itemId) ? i : -1)).filter(i => i >= 0) : [];
+    if (!hit.length && code(b)) hit = lines.map((l, i) => (code(l) === code(b) ? i : -1)).filter(i => i >= 0);
+    if (!hit.length && nm(b)) hit = lines.map((l, i) => (nm(l) === nm(b) ? i : -1)).filter(i => i >= 0);
+    return hit;
+  };
+  ivLive.filter(v => s && String(v.soNo) === String(s.soNo)).forEach(v => (v.items || []).forEach(b => {
+    const hit = at(b); let left = flowNum(b.qty);
+    hit.forEach((i, n) => { const take = n === hit.length - 1 ? left : Math.min(left, Math.max(0, flowNum(lines[i].qty) - out[i])); out[i] += take; left -= take; });
+  }));
+  return out;
+}
+
 function renderItems() {
   const tb = document.getElementById('itemRows');
+  ivCostPv = null;
+  if (typeof ivCostKey !== 'undefined') ivCostKey = '';   // a fresh set of lines is always asked about again
   if (!ivCurrent) { tb.innerHTML = ''; return; }
+  const billed = ivBilledQtys(ivCurrent);
   tb.innerHTML = (ivCurrent.items || []).map((it, i) => {
+    const left = Math.max(0, flowNum(it.qty) - billed[i]);   // A427 F3 — only what is left to bill
+    const was = billed[i] > 0 ? `<div class="iv-sub" style="font-size:11.5px;color:var(--hx-ink-3);font-weight:400;">${flowNum(billed[i])} of ${flowNum(it.qty)} already invoiced</div>` : '';
     const stock = onHand(it);
     const warn = flowNum(it.qty) > stock ? ` <span class="flow-badge b-unpaid" title="On hand: ${stock}">low stock</span>` : '';
     // A145: a line with no landed cost books COGS 0 (usually not yet received / AP not paid) — flag it.
     const noCost = flowNum(it.qty) > 0 && !(landedFor(it) > 0)
       ? ` <span class="flow-badge b-unpaid" title="No landed cost recorded — COGS will be ₱0. Receive this item (after paying its AP) first.">no cost</span>` : '';
     return `<tr data-i="${i}">
-      <td>${flowEsc(it.itemNo)} — ${flowEsc(it.itemName)}${warn}${noCost}</td>
-      <td class="num"><input type="number" step="any" min="0" class="qty" value="${flowNum(it.qty)}" oninput="recalc()"></td>
+      <td>${flowEsc(it.itemNo)} — ${flowEsc(it.itemName)}${warn}${noCost}${was}</td>
+      <td class="num"><input type="number" step="any" min="0" class="qty" value="${left}" oninput="recalc()" style="min-width:56px;"></td>
       <td class="num"><input type="number" step="any" min="0" class="price" value="${flowNum(it.price)}" oninput="recalc()"></td>
       <td class="num lineSales">0.00</td>
-      <td class="num">${flowMoney(landedFor(it), 'PHP')}</td>
+      <td class="num"><span class="lineUnit">${flowMoney(landedFor(it), 'PHP')}</span><div class="iv-sub lineSrc" style="font-size:11px;line-height:1.3;color:var(--hx-ink-3);max-width:112px;margin-left:auto;white-space:normal;"></div></td>
       <td class="num lineCOGS">0.00</td></tr>`;
   }).join('');
   recalc();
@@ -201,7 +228,7 @@ function ivVatOf(net) {
 }
 
 function recalc() {
-  let sales = 0, cogs = 0, revenue = 0;
+  let sales = 0, cogs = 0, revenue = 0, pending = false;
   document.querySelectorAll('#itemRows tr').forEach((tr, i) => {
     const it = ivCurrent.items[i];
     const qty = flowNum(tr.querySelector('.qty').value);
@@ -209,9 +236,14 @@ function recalc() {
     // A282 — a hire line is qty x rate x DURATION. COGS is deliberately NOT spanned: it costs the
     // units issued, and a hire issues nothing at all (kind !== goods books no cost).
     const ls = qty * price * flowLineSpan(it);
-    const lc = qty * landedFor(it);
+    const pv = ivCostLine(i, qty);                        // A427 F2 — a new order: the cost it will be saved at
+    const lc = pv ? pv.cost : qty * landedFor(it);
+    const u = tr.querySelector('.lineUnit'), src = tr.querySelector('.lineSrc');
+    if (u) u.textContent = pv ? (pv.pending ? '…' : flowMoney(pv.unit, 'PHP')) : flowMoney(landedFor(it), 'PHP');
+    if (src) src.textContent = pv ? pv.label : (ivCostPv && ivCostPv.failed && ivIsNew(ivCurrent) ? 'estimate (stock average)' : '');
     tr.querySelector('.lineSales').textContent = ls.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    tr.querySelector('.lineCOGS').textContent = lc.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (pv && pv.pending) pending = true;                  // A427 F2 — no figure until the cost it will be saved at is known
+    tr.querySelector('.lineCOGS').textContent = pv && pv.pending ? '…' : lc.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     sales += ls; cogs += lc;
     if (it && String(it.chargeKind || '').trim().toLowerCase() !== 'deposit') revenue += ls;   // A331 — as createInvoice
   });
@@ -221,8 +253,22 @@ function recalc() {
   document.getElementById('totalVat').textContent = money2(vat);
   document.getElementById('totalDue').textContent = money2(sales + vat);
   document.getElementById('totalSales').textContent = sales.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  document.getElementById('totalCOGS').textContent = cogs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  document.getElementById('grossProfit').textContent = (sales - cogs).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('totalCOGS').textContent = pending ? '…' : cogs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('grossProfit').textContent = pending ? '…' : (sales - cogs).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (typeof ivCostRefresh === 'function') ivCostRefresh();   // A427 F2 — ask again when a quantity changed
+}
+
+const IV_COST_SRC = { order: 'this order’s receiving', stock: 'stock on the shelf', mixed: 'this order’s receiving and the shelf',
+  estimate: 'estimate from the PO, until received', notStock: 'not a stock item', askItem: 'item to be picked on save', none: '' };
+/** Line i of a new-way order as the preview gives it: { cost, unit, label, pending } — or null for an old-way order
+ *  (or a backend before 206), which is saved at the average the screen already shows. */
+function ivCostLine(i, qty) {
+  if (!ivIsNew(ivCurrent) || !ivCostPv || ivCostPv.failed || ivCostPv.soNo !== ivCurrent.soNo) return null;
+  if (ivCostPv.waiting) return { cost: qty * landedFor(ivCurrent.items[i]), unit: 0, label: '', pending: true };   // the first answer is on its way
+  const l = (ivCostPv.lines || [])[i];
+  if (!l) return null;
+  if (Math.abs(flowNum(l.qty) - qty) > 1e-9) return { cost: qty * flowNum(l.unit), unit: flowNum(l.unit), label: '', pending: true };
+  return { cost: flowNum(l.cost), unit: flowNum(l.unit), label: IV_COST_SRC[l.source] || '', pending: false };
 }
 
 function collectItems() {
@@ -312,8 +358,8 @@ async function saveInvoice() {
       res = await postFlow('createInvoice', Object.assign({}, payload, extra));
     }
     if (!res.success) throw new Error(res.message);
-    flowMsg('formMsg', `${res.message} (${res.invNo})`, true);
-    resetForm();
+    resetForm();                                           // A427 E4 — the reset used to hide the message it followed
+    flowMsg('formMsg', `${res.message} (${res.invNo})`, true, /⚠/.test(res.message || '') ? { stay: true } : undefined);   // a warning to act on stays
     await loadInventory();
     await loadInvoices(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   } catch (e) { flowMsg('formMsg', e.message, false); }

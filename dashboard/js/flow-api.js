@@ -178,6 +178,7 @@ const FLOW_SECURED_ACTIONS = [
   'setOrderMode', 'setPeriodLock',   // A426 — the director: an order's way, the month lock
   'createShipment', 'voidShipment', 'deleteShipment', 'createDelivery', 'voidDelivery',   // A426 B
   'setInvoiceReceived', 'previewDueDates',   // A426 D4
+  'previewInvoiceCost',   // A427 F2 — a read, secured
   'recordCashPurchase',   // A426 F3
   'recordCollectionBatch', 'recordCustomerAdvance', 'applyCustomerAdvance', 'voidCustomerAdvance',   // A426 G
   'previewCleanup', 'applyCleanup', 'undoCleanup', 'getCleanups',   // A426 section 6
@@ -636,15 +637,29 @@ function renderFlowNav(active) {
   /* A209 — this strip is ROLE-BLIND and injected on 20 other flow pages, so an unmarked Commissions
      pill here would look live to every role no matter what the role navbars say. Easiest leak to
      miss in the whole feature. */
+  /* A427 E3 — under the Apple look the sidebar is on screen from 900 px wide and already lists these pages, so the strip
+     said everything twice (two rows of 23 tabs above every form). A link the person's own menu holds is marked in-rail,
+     a held one is-soon, and css/apple.css hides both there: only what the menu lacks stays, under "More pages", and a
+     strip with nothing left goes. Phones and the Classic look keep the whole strip. */
+  let rail = null;
+  try {
+    const role = JSON.parse(localStorage.getItem('session') || '{}').role;
+    if (role && typeof ledgerPages === 'function') rail = new Set(ledgerPages(role).map(p => p.href));
+  } catch (e) { rail = null; }
   el.innerHTML = links.map(([href, label]) => {
     const soon = (href === 'flow-commissions.html' && !flowCommissionsLive()) ? flowSoonTag() : '';
-    return `<a href="${href}" class="flow-tab${href === active ? ' active' : ''}">${label}${soon}</a>`;
+    return `<a href="${href}" class="flow-tab${href === active ? ' active' : ''}${rail && rail.has(href) ? ' in-rail' : ''}${soon ? ' is-soon' : ''}">${label}${soon}</a>`;
   }).join('');
 }
 
 /** Standard toast/message into an element. */
-function flowMsg(elId, text, ok) {
+/* A427 E4 — opts.stay: the message carries a next step ("attach the signed receipt…"), so it also comes as a toast that
+   stays until it is closed, whether or not the box is in view: forms clear their box when they reset after a save. */
+function flowMsg(elId, text, ok, opts) {
   const el = document.getElementById(elId);
+  if (opts && opts.stay && text) {
+    try { if (typeof window !== 'undefined' && typeof window.hxToast === 'function') window.hxToast(text, { tone: ok ? 'ok' : 'warn', sticky: true }); } catch (e) {}
+  }
   if (!el) return;
   // A289 — classes, not colours: .flow-msg.ok / .flow-msg.bad are painted by flow.css in both themes.
   if (el.classList) { el.classList.add('flow-msg'); el.classList.remove('ok', 'bad'); el.classList.add(ok ? 'ok' : 'bad'); }
@@ -653,7 +668,7 @@ function flowMsg(elId, text, ok) {
   /* A375 — the box can be out of sight (a long form scrolled away, a banner at the top of the page): then the same
      words also come as a toast (js/hx-feedback.js), so a save or a refusal is never silent. */
   try {
-    if (typeof window !== 'undefined' && typeof window.hxToast === 'function' && text && !_flowInView(el)) {
+    if (typeof window !== 'undefined' && typeof window.hxToast === 'function' && text && !(opts && opts.stay) && !_flowInView(el)) {
       const t = window.hxFeedback && window.hxFeedback.tone ? window.hxFeedback.tone(text) : '';
       window.hxToast(text, { tone: ok ? 'ok' : (t === 'error' ? 'error' : 'warn') });
     }

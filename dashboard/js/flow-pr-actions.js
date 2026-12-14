@@ -332,7 +332,13 @@ async function _pmpSubmit() {
 
   btn.disabled = true; btn.textContent = 'Marking paid…';
   try {
-    const res = await postFlow('markPaymentRequestPaid', payload);
+    let res = await postFlow('markPaymentRequestPaid', payload);
+    /* A427 F6 — paying above the PO on a new-way order asks a reason (a peso PO: the supplier owes it back) */
+    if (res && !res.success && res.needsReason && typeof flowWithReason !== 'function' && typeof loadLib === 'function')
+      await loadLib('js/flow-reason.js').catch(() => null);          // the reason dialog is not on every page that marks paid
+    if (res && !res.success && res.needsReason && typeof flowWithReason === 'function')
+      res = await flowWithReason(res, extra => postFlow('markPaymentRequestPaid', Object.assign({}, payload, extra)));
+    if (res && res.cancelled) { flowMsg('pmpMsg', res.message, false); return; }
     if (!res.success) throw new Error(res.message);
     flowMsg('pmpMsg', res.message, true);
     await prReloadHost();                        // A224: whichever page opened this

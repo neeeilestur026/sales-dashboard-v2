@@ -683,6 +683,7 @@ SECURED_ACTIONS = [
     "setOrderMode", "setPeriodLock",   # A426 — the director: an order's way, the month lock
     "createShipment", "voidShipment", "deleteShipment", "createDelivery", "voidDelivery",   # A426 B
     "setInvoiceReceived", "previewDueDates",   # A426 D4
+    "previewInvoiceCost",   # A427 F2 — a read, secured
     "recordCashPurchase",   # A426 F3
     "recordCollectionBatch", "recordCustomerAdvance", "applyCustomerAdvance", "voidCustomerAdvance",   # A426 G
     "previewCleanup", "applyCleanup", "undoCleanup", "getCleanups",   # A426 section 6

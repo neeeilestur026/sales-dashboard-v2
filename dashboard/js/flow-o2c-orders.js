@@ -147,6 +147,9 @@ function o2cCostHtml(o) {
   if (c.provisional) notes.push('Part of this is provisional: goods not yet paid for are costed at the rate on the day they were received.');
   if (Math.abs(fx) > 0.005) notes.push(`Forex ${fx > 0 ? 'loss' : 'gain'} of ${flowMoney(Math.abs(fx), 'PHP')} on payments made after the goods arrived. It is kept apart and does not change the cost.`);
   if (n(c.received) > 0.005) notes.push(`Goods received so far cost ${flowMoney(c.received, 'PHP')} landed; the cost above counts what has been invoiced.`);
+  (c.payments || []).forEach(p => {
+    if (n(p.overpaid) > 0.005) notes.push(`Overpaid ${flowMoney(p.overpaid, 'PHP')} on PO ${p.poNo}: the supplier owes it back. It is not part of the cost.`);
+  });
   const rc = (o.receipts || []).filter(r => r.status !== 'Reversed');
   return `<div class="group-title">Cost, from the records</div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:.2rem 1.5rem;max-width:480px;font-size:12.5px;font-variant-numeric:tabular-nums;">
@@ -155,11 +158,30 @@ function o2cCostHtml(o) {
       <span style="font-weight:700;">Gross profit</span><span style="font-weight:700;text-align:right;color:${gp < 0 ? 'var(--hx-red)' : 'var(--hx-ok)'};">${flowMoney(gp, 'PHP')}</span>
     </div>
     ${notes.map(t => `<div style="font-size:12px;color:var(--hx-ink-3);margin-top:.35rem;">${flowEsc(t)}</div>`).join('')}
+    ${o2cPaidHtml(c.payments)}
     ${rc.length ? `<div style="overflow-x:auto;margin-top:.6rem;"><table class="flow-table"><thead><tr><th>Received</th><th>Receiving</th><th>PO</th>
       <th class="num">Value</th><th class="num">Rate</th><th class="num">Cost</th></tr></thead><tbody>${rc.map(r => `<tr><td>${flowEsc(flowDate(r.date))}</td>
       <td>${flowEsc(r.mrNo)}</td><td>${flowEsc(r.poNo)}</td><td class="num">${flowMoney(r.fcValue, r.currency || 'PHP')}</td>
       <td class="num">${r.currency && r.currency !== 'PHP' ? o2cQty(r.rate) + (O2C_RATE_FROM[r.rateFrom] ? ` <span style="color:var(--hx-ink-3);">(${O2C_RATE_FROM[r.rateFrom]})</span>` : '') : '—'}</td>
       <td class="num">${flowMoney(r.costPHP, 'PHP')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+
+/** A427 F6 — what was paid on each PO of the order, every difference named (Neil, 14 Dec): on an international PO
+ *  the pesos above the PO's rate are the exchange rate difference; on a peso PO anything above it is overpaid. */
+function o2cPaidHtml(pays) {
+  if (!pays || !pays.length) return '';
+  const n = flowNum;
+  const rows = pays.map(p => {
+    const fc = p.currency && p.currency !== 'PHP';
+    const diff = fc ? (Math.abs(n(p.rateDiff)) > 0.005 ? `${n(p.rateDiff) > 0 ? '+' : '−'}${flowMoney(Math.abs(n(p.rateDiff)), 'PHP')} exchange rate difference` : 'none')
+                    : (n(p.overpaid) > 0.005 ? `<span style="color:var(--hx-warn);">${flowMoney(p.overpaid, 'PHP')} overpaid, the supplier owes it back</span>` : 'none');
+    return `<tr><td>${flowEsc(p.poNo)}</td>
+      <td class="num">${fc ? `${flowMoney(p.amountFC, p.currency)} × ${o2cQty(p.rate)} = ` : ''}${flowMoney(p.atRate, 'PHP')}</td>
+      <td class="num">${flowMoney(p.paid, 'PHP')}</td><td>${diff}</td>
+      <td class="num">${n(p.bank) > 0.005 ? flowMoney(p.bank, 'PHP') : '—'}</td></tr>`;
+  }).join('');
+  return `<div style="overflow-x:auto;margin-top:.6rem;"><table class="flow-table"><thead><tr><th>Paid on PO</th><th class="num">PO, at its rate</th>
+    <th class="num">Pesos paid</th><th>Difference</th><th class="num">Bank charges</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 /* ── deliveries ── */
@@ -256,7 +278,7 @@ async function o2cSaveDelivery() {
     await o2cOrderLoad(O2C.seq);                     // postFlow cleared the cache: this reads the delivery back
     flowMsg('o2cDelMsg', res.message, true);
     const at = () => O2C.dels.findIndex(d => d.drNo === res.drNo);   // looked up on the click: the list may have moved
-    if (at() >= 0 && typeof hxSnackbar === 'function') hxSnackbar('Delivery ' + res.drNo + ' recorded.', { action: 'Attach signed receipt', onAction: () => { if (at() >= 0) o2cAttach(at()); } });
+    if (at() >= 0 && typeof hxSnackbar === 'function') hxSnackbar('Delivery ' + res.drNo + ' recorded.', { action: 'Attach signed receipt', sticky: true, onAction: () => { if (at() >= 0) o2cAttach(at()); } });   // A427 E4 — the next step stays
     if (typeof loadSOs === 'function') loadSOs();    // its status in the list moves with it
   } catch (e) {
     flowMsg('o2cDelMsg', e.message, false);

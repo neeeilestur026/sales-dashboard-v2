@@ -140,7 +140,7 @@ function boot(html, src, session, srv) {
     await t.run('saveReceiving()');
     const sent = t.posts('createReceiving');
     ok('saving sends what it sent before: the rate, no shipment, no reason', sent.length === 1 && sent[0].receiptRate === 56.2 && !('shipmentId' in sent[0]) && !('overrideReason' in sent[0]), sent);
-    ok('  and flow-reason.js was never fetched', t.ctx.__libs.length === 0);
+    ok('  and flow-reason.js was never fetched', t.ctx.__libs.filter(u => u !== 'js/flow-receiving-o2c.js').length === 0, t.ctx.__libs);   // A427: 206 brings its own module
   }
 
   sec('R2 · receiving, switch on: the rate of a new order\'s foreign PO');
@@ -218,7 +218,7 @@ function boot(html, src, session, srv) {
     const t = await rcSave([NEEDS_SHIP, NEEDS_REASON]);
     t.choose('shp:SHP-0007'); await t.saving;
     const sent = t.posts('createReceiving');
-    ok('flow-reason.js is fetched on first need', t.ctx.__libs.length === 1 && t.ctx.__libs[0] === 'js/flow-reason.js', t.ctx.__libs);
+    ok('flow-reason.js is fetched on first need', t.ctx.__libs.filter(u => u !== 'js/flow-receiving-o2c.js').join() === 'js/flow-reason.js', t.ctx.__libs);
     ok('  the shared reason dialog is asked with the server\'s problems', t.ctx.__asked.length === 1 && t.ctx.__asked[0].problems[0].rule === 'unapprovedPO');
     ok('  and the same receiving goes again with the reason, keeping the shipment and the clientRef', sent.length === 3 &&
        sent[2].overrideReason === 'PO approval is on its way from Neil' && sent[2].shipmentId === 'SHP-0007' && sent[2].clientRef === sent[0].clientRef, sent);
@@ -227,6 +227,51 @@ function boot(html, src, session, srv) {
     const t = await rcSave([NEEDS_REASON], null);
     await t.saving;
     ok('cancelling the reason: nothing more is sent, the page says not saved', t.posts('createReceiving').length === 1 && /^Not saved\. PO-USD is Pending, not Approved\./.test(t.els.formMsg.textContent), t.els.formMsg.textContent);
+  }
+
+  sec('R5 · A427: one checklist, one save (FlowAPI 206)');
+  const ASKS = { success: false, message: 'Answer these before PO-USD is received.', asks: [
+    { kind: 'docs', docs: ['Supplier sales invoice'], message: 'Before receiving PO-USD into inventory, attach: Supplier sales invoice.' },
+    { kind: 'alreadyReceived', priorMrNo: 'MR-1', message: 'PO-USD was already received on MR-1.' },
+    { kind: 'shipment', choose: [{ shipmentId: 'SHP-0007' }, { shipmentId: 'SHP-0008' }], message: 'Which shipment did these goods come on?' },
+    { kind: 'reason', problems: [{ rule: 'unapprovedPO', message: 'PO-USD is Pending, not Approved.' }], message: 'PO-USD is Pending, not Approved.' }] };
+  async function rcCk(answer, sameDay) {
+    const t = rc(true); let n = 0;
+    t.ctx.__srv.createReceiving = (q) => (n++ === 0 ? ASKS : { success: true, mrNo: 'MR-9', drNo: q.deliverSameDay ? 'DR-0042' : undefined,
+      message: q.deliverSameDay ? 'Materials received. Delivery DR-0042 recorded: attach the signed receipt to it before invoicing.' : 'Materials received.' });
+    await t.boot(); await tick();
+    await pickPO(t, PO_USD);
+    t.run('collectItems = function () { return [{ itemId: "ITM-1", itemNo: "RAD-10", itemName: "Torque wrench", qty: 2, price: 500 }]; }; loadReceiving = function () { return Promise.resolve(); };');
+    t.ctx.__ck = answer; t.ctx.__ckSeen = [];
+    t.run('rcChecklist = function (asks, prev) { __ckSeen.push(asks); return Promise.resolve(__ck); };');
+    if (sameDay) Object.assign(t.els, { rcSameBlock: { hidden: false }, rcSameDay: { getAttribute: () => 'true', setAttribute() {} }, rcSameDr: { value: 'DR-0042' }, rcSameBy: { value: 'J. Cruz' } });
+    await t.run('saveReceiving()');
+    return t;
+  }
+  {
+    const t = await rcCk({ confirmNoDocs: true, additional: true, shipmentId: 'SHP-0008', overrideReason: 'Director approved by phone' });
+    const sent = t.posts('createReceiving');
+    ok('the module is fetched once the backend says 206', t.ctx.__libs.includes('js/flow-receiving-o2c.js'), t.ctx.__libs);
+    ok('the first save asks everything at once (collect)', sent[0] && sent[0].collect === true, sent[0]);
+    ok('  all four questions reach ONE window', t.ctx.__ckSeen.length === 1 && t.ctx.__ckSeen[0].map(a => a.kind).join() === 'docs,alreadyReceived,shipment,reason', t.ctx.__ckSeen);
+    ok('  and ONE more save carries every answer, same clientRef', sent.length === 2 && sent[1].confirmNoDocs === true && sent[1].additional === true &&
+       sent[1].shipmentId === 'SHP-0008' && sent[1].overrideReason === 'Director approved by phone' && sent[1].clientRef === sent[0].clientRef, sent);
+    ok('  received, and the message is still on screen after the form reset', /Materials received\. \(MR-9\)/.test(t.els.formMsg.textContent) && t.els.formMsg.style.display === 'block', t.els.formMsg);
+    ok('  no same-day fields sent while the switch is off', !('deliverSameDay' in sent[1]), sent[1]);
+  }
+  {
+    const t = await rcCk(null);
+    ok('Go back: nothing more is sent, the page says nothing was saved', t.posts('createReceiving').length === 1 && /^Not received yet: nothing was saved\./.test(t.els.formMsg.textContent), t.els.formMsg.textContent);
+  }
+  {
+    const t = await rcCk({ attach: ['Supplier sales invoice'] });
+    ok('"Attach them now": nothing more is sent, the page says what to attach', t.posts('createReceiving').length === 1 && /^Attach Supplier sales invoice/.test(t.els.formMsg.textContent), t.els.formMsg.textContent);
+  }
+  {
+    const t = await rcCk({ confirmNoDocs: true, additional: true, shipmentId: 'SHP-0007', overrideReason: 'Director approved by phone' }, true);
+    const sent = t.posts('createReceiving');
+    ok('delivered the same day: both saves carry the delivery (number and who received it)', sent.length === 2 && sent.every(s => s.deliverSameDay === true && s.deliveryDrNo === 'DR-0042' && s.deliveryReceivedBy === 'J. Cruz'), sent);
+    ok('  and the next step (attach the signed receipt) stays as a toast', t.ctx.__toasts.some(x => /DR-0042 recorded: attach the signed receipt/.test(x.t)), t.ctx.__toasts);
   }
 
   /* ═════════════════════════════════ I · invoices ═════════════════════════════════ */

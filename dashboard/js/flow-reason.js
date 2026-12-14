@@ -80,8 +80,11 @@ function _flowReasonEl() {
   return el;
 }
 
-function flowAskReason(res) {
+/* A427 F7 — opts.action { note, label, run }: a way out of the reason when a better form fits (one cheque over several
+   invoices). The window closes as "not saved", then run() opens that form. */
+function flowAskReason(res, opts) {
   const el = _flowReasonEl();
+  const act = opts && opts.action;
   const problems = (res && res.problems && res.problems.length) ? res.problems
     : [{ rule: String((res && res.needsReason) || ''), message: (res && res.message) || '' }];
   document.getElementById('flowReasonList').innerHTML = problems.map(p => {
@@ -93,7 +96,10 @@ function flowAskReason(res) {
         <span style="color:var(--hx-ink-3);">Entered</span><span>${flowEsc(_flowReasonVal(p.entered, p.kind))}</span></div>` : ''}
       <div style="font-size:12.5px;color:var(--hx-ink-2, var(--hx-ink-3));margin-top:.35rem;">${flowEsc(p.message || '')}</div>
     </div>`;
-  }).join('');
+  }).join('') + (act ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem;margin-top:.6rem;padding:.6rem .75rem;border-radius:var(--hx-r-md, 10px);background:var(--hx-navy-soft, var(--hx-inset));">
+      <span style="flex:1 1 220px;font-size:12.5px;">${flowEsc(act.note || '')}</span>
+      <button type="button" class="btn btn-sm primary" id="flowReasonAlt">${flowEsc(act.label || 'Open')}</button></div>` : '');
+  const alt = document.getElementById('flowReasonAlt');
   const txt = document.getElementById('flowReasonText');
   const okBtn = document.getElementById('flowReasonOk');
   const cancel = document.getElementById('flowReasonCancel');
@@ -113,12 +119,14 @@ function flowAskReason(res) {
     const done = (val) => {
       el.classList.remove('open');
       txt.oninput = okBtn.onclick = cancel.onclick = el.onkeydown = el.onclick = null;
+      if (alt) alt.onclick = null;
       if (back && back.focus) try { back.focus(); } catch (e) { /* the opener may be gone */ }
       resolve(val);
     };
     txt.oninput = refresh;
     okBtn.onclick = () => { if (!okBtn.disabled) done(txt.value.trim()); };
     cancel.onclick = () => done(null);
+    if (alt) alt.onclick = () => { done(null); try { act.run(); } catch (e) { /* the form it opens reports its own errors */ } };
     el.onclick = (e) => { if (e.target === el) done(null); };
     el.onkeydown = (e) => { if (e.key === 'Escape') done(null); };
   });
@@ -126,9 +134,9 @@ function flowAskReason(res) {
 
 /* res came back from a save. If it needs a reason, ask; resend(extra) must post the same payload plus
    extra and return the new response. A cancelled dialog returns a plain refusal the page can show. */
-async function flowWithReason(res, resend) {
+async function flowWithReason(res, resend, opts) {
   if (!res || res.success || !res.needsReason) return res;
-  const reason = await flowAskReason(res);
+  const reason = await flowAskReason(res, opts);
   if (!reason) return { success: false, cancelled: true, message: 'Not saved. ' + (res.message || '') };
   return resend({ overrideReason: reason });
 }

@@ -13,6 +13,7 @@ let rcViewer = false;        // A231: management looks, does not touch
    in the page when there are several), and an unapproved PO or a date rule needs a recorded reason. With the
    switch off nothing here draws or asks: the page is what it was. */
 let rcO2c = false;
+let rcMRs = [];              // A427 F3 — every receiving (getReceiving), so a second receiving starts from what is left
 
 document.addEventListener('DOMContentLoaded', async () => {
   /* A268 — collapse the form so the list below can own the screen and be the only thing that
@@ -37,6 +38,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ex = [...document.querySelectorAll('#formCard p')].find(x => /^Purchase\/unit \(PHP\) = AP Paid/.test(x.textContent));
     if (ex) ex.textContent = ex.textContent.replace(/^[^.]*\./, 'Purchase/unit (PHP): what was paid by the day received, at the pesos paid; the rest at the PO price × the rate on the day received.');
   }                                // A426 — in the background; the PO pick re-reads it
+  /* A427 — FlowAPI 206: receiving in one save (one checklist; delivered the same day). An older backend: as before. */
+  flowVersionAtLeast(206).then(v => v && typeof loadLib === 'function' && loadLib('js/flow-receiving-o2c.js')).catch(() => {});
   await loadReceiving(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   hxDeepLink(() => flowOpenNew('loadPO'));   // A378 — the phone app's + button
 });
@@ -109,6 +112,7 @@ function loadFromPO() {
   document.getElementById('shipLocalBlock').hidden = _fc;
   ['shipImportEntry', 'shipDutiable', 'shipRelease', 'shipTin', 'shipSi'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   rcRateNote(p);                                           // A426
+  if (typeof rcSameDayShow === 'function') rcSameDayShow(p);   // A427 E2 — a new-way order only
   // A145: landed cost comes from the AP Paid (PHP). Warn up front if nothing is paid yet (→ ₱0 cost).
   if (!(rcPaidPHP > 0) && rcO2c) {
     /* A426 — with the switch on a receipt is never ₱0: what is unpaid is costed at the PO price, at the day's rate.
@@ -148,13 +152,31 @@ async function rcApplyScanCount(poNo) {
 // A145: does this item code resolve to the shared 'N/A' inventory row? (blank / n/a / na / dash)
 function _rcIsNA(no) { const s = String(no || '').trim().toLowerCase(); return s === '' || s === 'n/a' || s === 'na' || /^[-–—]+$/.test(s); }
 
+/** A427 F3 — what each line of PO po was already received, matched as the server matches (Item ID, then item code,
+ *  then name), a line the PO repeats filled in turn up to its quantity, the last taking the rest. */
+function rcReceivedQtys(po) {
+  const lines = (po && po.items) || [], out = lines.map(() => 0);
+  const nm = x => String((x && x.itemName) || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const code = x => (_rcIsNA(x && x.itemNo) ? '' : String(x.itemNo).trim().toLowerCase());
+  rcMRs.filter(m => po && String(m.poNo) === String(po.poNo)).forEach(m => (m.items || []).forEach(r => {
+    let hit = r.itemId ? lines.map((l, i) => (l.itemId && String(l.itemId) === String(r.itemId) ? i : -1)).filter(i => i >= 0) : [];
+    if (!hit.length && code(r)) hit = lines.map((l, i) => (code(l) === code(r) ? i : -1)).filter(i => i >= 0);
+    if (!hit.length && nm(r)) hit = lines.map((l, i) => (nm(l) === nm(r) ? i : -1)).filter(i => i >= 0);
+    let left = flowNum(r.qty);
+    hit.forEach((i, n) => { const take = n === hit.length - 1 ? left : Math.min(left, Math.max(0, flowNum(lines[i].qty) - out[i])); out[i] += take; left -= take; });
+  }));
+  return out;
+}
+
 function renderItems() {
   const tb = document.getElementById('itemRows');
   if (!rcCurrent) { tb.innerHTML = ''; return; }
+  const got = rcReceivedQtys(rcCurrent);
   tb.innerHTML = (rcCurrent.items || []).map((it, i) => `
     <tr data-i="${i}">
-      <td>${flowEsc(it.itemNo)} — ${flowEsc(it.itemName)}${_rcIsNA(it.itemNo) ? ' <span style="color:var(--hx-warn);font-size:0.72rem;" title="No part number — all N/A items share one inventory cost row">⚠ N/A</span>' : ''}</td>
-      <td class="num"><input type="number" step="any" min="0" class="qty" value="${flowNum(it.qty)}" oninput="recalc()"></td>
+      <td>${flowEsc(it.itemNo)} — ${flowEsc(it.itemName)}${_rcIsNA(it.itemNo) ? ' <span style="color:var(--hx-warn);font-size:0.72rem;" title="No part number — all N/A items share one inventory cost row">⚠ N/A</span>' : ''}${
+        got[i] > 0 ? `<div style="font-size:11.5px;color:var(--hx-ink-3);font-weight:400;">${flowNum(got[i])} of ${flowNum(it.qty)} already received</div>` : ''}</td>
+      <td class="num"><input type="number" step="any" min="0" class="qty" value="${Math.max(0, flowNum(it.qty) - got[i])}" oninput="recalc()"></td>
       <td class="num"><input type="number" step="any" min="0" class="price" value="${flowNum(it.price)}" oninput="recalc()"></td>
       <td class="num purchasePHP">0.00</td><td class="num shipUnit">0.00</td><td class="num landed">0.00</td><td class="num totLanded">0.00</td>
     </tr>`).join('');
@@ -311,10 +333,35 @@ async function saveReceiving() {
   if (_v('shipRelease')) payload.importReleaseDate = _v('shipRelease');
   if (_v('shipTin')) payload.supplierTin = _v('shipTin');
   if (_v('shipSi')) payload.siNo = _v('shipSi');
+  if (typeof rcChecklist === 'function') payload.collect = true;          // A427 E1 — every question in one answer
+  if (typeof rcSameDayPayload === 'function') Object.assign(payload, rcSameDayPayload());   // A427 E2
   btn.disabled = true; btn.textContent = 'Saving...';
   try {
     let res = await postFlow('createReceiving', payload);
     const extra = {};
+    /* A427 E1 — FlowAPI 206 answers every question at once: the item picker first (it is a search), then one
+       checklist, then ONE save with everything. Anything an older backend asks goes down the old path below. */
+    for (let round = 0; round < 4 && !res.success && ((res.asks && res.asks.length) || (res.needsItem && res.needsItem.length)); round++) {
+      if (res.needsItem && res.needsItem.length && typeof ipPick === 'function') {
+        const inv = await fetchFlow('getInventory').then(r => (r && r.data) || []).catch(() => []);
+        const picks = await ipPick(res.needsItem, { what: 'receiving', stock: inv });
+        if (!picks) { flowMsg('formMsg', 'Receiving cancelled: nothing was saved.', false); return; }
+        payload.items = JSON.stringify(JSON.parse(payload.items).map((it, i) => picks[i] !== undefined ? Object.assign({}, it, { pick: picks[i] }) : it));
+      }
+      if (res.asks && res.asks.length) {
+        btn.textContent = 'Waiting for your answers…';
+        const ans = await rcChecklist(res.asks, extra);
+        if (!ans) { flowMsg('formMsg', 'Not received yet: nothing was saved. Press Receive again to answer the questions.', false); return; }
+        if (ans.attach) {
+          flowMsg('formMsg', 'Attach ' + ans.attach.join(', ') + ' in the Documents window, then press Receive again.', false);
+          if (typeof flowOpenShipmentDocs === 'function') await flowOpenShipmentDocs(rcCurrent.poNo, ans.attach);
+          return;
+        }
+        Object.assign(extra, ans);
+        btn.textContent = 'Saving...';
+      }
+      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+    }
     /* A195: the document gate has existed since A171 but no client ever handled its refusal — it
        surfaced as a bare error with no way to act on it and no override, unlike every other guard
        here. Now it names what is missing and opens the Docs window on the shipment. */
@@ -396,8 +443,8 @@ async function saveReceiving() {
     // A426 — an unapproved PO or a date rule: the recorded reason, then the same receiving (same clientRef)
     res = await rcWithReason(res, more => postFlow('createReceiving', Object.assign({}, payload, extra, more)));
     if (!res.success) throw new Error(res.message);
-    flowMsg('formMsg', `${res.message} (${res.mrNo})`, true);
-    resetForm();
+    resetForm();                                           // A427 E4 — the reset used to hide the message it followed
+    flowMsg('formMsg', `${res.message} (${res.mrNo})`, true, res.drNo ? { stay: true } : undefined);   // a next step stays
     await Promise.all([loadAP(), loadReceiving()]);
   } catch (e) { flowMsg('formMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Receive & Update Inventory'; }
@@ -410,6 +457,7 @@ function resetForm() {
   document.getElementById('supplier').value = '';
   document.getElementById('currency').value = '';
   rcRateNote(null);                                        // A426 — back to the plain label
+  if (typeof rcSameDayShow === 'function') rcSameDayShow(null);
   syncShipDisplay();
   document.getElementById('date').value = flowToday();
   document.getElementById('itemRows').innerHTML = '';
@@ -423,6 +471,7 @@ async function loadReceiving() {
   try {
     const res = await fetchFlow('getReceiving');
     const list = (res && res.data) || [];
+    rcMRs = list;
     if (!list.length) { c.innerHTML = flowEmpty('No receiving records yet.', ['Receive goods', 'loadPO']); return; }
     c.innerHTML = `<table class="flow-table"><thead><tr><th>MR No</th><th>PO</th><th>Date</th><th>Supplier</th><th class="num">VAT (PHP)</th><th class="num">Shipping (PHP)</th><th>Items</th><th></th></tr></thead><tbody>${list.map(m => `
       <tr><td>${flowEsc(m.mrNo)}</td><td>${flowEsc(m.poNo)}</td><td>${flowDate(m.date)}</td><td>${flowEsc(m.supplier)}</td>

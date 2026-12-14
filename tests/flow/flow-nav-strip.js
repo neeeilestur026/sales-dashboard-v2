@@ -1,0 +1,71 @@
+/* A427 E3 — the strip of flow pages no longer repeats the sidebar under the Apple look.
+ *
+ * Run:  node tests/flow/flow-nav-strip.js
+ *
+ * renderFlowNav (js/flow-api.js) marks a link the person's own menu holds (in-rail, from ledgerPages in js/ledger-nav.js)
+ * and a held one (is-soon); css/apple.css hides both from 900 px wide, labels what is left "More pages", and drops a
+ * strip with nothing left. Pinned here:
+ *   1. every role: a link is marked in-rail exactly when that role's menu holds the page (nothing shown twice, nothing lost);
+ *   2. admin, accounting and management keep at most two extra links; the director keeps the pages his menu leaves out;
+ *   3. every link is still in the HTML (phones and the Classic look show the whole strip), and without ledger-nav.js
+ *      (a page that does not load it) nothing is marked;
+ *   4. the CSS: the hiding rules sit at min-width 900px, under the Apple selector, inside @media screen. */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const D = path.join(__dirname, '..', '..', 'dashboard') + '/';
+
+let FAIL = 0;
+const ok = (l, c, e) => { if (c) console.log('  ok   ' + l);
+  else { FAIL++; console.log('  FAIL ' + l + (e === undefined ? '' : '\n     ' + JSON.stringify(e).slice(0, 600))); } };
+
+function strip(role, withLedger) {
+  const el = { innerHTML: '' };
+  const ctx = { console, window: null,
+    document: { getElementById: (id) => (id === 'flowNav' ? el : null) },
+    localStorage: { getItem: () => (role ? JSON.stringify({ role, name: 'T' }) : null) },
+    sessionStorage: { getItem: () => null, setItem: () => {} },
+    fetch: () => Promise.reject(new Error('no network')) };
+  ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(D + 'js/flow-api.js', 'utf8'), ctx);
+  if (withLedger) vm.runInContext(fs.readFileSync(D + 'js/ledger-nav.js', 'utf8'), ctx);
+  vm.runInContext('renderFlowNav("flow-receiving.html")', ctx);
+  const links = [...el.innerHTML.matchAll(/<a href="([^"]+)" class="([^"]+)">/g)].map(m => ({ href: m[1], cls: m[2].split(' ') }));
+  const menu = withLedger ? new Set(vm.runInContext('ledgerPages(' + JSON.stringify(role) + ').map(p => p.href)', ctx)) : new Set();
+  return { links, menu };
+}
+
+console.log('\n1 · marked exactly when the menu holds the page');
+const extra = {};
+for (const role of ['admin', 'director', 'accounting', 'management', 'sales', 'leadgen']) {
+  const { links, menu } = strip(role, true);
+  ok(role + ': all 23 links are still in the strip', links.length === 23, links.length);
+  const wrong = links.filter(l => l.cls.includes('in-rail') !== menu.has(l.href)).map(l => l.href);
+  ok(role + ': in-rail matches the menu, link by link', !wrong.length, wrong);
+  extra[role] = links.filter(l => !l.cls.includes('in-rail') && !l.cls.includes('is-soon')).map(l => l.href);
+}
+
+console.log('\n2 · what is left');
+['admin', 'accounting', 'management'].forEach(r => ok(r + ': at most two extra links (' + extra[r].join(', ') + ')', extra[r].length <= 2, extra[r]));
+ok('director: the pages his menu leaves out stay reachable (receiving, invoices, AR aging…)',
+   ['flow-receiving.html', 'flow-invoices.html', 'flow-ar-aging.html'].every(h => extra.director.includes(h)), extra.director);
+
+console.log('\n3 · without the sidebar script nothing is marked');
+{
+  const { links } = strip('admin', false);
+  ok('23 links, none hidden', links.length === 23 && !links.some(l => l.cls.includes('in-rail')), links.slice(0, 2));
+}
+
+console.log('\n4 · the CSS');
+{
+  const css = fs.readFileSync(D + 'css/apple.css', 'utf8');
+  const at = css.indexOf('A427 E3'), block = css.slice(at, css.indexOf('/* ─── 12', at));
+  ok('a min-width 900px block', /@media \(min-width: 900px\)/.test(block));
+  ok('in-rail and is-soon hidden under the Apple selector', /html\[data-skin="ledger"\]\[data-look="apple"\] \.flow-nav \.flow-tab\.in-rail[^{]*\.is-soon \{ display: none; \}/.test(block));
+  ok('an empty strip is not drawn', /\.flow-nav:not\(:has\(\.flow-tab:not\(\.in-rail\):not\(\.is-soon\)\)\) \{ display: none; \}/.test(block));
+  const before = css.slice(0, at), opens = (before.match(/@media screen \{/g) || []).length;
+  ok('inside @media screen (print keeps the classic look)', opens >= 1 && css.lastIndexOf('@media screen {', at) > -1);
+}
+
+console.log(FAIL ? '\n' + FAIL + ' FAILED' : '\nall passed');
+process.exit(FAIL ? 1 : 0);

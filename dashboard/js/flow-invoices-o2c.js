@@ -39,8 +39,11 @@ async function ivDrLoad(s, fresh, keep) {
  *  aside). A line the order repeats is filled in turn up to what it ordered; the last of them takes the rest.
  *  → { qtys: [per order line], unmatched: [names of delivered lines no order line fits] } */
 function ivDrQtys(lines, drItems) {
-  const nm = x => String((x && x.itemName) || '').trim().toLowerCase();
-  const same = (l, d) => (l.itemId && d.itemId) ? String(l.itemId) === String(d.itemId) : nm(l) === nm(d);
+  /* A427 F1 — the server's order: Item ID when both carry one, else the item code (not N/A), else the name */
+  const nm = x => String((x && x.itemName) || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const code = x => { const c = String((x && x.itemNo) || '').trim().toLowerCase(); return /^(n\/?a|-+|tba|none)?$/.test(c) ? '' : c; };
+  const same = (l, d) => (l.itemId && d.itemId) ? String(l.itemId) === String(d.itemId)
+    : (code(l) && code(d)) ? code(l) === code(d) : nm(l) === nm(d);
   const qtys = (lines || []).map(() => 0), unmatched = [];
   (drItems || []).forEach(d => {
     const at = lines.map((l, i) => (same(l, d) ? i : -1)).filter(i => i >= 0);
@@ -90,6 +93,38 @@ function ivDrRender(failed) {
         ((x.invoices || []).length ? badge('b-pending', 'Billed on ' + flowEsc(x.invoices.join(', '))) : badge('b-draft', 'Not billed yet')) + '</span>')).join('')
       }${row('', ivDrNo === '', '<b>No delivery receipt</b>', 'Bills the order’s lines as typed.')}</div>` +
       `<div class="flow-guide-line${warn.length ? ' bad' : ''}" aria-live="polite">${note}${warn.length ? ' ' + warn.join(' ') : ''}</div>`);
+}
+
+/* ── 1b · A427 F2: the cost each line will be saved at ───────────────────────────────────────────── */
+
+let ivCostKey = '', ivCostTimer = 0;
+/** The screen's lines as previewInvoiceCost reads them: every order line, in order, at the quantity typed. */
+function ivCostItems() {
+  return Array.from(document.querySelectorAll('#itemRows tr')).map((tr, i) => {
+    const it = (ivCurrent.items || [])[i] || {}, q = tr.querySelector('.qty');
+    return { itemId: it.itemId || '', itemNo: it.itemNo || '', itemName: it.itemName || '', chargeKind: it.chargeKind || '', qty: flowNum(q && q.value) };
+  });
+}
+/** Ask the server once the quantities settle (a short pause after typing); an answer to an older question is dropped. */
+let ivCostOn = null;                                       // A427 F2 — FlowAPI 206 or later, learned once when this file loads
+flowVersionAtLeast(206).then(v => { ivCostOn = !!v; }, () => { ivCostOn = false; });
+function ivCostRefresh() {
+  if (!ivIsNew(ivCurrent)) { ivCostKey = ''; return; }
+  const items = ivCostItems(), key = ivCurrent.soNo + '|' + items.map(x => x.qty).join(',');
+  if (key === ivCostKey) return;
+  ivCostKey = key;
+  /* a fresh order on a 206 backend: "…" at once rather than the shelf average for a moment (recalc asks again, and
+     stops here: the key is already this one) */
+  if (ivCostOn && (!ivCostPv || ivCostPv.soNo !== ivCurrent.soNo)) { ivCostPv = { waiting: true, soNo: ivCurrent.soNo, lines: [] }; recalc(); }
+  clearTimeout(ivCostTimer);
+  ivCostTimer = setTimeout(async () => {
+    if (!(await flowVersionAtLeast(206))) return;          // FlowAPI 205: the screen keeps the average, as before
+    let r = null;
+    try { r = await postFlow('previewInvoiceCost', { soNo: ivCurrent.soNo, items: JSON.stringify(items) }); } catch (e) { r = null; }
+    if (key !== ivCostKey || !ivCurrent) return;
+    ivCostPv = r && r.success && r.orderWay === 'new' ? { soNo: r.soNo, lines: r.lines || [] } : { failed: true };
+    recalc();
+  }, 350);
 }
 
 /** The signed receipt is filed on the delivery itself (Documents → Delivery, type delivered_client). The list is

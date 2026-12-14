@@ -80,7 +80,7 @@ const costKeysIn = (o, out) => { out = out || []; if (Array.isArray(o)) o.forEac
 sec('1 · the version, and who may open the book');
 {
   const c = load(GS, store());
-  ok('getVersion = 205', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 205);
+  ok('getVersion = 206', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 206);
   [SALES, ADMIN, ACCT, MGMT, NEIL, WH].forEach(who => ok(who.actorRole + ' opens it', call(c, 'getItemBook', who).success));
   const h = call(c, 'getItemBook', HR);
   ok('hr is refused, and told who may', !h.success && /open to sales, admin, accounting, management, director, warehouse/.test(h.message), h);
