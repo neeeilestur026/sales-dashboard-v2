@@ -26,7 +26,69 @@ function ivDrHold() {
   if (!ivCurrent || !ivIsNew(ivCurrent)) return '';
   if (ivDrState === 'loading') return 'Reading the deliveries…';
   if (ivDrState === 'failed') return 'The deliveries could not be read';
+  if (ivDrNo === '' && ivNoDrFitPending) return 'Checking what has come in…';   // A430 — the quantities are being fitted
+  if (ivDrNo === '' && ivNoDrBeyond.length) return 'Goods not received yet';   // A430 — the server would refuse it
   return ivDrs.length && ivDrNo == null ? 'Pick a delivery first' : '';
+}
+/** A430 — the same hold, said in full under the form (the server's own words for "not received"). */
+function ivDrHoldWhy() {
+  const h = ivDrHold();
+  if (h !== 'Goods not received yet') return h ? h + '.' : '';
+  return ivNoDrBeyond.map(x => flowNum(x.qty) + ' × ' + x.name + (x.qty === 1 ? ' has' : ' have') + ' not been received for ' + ivCurrent.soNo).join('; ') +
+    '. Goods not yet received cannot be invoiced without a delivery: receive them and record the delivery first.';
+}
+
+/* A430 (round 5 test) — "No delivery receipt" on a new-way order. It filled every line of the order, goods not yet
+   received included, and the old "no landed cost… Issue it" box came up before the server's refusal, so it looked
+   one tap away from booking full profit on goods not in hand. Now the choice fills goods with what this order can
+   bill from what has come in (its receivings, then the shelf: the same steps the save costs from), and a goods line
+   typed above that holds the Issue button with the server's own words. Services fill as before. */
+let ivNoDrFitPending = false, ivNoDrBeyond = [], ivNoDrCut = {};
+/** Run by recalc once the cost steps are in: the first time after the choice, the quantities are fitted. */
+function ivNoDrCheck() {
+  const was = ivNoDrBeyond.length;
+  ivNoDrBeyond = [];
+  if (!ivCurrent || !ivIsNew(ivCurrent) || ivDrNo !== '') { ivNoDrFitPending = false; ivNoDrCut = {}; ivNoDrNotes(); if (was) ivDrGate(); return; }
+  const local = typeof ivCostLocal === 'function' ? ivCostLocal() : null;
+  if (!local) {                                            // the steps are on their way…
+    if (ivCostPv && !ivCostPv.waiting && !ivCostPv.steps && ivNoDrFitPending) { ivNoDrFitPending = false; ivDrGate(); }   // …or never coming (read failed, FlowAPI before 207): the save asks
+    return;
+  }
+  const rows = Array.from(document.querySelectorAll('#itemRows tr'));
+  if (ivNoDrFitPending) {
+    ivNoDrFitPending = false;
+    let cut = false;
+    local.forEach((l, i) => {
+      if (!(flowNum(l.estimated) > 0) || !rows[i]) return;
+      const q = rows[i].querySelector('.qty');
+      const fit = Math.max(0, flowNum(q.value) - flowNum(l.estimated));
+      ivNoDrCut[i] = flowNum(l.estimated); q.value = fit; cut = true;
+    });
+    if (cut) { recalc(); return; }                         // recalc runs this again with the fitted quantities
+  }
+  local.forEach((l, i) => {
+    if (flowNum(l.estimated) > 0) ivNoDrBeyond.push({ i, qty: flowNum(l.estimated), name: String((ivCurrent.items[i] || {}).itemName || (ivCurrent.items[i] || {}).itemNo || 'item') });
+  });
+  ivNoDrNotes();
+  ivDrGate();
+  if (!!ivNoDrBeyond.length !== !!was) ivDrRender();
+}
+/** Under each goods line: how many were left off because they have not come in, or why the button waits. */
+let ivNoDrShown = false;
+function ivNoDrNotes() {
+  const any = ivNoDrBeyond.length > 0 || (ivDrNo === '' && Object.keys(ivNoDrCut).some(k => ivNoDrCut[k] > 0));
+  if (!any && !ivNoDrShown) return;                        // nothing to say, and nothing said before: the rows stay as they are
+  ivNoDrShown = any;
+  Array.from(document.querySelectorAll('#itemRows tr')).forEach((tr, i) => {
+    let n = tr.querySelector('.ivNotRcvd');
+    const over = ivNoDrBeyond.find(x => x.i === i), cut = ivDrNo === '' ? ivNoDrCut[i] : 0;
+    const text = over ? flowNum(over.qty) + ' not received yet: it cannot be invoiced without a delivery.'
+      : cut > 0 ? flowNum(cut) + ' not received yet: left off this invoice.' : '';
+    if (!text) { if (n && n.remove) n.remove(); return; }
+    if (!n) { n = document.createElement('div'); n.className = 'iv-sub ivNotRcvd'; tr.cells[0].appendChild(n); }
+    n.className = 'iv-sub ivNotRcvd' + (over ? ' bad' : '');
+    n.textContent = text;
+  });
 }
 function ivDrGate() {
   const btn = document.getElementById('saveBtn');
@@ -91,7 +153,7 @@ function ivDrQtys(lines, drItems) {
 function ivDrPick(drNo) {
   ivDrNo = String(drNo || '');
   const d = ivDrs.find(x => x.drNo === ivDrNo);
-  if (!d) renderItems();   // no delivery: the order's own quantities again
+  if (!d) { ivNoDrCut = {}; ivNoDrFitPending = ivDrNo === '' && ivIsNew(ivCurrent) && ivCostOn === true; renderItems(); }   // no delivery: the order's own quantities, fitted (A430)
   else {
     const q = ivDrQtys(ivCurrent.items || [], d.items).qtys;
     document.querySelectorAll('#itemRows tr').forEach((tr, i) => { const el = tr.querySelector('.qty'); if (el) el.value = q[i] || 0; });
@@ -116,19 +178,20 @@ function ivDrRender(failed) {
     if ((d.invoices || []).length) warn.push('It is already billed, so saving asks for the reason.');
   } else if (ivDrNo === '') {
     const open = ivDrs.filter(x => !(x.invoices || []).length).map(x => x.drNo);
-    warn.push(open.length ? `${flowEsc(open.join(', '))} ${open.length === 1 ? 'is' : 'are'} not billed yet: an invoice for goods must name the delivery it bills.`
+    if (ivNoDrBeyond.length) warn.push(flowEsc(ivDrHoldWhy()));
+    else warn.push(open.length ? `${flowEsc(open.join(', '))} ${open.length === 1 ? 'is' : 'are'} not billed yet: an invoice for goods must name the delivery it bills.`
       : 'Goods already received can be billed without a delivery, with a reason. Goods not yet received cannot.');
   }
   box.innerHTML = '<b>Delivery receipt</b>' + (failed
     ? `<div class="flow-guide-line bad">The deliveries could not be read. <button type="button" class="link-btn" onclick="ivDrLoad(ivCurrent, true)">Try again</button></div>`
-    : !ivDrs.length ? `<div class="flow-guide-line">No delivery is recorded on ${so} yet: record it on <a href="flow-sales-orders.html">Sales Orders</a> first. Without one, goods already received need a reason, and goods not yet received cannot be invoiced.</div>`
+    : !ivDrs.length ? `<div class="flow-guide-line${ivNoDrBeyond.length ? ' bad' : ''}">${ivNoDrBeyond.length ? flowEsc(ivDrHoldWhy()) + ' ' : ''}No delivery is recorded on ${so} yet: record it on <a href="flow-sales-orders.html">Sales Orders</a> first. Without one, goods already received need a reason, and goods not yet received cannot be invoiced.</div>`
     : `<div class="ivdr-list" role="radiogroup" aria-label="Delivery receipt">${ivDrs.map(x => row(x.drNo, x === d,
         `<b>${flowEsc(x.drNo)}</b> · ${flowEsc(flowDate(x.date))}${x.receivedBy ? ' · received by ' + flowEsc(x.receivedBy) : ''}`,
         (x.items || []).map(it => flowNum(it.qty) + ' × ' + flowEsc(it.itemName || it.itemNo)).join(' · '),
         '<span class="ivdr-tags">' + (x.signedOnFile ? badge('b-paid', 'Signed receipt on file') : badge('b-pending', 'No signed receipt yet') +
           `<button type="button" class="link-btn" data-dr="${flowEsc(x.drNo)}" onclick="ivDrAttach(this.dataset.dr)">Attach</button>`) +
         ((x.invoices || []).length ? badge('b-pending', 'Billed on ' + flowEsc(x.invoices.join(', '))) : badge('b-draft', 'Not billed yet')) + '</span>')).join('')
-      }${row('', ivDrNo === '', '<b>No delivery receipt</b>', 'Bills the order’s lines as typed.')}</div>` +
+      }${row('', ivDrNo === '', '<b>No delivery receipt</b>', 'Bills goods already received, and services, with a reason.')}</div>` +
       `<div class="flow-guide-line${warn.length ? ' bad' : ''}" aria-live="polite">${note}${warn.length ? ' ' + warn.join(' ') : ''}</div>`);
   ivDrGate();
 }
@@ -235,7 +298,8 @@ function ivO2cStyle() {
     '.ivdr-row{display:flex;align-items:center;gap:.5rem .75rem;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--hx-hair-2);border-radius:var(--hx-r-md)}' +
     '.ivdr-row:active{background:var(--hx-inset)}.ivdr-row.on{border-color:var(--hx-navy-line);background:var(--hx-navy-soft)}' +
     '.ivdr-row label{display:flex;gap:.6rem;align-items:flex-start;flex:1 1 260px;margin:0;cursor:pointer;font-weight:400;font-size:14px}' +
-    '.ivdr-row small{display:block;font-size:12px;color:var(--hx-ink-3)}.ivdr-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.ivrc{width:9.5rem}';
+    '.ivdr-row small{display:block;font-size:12px;color:var(--hx-ink-3)}.ivdr-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.ivrc{width:9.5rem}' +
+    '.ivNotRcvd{font-size:11.5px;font-weight:400;color:var(--hx-ink-3);margin-top:2px}.ivNotRcvd.bad{color:var(--hx-red)}';
   document.head.appendChild(st);
 }
 

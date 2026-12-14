@@ -122,7 +122,12 @@ sec('E3 · reasons on a new PO (new-way orders only)');
   const opo = (no, items) => call(old.ctx, 'createPurchaseOrder', Object.assign({ poNo: no, soNo: 'SO 2026-77', supplier: 'Pumps Inc', currency: 'PHP', items: JSON.stringify(items) }, ACC));
   opo('PO-1', [{ itemName: 'Hydraulic pump', itemId: 'ITM-00001', qty: 6, price: 600 }]);
   let o2 = opo('PO-2', [{ itemName: 'Hydraulic pump', itemId: 'ITM-00001', qty: 5, price: 1200 }]);
-  ok('an old-way order\'s second PO (more than ordered, above the price) saves as before, with no reason', o2.success && !(old.store.Overrides || []).length, o2);
+  /* A430 (Neil, 14 Dec: C) — an old-way order whose POs buy more than it sells is ONE plain question, never a reason */
+  ok('an old-way order\'s second PO buying more than ordered asks one confirm (no reason), nothing written',
+     !o2.success && o2.needsConfirm === 'poQtyOver' && !o2.needsReason && !old.store.PurchaseOrders.some(r => r['PO No'] === 'PO-2'), o2);
+  o2 = call(old.ctx, 'createPurchaseOrder', Object.assign({ poNo: 'PO-2', soNo: 'SO 2026-77', supplier: 'Pumps Inc', currency: 'PHP', confirmPoQty: true,
+    items: JSON.stringify([{ itemName: 'Hydraulic pump', itemId: 'ITM-00001', qty: 5, price: 1200 }]) }, ACC));
+  ok('  saves on the yes, with no reason recorded (above the price is never asked on the old way)', o2.success && !(old.store.Overrides || []).length, o2);
   const { ctx, store } = boot();
   store.OrderMode = [{ 'SO No': 'SO 2026-77', 'Mode': 'new' }];
   const po = (no, items, extra) => call(ctx, 'createPurchaseOrder', Object.assign({ poNo: no, soNo: 'SO 2026-77', supplier: 'Pumps Inc', currency: 'PHP', items: JSON.stringify(items) }, ACC, extra || {}));

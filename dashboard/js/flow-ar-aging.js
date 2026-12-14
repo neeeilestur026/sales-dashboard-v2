@@ -41,8 +41,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (arMayCollect()) flowOrderLink(arPickForOrder, 'msg');   // A428 — "Collect" on the order sheet
   arGuidesPrefetch();                                                     // A428 — the EWT guides, in the background
   flowKeepFresh(loadAR);
-  const ewtIn = document.getElementById('collectEwt');
-  if (ewtIn) ['beforeinput', 'paste'].forEach(t => ewtIn.addEventListener(t, () => { ewtIn.dataset.auto = '0'; }));   // typed in: it no longer follows the cash
   ['collectCheque', 'collectRef'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', arRefCheck); });
 });
 
@@ -464,11 +462,12 @@ function openCollect(arNo) {
   document.getElementById('collectEwtLbl').textContent = arSg ? 'EWT withheld, per the 2307 (PHP)' : 'EWT / 2307 (PHP)';
   document.getElementById('collectAmount').value = arSg ? '' : (r.outstanding > 0 ? r.outstanding : '');
   document.getElementById('collectEwt').value = '';
-  document.getElementById('collectEwt').dataset.auto = '1';   // A428 — follows the cash until typed in
+  collectEwtChoice = ''; collectEwtAsked = false;            // A430 — never filled by itself: the person says
   const rh = document.getElementById('collectRefHint'); if (rh) rh.hidden = true;
   const guide = document.getElementById('collectGuide');
   if (guide) { guide.hidden = !arSg; guide.textContent = arSg ? (arGuides[arNo] ? '' : 'Checking the EWT this customer withholds…') : ''; }
   if (arSg) collectLoadGuide(arNo);
+  arRefsLoad();   // A430 P2 — the used cheques are read while the form is filled, not when the cheque is typed
   document.getElementById('collectDate').value = flowToday();
   document.getElementById('collectRef').value = '';
   document.getElementById('collectNotes').value = '';
@@ -581,7 +580,7 @@ function collectUseExpected() {
   const fit = collectFitEwt(collectGuide.perPeso, cash, collectOutstanding);
   if (fit.capped) { collectUseSplit(); return; }   // the cash already reaches the balance: split the balance instead
   const ewtEl = document.getElementById('collectEwt');
-  ewtEl.value = fit.ewt.toFixed(2); ewtEl.dataset.auto = '0';
+  ewtEl.value = fit.ewt.toFixed(2); collectEwtChoice = 'withheld';
   collectRecalcNet();
 }
 /* A429 — the EWT that goes with a cash amount (E = k·cash / (1 − k)), never taking cash + EWT above the balance.
@@ -601,18 +600,53 @@ function collectUseSplit() {
   if (!collectGuide || !collectGuide.check) return;
   const sp = collectSplit(collectGuide.perPeso, collectOutstanding), ewtEl = document.getElementById('collectEwt');
   document.getElementById('collectAmount').value = sp.cash.toFixed(2);
-  ewtEl.value = sp.ewt.toFixed(2); ewtEl.dataset.auto = '0';
+  ewtEl.value = sp.ewt.toFixed(2); collectEwtChoice = 'withheld';
   collectRecalcNet();
+}
+
+/* A430 (round 5 test, 14 Dec 2026) — the EWT is the person's answer, never the page's. Since A428 the box followed the
+   cash until typed in, so a client who paid without withholding got EWT recorded unless someone noticed and cleared
+   it (no client has its EWT rate set yet, so every one is expected to withhold). Now the box starts empty and stays
+   as typed; when an EWT is expected, two buttons answer the question in one tap, and Record waits for an answer. */
+let collectEwtChoice = '';   // '' not answered · 'withheld' · 'none' · 'typed'
+const COLLECT_NO_EWT = 'No EWT withheld: the client paid without a 2307.';
+function collectEwtTyped() { collectEwtChoice = 'typed'; collectRecalcNet(); }
+function collectEwtWithheld() { collectUseExpected(); }
+function collectEwtNone() {
+  document.getElementById('collectEwt').value = '0';
+  collectEwtChoice = 'none';
+  collectRecalcNet();
+}
+/** The EWT this payment is expected to carry, for the cash typed (0 when none is expected or nothing is typed). */
+function collectEwtDue() {
+  if (!arSg || !collectGuide || !collectGuide.check) return 0;
+  const cash = flowNum(document.getElementById('collectAmount').value);
+  if (!(cash > 0)) return 0;
+  const fit = collectFitEwt(collectGuide.perPeso, cash, collectOutstanding);
+  return fit.capped ? collectSplit(collectGuide.perPeso, collectOutstanding).ewt : fit.ewt;
+}
+/** The question still open: an EWT is expected and none of the three answers is given. */
+function collectEwtOpen() { return !collectEwtChoice && collectEwtDue() > 1; }
+function collectEwtButtons(due, capped) {
+  const on = (c) => collectEwtChoice === c ? ' on' : '';
+  const sp = capped ? collectSplit(collectGuide.perPeso, collectOutstanding) : null;
+  return `<span class="ewt-q" role="group" aria-label="Did the client withhold tax?">` +
+    `<button type="button" class="ewt-opt${on('withheld')}" aria-pressed="${collectEwtChoice === 'withheld'}" onclick="collectEwtWithheld()">Withheld ${flowMoney(due, 'PHP')}` +
+    (sp ? `<small>cash ${flowMoney(sp.cash, 'PHP')}</small>` : '') + `</button>` +
+    `<button type="button" class="ewt-opt${on('none')}" aria-pressed="${collectEwtChoice === 'none'}" onclick="collectEwtNone()">No EWT withheld</button></span>`;
 }
 
 function collectRecalcNet() {
   const amount = flowNum(document.getElementById('collectAmount').value);
   const ewtEl = document.getElementById('collectEwt');
-  if (ewtEl.dataset.auto === '1' && document.activeElement === ewtEl) ewtEl.dataset.auto = '0';   // typing in it: it is theirs now
-  /* A428 — until the EWT box is typed in, it follows the cash: the EWT the server expects for it (E = k·cash / (1 − k)) */
-  const autoEwt = arSg && collectGuide && collectGuide.check && ewtEl.dataset.auto === '1';
-  const fit = autoEwt ? collectFitEwt(collectGuide.perPeso, amount, collectOutstanding) : null;   // A429 — never above the balance
-  if (autoEwt) ewtEl.value = amount > 0 && fit.ewt > 0 ? fit.ewt.toFixed(2) : '';
+  /* A430 — nothing is written into the EWT box unless the person said "Withheld": then it is the EWT that goes with the
+     cash, and follows the cash; once the cash reaches the balance the question is asked again (the split) */
+  const fit = arSg && collectGuide && collectGuide.check && amount > 0 ? collectFitEwt(collectGuide.perPeso, amount, collectOutstanding) : null;
+  if (collectEwtChoice === 'withheld' && fit) {
+    const sp = collectSplit(collectGuide.perPeso, collectOutstanding);
+    const isSplit = Math.abs(amount - sp.cash) < 0.005 && Math.abs(flowNum(ewtEl.value) - sp.ewt) < 0.005;
+    if (!isSplit) { if (fit.capped) { collectEwtChoice = ''; ewtEl.value = ''; } else ewtEl.value = fit.ewt.toFixed(2); }
+  }
   const ewt = flowNum(ewtEl.value);
   if (!arSg) {
     const net = amount - ewt;
@@ -621,8 +655,13 @@ function collectRecalcNet() {
     return;
   }
   const settled = amount + ewt, left = collectOutstanding - settled;
+  const unanswered = collectEwtOpen();
+  if (!unanswered) {   // answered: the "Choose whether…" line goes
+    const m = document.getElementById('collectMsg');
+    if (m && /^Choose whether the client withheld tax/.test(m.textContent || '')) m.style.display = 'none';
+  }
   document.getElementById('collectNet').textContent =
-    `Amount settled = ${flowMoney(settled, 'PHP')} (cash ${flowMoney(amount, 'PHP')} + EWT ${flowMoney(ewt, 'PHP')}) · ` +
+    `Amount settled = ${flowMoney(settled, 'PHP')} (cash ${flowMoney(amount, 'PHP')} + EWT ${unanswered ? 'not answered yet' : flowMoney(ewt, 'PHP')}) · ` +
     (left > 0.005 ? `${flowMoney(left, 'PHP')} still due after this` : left < -0.005 ? `${flowMoney(-left, 'PHP')} MORE than is due` : 'clears the balance');
   const guide = document.getElementById('collectGuide');
   if (!guide || collectGuide === null) return;
@@ -635,27 +674,41 @@ function collectRecalcNet() {
     return;
   }
   const exp = collectExpectedEwt();
-  const off = Math.abs(ewt - exp) > 1 && exp > 1;
-  guide.classList.toggle('bad', off);
-  if (fit && fit.capped) {   // A429 — the cash typed already reaches the balance: say the split, do not add EWT on top
-    const sp = collectSplit(collectGuide.perPeso, collectOutstanding);
-    guide.innerHTML = `The cash already covers the balance, so no EWT was added on top. If the client withheld tax (${flowEsc(collectGuide.basis)}), ` +
-      `the payment is <b>${flowMoney(sp.cash, 'PHP')}</b> cash and <b>${flowMoney(sp.ewt, 'PHP')}</b> EWT. ` +
-      `<button type="button" class="link-btn" onclick="collectUseSplit()">Use that split</button>`;
+  const due = collectEwtDue(), capped = !!(fit && fit.capped);
+  const master = ' <a class="link-btn" href="flow-clients.html" target="_blank" rel="noopener">This client never withholds? Set it in the Client master.</a>';
+  if (due > 1 && collectEwtChoice !== 'typed') {   // A430 — the question, answered in one tap
+    guide.classList.toggle('bad', unanswered && collectEwtAsked);
+    const head = collectEwtChoice === 'withheld' ? `EWT <b>${flowMoney(ewt, 'PHP')}</b> entered, as the 2307 should show (${flowEsc(collectGuide.basis)}).`
+      : collectEwtChoice === 'none' ? `No EWT withheld: that is recorded as the reason, and the Month check lists it so the 2307 can be chased.` + master
+      : capped ? `The cash already covers the balance. Did the client withhold tax (${flowEsc(collectGuide.basis)})? If so, the cash was <b>${flowMoney(collectSplit(collectGuide.perPeso, collectOutstanding).cash, 'PHP')}</b>.`
+      : `Expected EWT <b>${flowMoney(due, 'PHP')}</b> (${flowEsc(collectGuide.basis)}). Did the client withhold it?`;
+    guide.innerHTML = head + ' ' + collectEwtButtons(due, capped);
     return;
   }
-  guide.innerHTML = `Expected EWT <b>${flowMoney(exp, 'PHP')}</b> — ${flowEsc(collectGuide.basis)}.` +
-    (autoEwt ? ' Filled in for you: change it if the 2307 says otherwise.' : '') +
+  const off = Math.abs(ewt - exp) > 1 && exp > 1;
+  guide.classList.toggle('bad', off);
+  guide.innerHTML = `Expected EWT <b>${flowMoney(exp, 'PHP')}</b> (${flowEsc(collectGuide.basis)}).` +
     (off ? ` What you entered differs, so saving will ask for the reason.` : '') +
-    (amount > 0 && Math.abs(ewt - exp) > 0.005 && exp > 0 ? ` <button type="button" class="link-btn" onclick="collectUseExpected()">Use the expected EWT</button>` : '');
+    (amount > 0 && Math.abs(ewt - exp) > 0.005 && exp > 0 ? ` <button type="button" class="link-btn" onclick="collectUseExpected()">Use the expected EWT</button>` : '') +
+    (amount > 0 && exp > 1 && !(ewt > 0.005) ? ` <button type="button" class="link-btn" onclick="collectEwtNone()">No EWT withheld</button>` : '');
 }
+let collectEwtAsked = false;   // Record was pressed with the question open: the line turns red
 
 async function submitCollection() {
   const arNo = document.getElementById('collectArNo').value;
   const amount = flowNum(document.getElementById('collectAmount').value);
   if (!(amount > 0)) { flowMsg('collectMsg', arSg ? 'Enter the cash received.' : 'Enter an amount greater than zero.', false); return; }
+  if (collectEwtOpen()) {   // A430 — the EWT is an answer: asked next to the box, never assumed
+    collectEwtAsked = true; collectRecalcNet();
+    const g = document.getElementById('collectGuide');
+    if (g) { g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); const b = g.querySelector('.ewt-opt'); if (b) b.focus(); }
+    flowMsg('collectMsg', 'Choose whether the client withheld tax: Withheld, or No EWT withheld.', false);
+    return;
+  }
   const btn = document.getElementById('collectBtn');
-  btn.disabled = true; btn.textContent = 'Recording...';
+  const busy = typeof flowSaving === 'function' ? flowSaving(btn, { msg: 'collectMsg' })   // A430 S4 — a slow save says so
+    : { trip: p => p, stage() {}, done(l) { btn.disabled = false; btn.textContent = l; } };
+  btn.disabled = true;
   try {
     const payload = {
       arNo, amount, ewt: flowNum(document.getElementById('collectEwt').value),
@@ -683,25 +736,25 @@ async function submitCollection() {
       pre = await flowPreAsk(await collectPreProblems(payload));
       if (!pre) { flowMsg('collectMsg', 'Not recorded.', false); return; }
     }
-    let res = await postFlow('recordCollection', Object.assign({}, payload, pre));
+    let res = await busy.trip(postFlow('recordCollection', Object.assign({}, payload, pre)));
     // A331 — a safeguard asks for the reason; the same payload (same clientRef) goes again with it.
-    if (arSg) res = await flowWithReason(res, extra => postFlow('recordCollection', Object.assign({}, payload, extra)), arChequeHint(res, payload));
+    if (arSg) res = await flowWithReason(res, extra => busy.trip(postFlow('recordCollection', Object.assign({}, payload, extra))), arChequeHint(res, payload));
     // A158: this would collect more than the receivable is due — a real overpayment happens, but it
     // should be a decision rather than a silent entry that only gets flagged afterwards.
     if (!res.success && res.needsConfirm === 'overCollect') {
       if (!await flowConfirm(res.message, { title: 'More than is due', ok: 'Record it' })) { flowMsg('collectMsg', 'Not recorded — check the amount.', false); return; }
-      res = await postFlow('recordCollection', Object.assign({}, payload, { confirmOver: true }));
+      res = await busy.trip(postFlow('recordCollection', Object.assign({}, payload, { confirmOver: true })));
     }
     if (!res.success) throw new Error(res.message);
     collectClientRef = '';                                   // recorded: the next form is a new payment
     arUsedRefs = null;                                       // its cheque number counts as used from now on
-    flowMsg('collectMsg', `${res.message} (status: ${res.status})`, true);
+    flowMsg('collectMsg', `${res.message} (status: ${res.status})`, true, res._slow ? { stay: true } : undefined);
     /* A429 — recorded when the save answers: the form closes then, and the list is read again behind it (it was
        read first, the form and its button held for the 6–7 s that takes). */
     setTimeout(closeCollect, 800);
     loadAR();
   } catch (e) { flowMsg('collectMsg', e.message, false); }
-  finally { btn.disabled = false; btn.textContent = 'Record'; }
+  finally { busy.done('Record'); }
 }
 
 /** A429 — the questions the server will ask about this payment that the page can already answer for: in the
@@ -721,6 +774,12 @@ async function collectPreProblems(payload) {
         message: 'This cheque or reference was already used for ' + (ar.customer || 'this client') + ' on ' + on + '.',
         quick: others ? 'One cheque for several invoices: same cheque as ' + on : undefined });
     }
+  }
+  /* A430 — "No EWT withheld" was the person's own tap on the form: sent ahead as the answer, with no second question */
+  const exp = collectExpectedEwt();
+  if (collectEwtChoice === 'none' && exp > 1 && !(flowNum(payload.ewt) > 0.005)) {
+    out.push({ rule: 'ewtMissing', ref: String(ar.arNo), expected: exp, entered: 0, answered: true, quick: COLLECT_NO_EWT,
+      message: 'No EWT entered; ' + exp.toFixed(2) + ' is expected (' + ((collectGuide && collectGuide.basis) || 'the client’s rate') + ').' });
   }
   if (arO2C && typeof flowDatePre === 'function') {
     const inv = (arInvoices || []).find(v => String(v.invNo).trim() === String(ar.invNo || '').trim());

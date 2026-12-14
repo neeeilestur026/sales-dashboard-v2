@@ -265,6 +265,7 @@ function recalc() {
   document.getElementById('totalCOGS').textContent = pending ? '…' : cogs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   document.getElementById('grossProfit').textContent = pending ? '…' : (sales - cogs).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (typeof ivCostRefresh === 'function') ivCostRefresh();   // A427 F2 — ask again when a quantity changed
+  if (typeof ivNoDrCheck === 'function') ivNoDrCheck();       // A430 — "No delivery receipt": goods not received stay off
 }
 
 const IV_COST_SRC = { order: 'this order’s receiving', stock: 'stock on the shelf', mixed: 'this order’s receiving and the shelf',
@@ -312,8 +313,13 @@ async function saveInvoice() {
   // A343 — never a ₱0 invoice: a receivable of nothing that still takes the number
   const ivNet = items.reduce((t, it) => t + flowNum(it.qty) * flowNum(it.price) * flowLineSpan(it), 0);
   if (!(ivNet > 0)) { flowMsg('formMsg', 'This invoice comes to ₱0.00. Check the quantities and prices before issuing it.', false); return; }
-  // A145: warn before issuing lines with no landed cost — they book COGS 0 (100% gross profit).
-  const noCostLines = items.filter(it => flowNum(it.qty) > 0 && !(landedFor(it) > 0)).length;
+  /* A430 — a new-way order: held here, before anything is asked (deliveries still reading, no choice made, goods not
+     received on "No delivery receipt"); the server refuses the same. */
+  const hold0 = ivIsNew(ivCurrent) && typeof ivDrHoldWhy === 'function' ? ivDrHoldWhy() : '';
+  if (hold0) { flowMsg('formMsg', hold0, false); return; }
+  /* A145: warn before issuing lines with no landed cost — they book COGS 0 (100% gross profit). An old-way order only
+     (A430): a new-way order's cost column already says where each cost comes from, and goods not received are refused. */
+  const noCostLines = ivIsNew(ivCurrent) ? 0 : items.filter(it => flowNum(it.qty) > 0 && !(landedFor(it) > 0)).length;
   if (noCostLines > 0 &&
       !await flowConfirm(`${noCostLines} item(s) have no landed cost — their COGS will be ₱0 (full gross profit). This usually means the goods aren't received yet.`, { title: 'Issue the invoice anyway?', ok: 'Issue it' })) {
     return;
@@ -334,8 +340,8 @@ async function saveInvoice() {
   }
   if (ivIsNew(ivCurrent) && ivDrNo) payload.drNo = ivDrNo;   // A426 — the delivery this invoice bills
   /* A429 — never before the deliveries are in and one choice is made (the button is held too: ivDrGate) */
-  const hold = typeof ivDrHold === 'function' ? ivDrHold() : '';
-  if (hold) { flowMsg('formMsg', hold + '.', false); return; }
+  const hold = typeof ivDrHoldWhy === 'function' ? ivDrHoldWhy() : '';
+  if (hold) { flowMsg('formMsg', hold, false); return; }
   /* A429 — a question the page can see coming (the date, a delivery already billed) is asked now, so the first
      trip is the save. The server still checks, and asks again for anything this did not show. */
   const extra = {};
@@ -344,9 +350,12 @@ async function saveInvoice() {
     if (!pre) { flowMsg('formMsg', 'Invoice not issued.', false); return; }
     Object.assign(extra, pre);
   }
-  btn.dataset.saving = '1'; btn.disabled = true; btn.textContent = 'Saving...';
+  btn.dataset.saving = '1';
+  const busy = typeof flowSaving === 'function' ? flowSaving(btn, { msg: 'formMsg', words: ['Issuing…', 'Still issuing…'] })   // A430 S4 — a slow save says so
+    : { trip: p => p, stage() {}, done(l) { btn.disabled = false; btn.textContent = l; } };
+  btn.disabled = true;
   try {
-    let res = await postFlow('createInvoice', Object.assign({}, payload, extra));
+    let res = await busy.trip(postFlow('createInvoice', Object.assign({}, payload, extra)));
     /* Each answer goes back with the same payload (same clientRef); the server may ask its questions
        in any order, so answer whichever comes back until it saves, refuses, or the user stops. */
     for (let ask = 0; ask < 6 && !res.success; ask++) {
@@ -386,11 +395,11 @@ async function saveInvoice() {
         if (box) box.appendChild(b);
         return;
       } else break;
-      res = await postFlow('createInvoice', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createInvoice', Object.assign({}, payload, extra)));
     }
     if (!res.success) throw new Error(res.message);
     resetForm();                                           // A427 E4 — the reset used to hide the message it followed
-    flowMsg('formMsg', `${res.message} (${res.invNo})`, true, /⚠/.test(res.message || '') ? { stay: true } : undefined);   // a warning to act on stays
+    flowMsg('formMsg', `${res.message} (${res.invNo})`, true, /⚠/.test(res.message || '') || res._slow ? { stay: true } : undefined);   // a warning to act on stays (A430: a slow answer too)
     /* A429 — the invoice is saved when the save answers, and the person is told then. The stock list and the
        invoice list are read again behind that, together (they were read one after the other, the button held
        until both were back: 7–8 s more on every invoice). */
@@ -398,7 +407,7 @@ async function saveInvoice() {
   } catch (e) { flowMsg('formMsg', e.message, false); }
   finally {
     delete btn.dataset.saving;
-    btn.disabled = false; btn.textContent = 'Issue Invoice & Deduct Inventory';
+    busy.done('Issue Invoice & Deduct Inventory');
     if (typeof ivDrGate === 'function') ivDrGate();
   }
 }

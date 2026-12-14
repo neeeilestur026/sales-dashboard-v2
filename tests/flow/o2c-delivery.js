@@ -247,10 +247,12 @@ sec('H4 · the Month check additions');
   ok('getMonthCheck carries the o2c lists', mc.success && mc.o2c && Array.isArray(mc.o2c.shipmentsOpen), mc.o2c);
   ok('  delivered, not invoiced: ' + d2.drNo, mc.o2c.deliveredNotInvoiced.map(x => x.ref).join() === d2.drNo, mc.o2c.deliveredNotInvoiced);
   ok('  the old-way SO-L is listed as still open', mc.o2c.legacyOpen.some(x => x.ref === 'SO-L') && !mc.o2c.legacyOpen.some(x => x.ref === 'SO-A'), mc.o2c.legacyOpen);
-  ok('  SHM-1 is closed (all 6 received were delivered); the old-way SHM-2 is never listed', !mc.o2c.shipmentsOpen.some(x => x.ref === 'SHM-1' || x.ref === 'SHM-2'), mc.o2c.shipmentsOpen);
+  /* A430 — the order's only shipment answers for all 10 until another shipment takes PO-A2's 4: it stays open, saying why */
+  ok('  SHM-1 (the order\'s only shipment) stays open while 4 have no shipment: "6 of 10 delivered; 4 not yet arrived"; the old-way SHM-2 is never listed',
+     mc.o2c.shipmentsOpen.map(x => x.ref).join() === 'SHM-1' && /Partly delivered: 6 of 10 delivered; 4 not yet arrived/.test(mc.o2c.shipmentsOpen[0].detail), mc.o2c.shipmentsOpen);
   const sh = call(ctx, 'createShipment', Object.assign({ soNo: 'SO-A', poNo: 'PO-A2', lines: LINES(4) }, ADM));
   const mc2 = call(ctx, 'getMonthCheck', ACC);
-  ok('  a second shipment for PO-A2 is not closed', sh.success && mc2.o2c.shipmentsOpen.map(x => x.ref).join() === sh.shipmentId, [sh, mc2.o2c.shipmentsOpen]);
+  ok('  a second shipment for PO-A2 takes those 4: SHM-1 closes (all 6 it brought were delivered), the new one is open', sh.success && mc2.o2c.shipmentsOpen.map(x => x.ref).join() === sh.shipmentId, [sh, mc2.o2c.shipmentsOpen]);
   const vm = require('vm'), fs = require('fs');
   const sb = {}; vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../dashboard/js/month-check-model.js'), 'utf8'), sb);

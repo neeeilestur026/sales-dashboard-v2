@@ -311,7 +311,11 @@ function soVal(id) { const e = document.getElementById(id); return e ? (e.value 
 
 /** A429 — what saving this order will be asked, in the server's own words (FlowAPI 208 _o2cSoAsks). `was`: the order
  *  as the list holds it when this is an edit. → { refuse, confirms: [{ flag, title, ok, message }] } */
-const SO_BACK_DAYS = 31;
+const SO_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SO_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** A430 — '2026-11-15' → '15 Nov 2026' and 'November 2026', as FlowAPI _o2cDayWords / _o2cMonthWords say them. */
+const soDayWords = d => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (+m[3]) + ' ' + SO_MON[+m[2] - 1] + ' ' + m[1] : String(d || ''); };
+const soMonthWords = d => { const m = String(d || '').match(/^(\d{4})-(\d{2})/); return m ? SO_MONTH[+m[2] - 1] + ' ' + m[1] : String(d || ''); };
 function soO2cAsks(items, date, was, today) {
   const out = { refuse: '', confirms: [] };
   const label = (it, i) => { const n = String((it && (it.itemName || it.itemNo)) || '').trim(); return 'line ' + (i + 1) + (n && n !== 'N/A' ? ' (' + n.slice(0, 40) + ')' : ''); };
@@ -324,11 +328,12 @@ function soO2cAsks(items, date, was, today) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : '';
   const now = today || flowToday();
   if (day && !(was && String(was.date || '').slice(0, 10) === day)) {
-    const back = new Date(now + 'T00:00:00Z'); back.setUTCDate(back.getUTCDate() - SO_BACK_DAYS);
     if (day > now) out.confirms.push({ flag: 'confirmSoDate', title: 'The order is dated after today', ok: 'Save with this date',
-      message: 'This order is dated ' + flowDate(day) + ', after today. Deliveries, invoices and payments dated before it will each ask for a reason. Save it with this date?' });
-    else if (day < back.toISOString().slice(0, 10)) out.confirms.push({ flag: 'confirmSoDate', title: 'The order is dated over a month back', ok: 'Save with this date',
-      message: 'This order is dated ' + flowDate(day) + ', more than ' + SO_BACK_DAYS + ' days ago. Save it with this date?' });
+      message: 'This order is dated ' + soDayWords(day) + ', after today. Deliveries, invoices and payments dated before it will each ask for a reason. Save it with this date?' });
+    /* A430 — by the month, as reports count (the 31-day rule let 15 Nov through on 14 Dec) */
+    else if (day.slice(0, 7) < now.slice(0, 7)) out.confirms.push({ flag: 'confirmSoDate', title: 'The order is dated in an earlier month', ok: 'Save with this date',
+      message: 'This order is dated ' + soDayWords(day) + ', in a month before this one. It will count in ' + soMonthWords(day) + '’s order reports. Save it with this date? ' +
+               'If only the client’s PO is dated then, keep today’s date here and put that day in Client PO date.' });
   }
   return out;
 }
@@ -508,7 +513,8 @@ async function saveSO() {
       res = await postFlow(act, payload);
     }
     // A331 — a customer not on the Clients list: a recorded reason, then the same payload again
-    if (soSg) res = await flowWithReason(res, extra => postFlow(act, Object.assign({}, payload, extra)));
+    /* A430 — also a day in a month the month lock has closed (soDateClosedMonth), which answers to the o2c switch */
+    if (soSg || soO2c) res = await flowWithReason(res, extra => postFlow(act, Object.assign({}, payload, extra)));
     if (!res.success) throw new Error(res.message);
     flowMsg('formMsg', `${res.message} (${res.soNo || soNo})`, true);
     resetForm();

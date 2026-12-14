@@ -355,9 +355,11 @@ async function saveReceiving() {
   if (typeof rcChecklist === 'function' && await rcO2cReady()) payload.collect = true;   // A427 E1 — every question in one answer
   if (typeof rcSameDayPayload === 'function') Object.assign(payload, rcSameDayPayload());   // A427 E2
   const sdFile = typeof rcSameDayFile === 'function' ? rcSameDayFile() : null;            // A428 — its signed receipt, sent after the save
-  btn.disabled = true; btn.textContent = 'Saving...';
+  const busy = typeof flowSaving === 'function' ? flowSaving(btn, { msg: 'formMsg', words: ['Receiving…', 'Still receiving…'] })   // A430 S4
+    : { trip: p => p, stage(t) { btn.textContent = t; }, done(l) { btn.disabled = false; btn.textContent = l; } };
+  btn.disabled = true;
   try {
-    let res = await postFlow('createReceiving', payload);
+    let res = await busy.trip(postFlow('createReceiving', payload));
     const extra = {};
     /* A427 E1 — FlowAPI 206 answers every question at once: the item picker first (it is a search), then one
        checklist, then ONE save with everything. Anything an older backend asks goes down the old path below. */
@@ -369,7 +371,7 @@ async function saveReceiving() {
         payload.items = JSON.stringify(JSON.parse(payload.items).map((it, i) => picks[i] !== undefined ? Object.assign({}, it, { pick: picks[i] }) : it));
       }
       if (res.asks && res.asks.length) {
-        btn.textContent = 'Waiting for your answers…';
+        busy.stage('Waiting for your answers…');
         const ans = await rcChecklist(res.asks, extra);
         if (!ans) { flowMsg('formMsg', 'Not received yet: nothing was saved. Press Receive again to answer the questions.', false); return; }
         if (ans.attach) {
@@ -378,9 +380,9 @@ async function saveReceiving() {
           return;
         }
         Object.assign(extra, ans);
-        btn.textContent = 'Saving...';
+        busy.stage('Receiving…');
       }
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     /* A195: the document gate has existed since A171 but no client ever handled its refusal — it
        surfaced as a bare error with no way to act on it and no override, unlike every other guard
@@ -417,7 +419,7 @@ async function saveReceiving() {
         return;
       }
       extra.confirmNoDocs = true;
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     // A158: the PO was already received — confirm only if this is a genuine additional delivery.
     if (!res.success && res.alreadyReceived) {
@@ -425,7 +427,7 @@ async function saveReceiving() {
         choices: [{ id: 'go', label: 'Record an additional delivery', primary: true }, { id: 'back', label: 'Go back' }] });
       if (pick !== 'go') { flowMsg('formMsg', 'Not received: ' + res.message, false); return; }
       extra.additional = true;
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     // A158: only part of the payable is paid, so every unit would be costed at that fraction.
     if (!res.success && res.partialPay) {
@@ -433,7 +435,7 @@ async function saveReceiving() {
         choices: [{ id: 'go', label: 'Receive at the reduced cost' }, { id: 'back', label: 'Go back', primary: true }] });
       if (pick !== 'go') { flowMsg('formMsg', 'Not received — record the balance in AP Aging first.', false); return; }
       extra.confirmPartialPay = true;
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     // A145: the backend blocks receiving with no AP payment (a ₱0 cost basis). Offer an explicit override.
     if (!res.success && res.unpaid) {
@@ -441,7 +443,7 @@ async function saveReceiving() {
         choices: [{ id: 'go', label: 'Receive at ₱0 cost' }, { id: 'back', label: 'Go back', primary: true }] });
       if (pick !== 'go') { flowMsg('formMsg', 'Not received — record the AP payment first.', false); return; }
       extra.confirmUnpaid = true;
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     /* A387 — the server would not guess which stock row a line is, and saved nothing. Ask, then send the same
        receiving again (with every confirmation already given) and each line's pick: an item, or "new item". */
@@ -450,7 +452,7 @@ async function saveReceiving() {
       const picks = await ipPick(res.needsItem, { what: 'receiving', stock: inv });
       if (!picks) { flowMsg('formMsg', 'Receiving cancelled: nothing was saved.', false); return; }
       payload.items = JSON.stringify(JSON.parse(payload.items).map((it, i) => picks[i] !== undefined ? Object.assign({}, it, { pick: picks[i] }) : it));
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     /* A426 — a new order's goods arrive on one of its shipments. With several live the server will not guess:
        pick it here, and the same receiving goes again naming it. */
@@ -458,10 +460,10 @@ async function saveReceiving() {
       const sid = await rcPickShipment(res.needsShipment);
       if (!sid) { flowMsg('formMsg', 'Not received yet: choose the shipment these goods came on.', false); return; }
       extra.shipmentId = sid;
-      res = await postFlow('createReceiving', Object.assign({}, payload, extra));
+      res = await busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra)));
     }
     // A426 — an unapproved PO or a date rule: the recorded reason, then the same receiving (same clientRef)
-    res = await rcWithReason(res, more => postFlow('createReceiving', Object.assign({}, payload, extra, more)));
+    res = await rcWithReason(res, more => busy.trip(postFlow('createReceiving', Object.assign({}, payload, extra, more))));
     if (!res.success) throw new Error(res.message);
     /* A429 — received when the save answers: the form clears and says so at once. The lists are read again behind
        that, and so is the signed receipt sent (A428: it goes up with the delivery); the button was held for both. */
@@ -473,9 +475,9 @@ async function saveReceiving() {
       flowAttachFile('Delivery', res.drNo, 'delivered_client', sdFile).then(
         up => flowMsg('formMsg', `${flowReceiptSaid(res.message, up)} (${res.mrNo})`, true, up && up.ok ? undefined : { stay: true }),
         () => flowMsg('formMsg', done + ' The signed receipt was not attached: attach it on the delivery (Sales Orders → Deliveries).', false, { stay: true }));
-    } else flowMsg('formMsg', done, true, res.drNo ? { stay: true } : undefined);   // a next step stays
+    } else flowMsg('formMsg', done, true, res.drNo || res._slow ? { stay: true } : undefined);   // a next step stays (A430: and a slow answer)
   } catch (e) { flowMsg('formMsg', e.message, false); }
-  finally { btn.disabled = false; btn.textContent = 'Receive & Update Inventory'; }
+  finally { busy.done('Receive & Update Inventory'); }
 }
 
 function resetForm() {

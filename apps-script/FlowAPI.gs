@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 208;   // A429 — order to collection, after the round 4 test on 207 (A327 takes 209+). History: see CHANGELOG.
+var FLOW_VERSION = 209;   // A430 — order to collection, after the round 5 test on 208 (A327 takes 210+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -730,7 +730,8 @@ var _MEMO_UNTIL_WRITE = false, _SS_READ = false;
 var _MEMO_PER_SHEET = false, _MEMO_DIRTY = null, _IN_SHEET = false;
 var _O2C_EARLY_MEMO = { createReceiving: 1, createInvoice: 1, createDelivery: 1, createShipment: 1, recordCollection: 1, recordCollectionBatch: 1,
   recordCustomerAdvance: 1, applyCustomerAdvance: 1, createSalesOrder: 1, updateSalesOrder: 1, createPurchaseOrder: 1, voidInvoice: 1,
-  reverseReceiving: 1, markPaymentRequestPaid: 1, recordCashPurchase: 1, updateShipment: 1, setInvoiceReceived: 1, voidDelivery: 1 };
+  reverseReceiving: 1, markPaymentRequestPaid: 1, recordCashPurchase: 1, updateShipment: 1, setInvoiceReceived: 1, voidDelivery: 1,
+  setOrderMode: 1 };   // A430 P1 — a move read 21 tabs over 13 (the cost sheet refresh re-read them)
 function _ss() {
   if (_MEMO_PER_SHEET && !_SS_READ && !_IN_SHEET) { _ROWS_MEMO = null; _MEMO_PER_SHEET = false; }   // A429 — an unnamed handle: no memo from here
   if (_MEMO_UNTIL_WRITE && !_SS_READ) { _ROWS_MEMO = null; _MEMO_UNTIL_WRITE = false; }
@@ -4997,6 +4998,9 @@ function getSalesOrders() {
   var items = _rows('SalesOrderItems');
   var o2cOn = _o2cOn(), o2cModes = o2cOn ? _o2cModes() : {};   // A426 — each order's way, only while the switch is on
   var o2cFacts = null;                                             // A426 C — read once, and only if a new order is listed
+  /* A430 — which orders already have a live invoice: the director's "can still move to the new way" list */
+  var o2cInvSo = {};
+  if (o2cOn) _rows('Invoices').forEach(function (v) { if (String(v['Voided'] || '') !== 'true') o2cInvSo[String(v['SO No'] || '').trim()] = true; });   // as setOrderMode counts them
   return { success: true, o2c: o2cOn || undefined, data: _rows('SalesOrders').map(function (s) {
     var its = items.filter(function (r) { return String(r['SO No']) === String(s['SO No']); });
     var o2cNew = o2cOn && o2cModes[String(s['SO No']).trim()] === 'new';
@@ -5004,6 +5008,7 @@ function getSalesOrders() {
     return {
       statusSaved: o2cNew ? s['Status'] : undefined, statusComputed: o2cNew || undefined,
       orderWay: o2cOn ? (o2cModes[String(s['SO No']).trim()] === 'new' ? 'new' : 'legacy') : undefined,
+      hasInvoice: o2cOn ? !!o2cInvSo[String(s['SO No']).trim()] : undefined,
       soNo: String(s['SO No']), quotationNo: s['Quotation No'], date: s['Date'], customer: s['Customer'],
       status: o2cNew ? _o2cSOStatus(s, o2cFacts) : s['Status'], total: _num(s['Total']), createdBy: s['Created By'], createdAt: s['Created At'],
       supplierType: s['Supplier Type'] || '', rowIndex: s.rowIndex,
@@ -5160,6 +5165,7 @@ function _sgEwtProblems(ar, applied, ewt) {
   var exp = _sgExpectedEwt(ctx, applied), ref = String(ar['AR No'] || ''), basis = _sgEwtBasis(ctx);
   if (exp > 1 && !(ewt > 0.005)) {
     out.push({ rule: 'ewtMissing', ref: ref, expected: exp, entered: 0,
+      quick: 'No EWT withheld: the client paid without a 2307.',   // A430 — one tap: a client who did not withhold
       message: 'No EWT entered; ' + exp.toFixed(2) + ' is expected (' + basis + ').' });
   } else if (Math.abs(ewt - exp) > 1) {
     out.push({ rule: 'ewtMismatch', ref: ref, expected: exp, entered: ewt,
@@ -5969,6 +5975,19 @@ function createPurchaseOrder(p) {
     var o2cPoBlock = _o2cResolve(_o2cPOProblems(p, items, total, currency), p, 'createPurchaseOrder', String(p.soNo || no));
     if (o2cPoBlock) return o2cPoBlock;
   }
+  /* A430 (round 5 test) — an OLD-way order: purchase orders that together buy more of an item than the order sells
+     are asked once (a plain yes, no typed reason). Two POs for the same 2 units saved quietly, each with its payable,
+     which is how a cost gets counted twice. A second PO for OTHER lines of the order asks nothing; the yes is kept
+     in the activity log through the save's message. */
+  var o2cPoOver = null;
+  if (_o2cOn() && p.soNo && !_o2cIsNew(p.soNo)) {
+    o2cPoOver = _o2cPOQtyOver(String(p.soNo), items);
+    if (o2cPoOver.length && !_fieldBoolA429(p.confirmPoQty)) {
+      return { success: false, needsConfirm: 'poQtyOver', lines: o2cPoOver,
+        message: o2cPoOver.map(function (x) { return x.name + ': ' + _o2cQtyWords(x.onPOs) + ' on purchase orders (' + x.pos.concat(['this one']).join(', ') + ') against ' +
+          _o2cQtyWords(x.ordered) + ' on ' + p.soNo + '.'; }).join(' ') + ' Save this purchase order too?' };
+    }
+  }
   _append('PurchaseOrders', [no, p.soNo || '', p.date || _now(), p.supplier, currency, total,
     'Draft', p.createdBy || '', _now(), '',   // A325 — never p.status: a browser-sent 'Approved' skipped the document gate and management
     p.actorRole || p.createdByRole || '', '', '', '',
@@ -6003,7 +6022,9 @@ function createPurchaseOrder(p) {
     ]);
   }
   _refStore('createPurchaseOrder', p.clientRef, no);
-  return { success: true, poNo: no, apNo: apNo, message: 'Purchase Order created, AP entry and journal posted.' };
+  return { success: true, poNo: no, apNo: apNo, message: 'Purchase Order created, AP entry and journal posted.' +
+    (o2cPoOver && o2cPoOver.length ? ' Saved knowing the POs buy more than ' + p.soNo + ' sells (' +
+      o2cPoOver.map(function (x) { return x.name + ' ' + _o2cQtyWords(x.onPOs) + ' against ' + _o2cQtyWords(x.ordered); }).join('; ') + ').' : '') };
 }
 
 function updatePurchaseOrder(p) {
@@ -10559,6 +10580,8 @@ function getShipments() {
     if (o2cOn && _o2cIsNew(s.soNo)) {   // A426 B/C — a new order's shipment: its lines, forwarder and a status read from the records
       o2cMaps = o2cMaps || _o2cShipStatusMaps();
       s.statusSaved = s.status; s.status = _o2cShipStatus(r, o2cMaps); s.statusComputed = true; s.orderWay = 'new';
+      var sv = (o2cMaps.view[String(s.soNo)] || {})[String(s.shipmentId)];   // A430 — "2 of 4 delivered; 2 not yet arrived."
+      if (sv) s.statusNote = sv.note;
       var m = o2cMeta[String(s.shipmentId)] || {};
       s.forwarder = String(m['Forwarder'] || ''); s.voidReason = String(m['Void Reason'] || '');
       s.lines = o2cLines.filter(function (l) { return String(l['Shipment ID']) === String(s.shipmentId); })
@@ -24305,10 +24328,10 @@ function _o2cMarkCreated(soNo, p) {
 }
 
 /** A429 — a sales order's lines and its date, checked before anything is written (only while o2c is on).
- *  A line with no quantity is refused. A ₱0 price (new orders) and a date after today or more than 31 days back
- *  are asked ONCE each, with a plain yes (confirmZeroPrice / confirmSoDate), never a typed reason.
+ *  A line with no quantity is refused. A ₱0 price (new orders) and a date after today or in an earlier month (A430)
+ *  are asked ONCE each, with a plain yes (confirmZeroPrice / confirmSoDate); a day in a closed month takes a reason.
  *  was: the stored order on an edit ({date, zeroQty}); an edit that keeps the date is not asked again. */
-var _O2C_SO_BACK_DAYS = 31;
+var _O2C_SO_BACK_DAYS = 31;   // A429; A430 asks by the month instead (kept for the record, no longer read)
 function _o2cSoAsks(p, items, was) {
   if (!_o2cOn()) return null;
   var label = function (it, i) { var n = String((it && (it.itemName || it.itemNo)) || '').trim(); return 'line ' + (i + 1) + (n ? ' (' + n.slice(0, 40) + ')' : ''); };
@@ -24322,14 +24345,30 @@ function _o2cSoAsks(p, items, was) {
       message: zeroP.join(', ').replace(/^l/, 'L') + (zeroP.length === 1 ? ' has' : ' have') + ' no price (₱0.00). Save ' + (zeroP.length === 1 ? 'it' : 'them') + ' as free of charge?' };
   }
   var day = _o2cValidDay(p && p.date), today = _dateStr(_now());
-  if (day && !_fieldBoolA429(p.confirmSoDate) && !(was && was.date === day)) {
-    if (day > today) return { success: false, needsConfirm: 'soDate', date: day,
-      message: 'This order is dated ' + day + ', after today (' + today + '). Deliveries, invoices and payments dated before it will each ask for a reason. Save it with this date?' };
-    if (day < _o2cAddDays(today, -_O2C_SO_BACK_DAYS)) return { success: false, needsConfirm: 'soDate', date: day,
-      message: 'This order is dated ' + day + ', more than ' + _O2C_SO_BACK_DAYS + ' days ago. Save it with this date?' };
+  if (day && !(was && was.date === day)) {
+    /* A430 (round 5 test) — the month is what a report counts by, so an order dated in an EARLIER month is asked once,
+       whatever the number of days (15 Nov, typed in on 14 Dec, saved quietly under the 31-day rule). In a month the
+       month lock has closed it takes a typed reason, recorded in Overrides. */
+    if (day.slice(0, 7) < today.slice(0, 7) && !_o2cPeriodOpen(day)) {
+      return _o2cResolve([{ rule: 'soDateClosedMonth', ref: String(p.soNo || ''), kind: 'text', expected: 'a day in an open month', entered: day,
+        message: 'This order is dated ' + _o2cDayWords(day) + ', in ' + _o2cMonthWords(day) + ', a month already closed: its reports are final.' }],
+        p, was ? 'updateSalesOrder' : 'createSalesOrder', String(p.soNo || ''));
+    }
+    if (!_fieldBoolA429(p.confirmSoDate)) {
+      if (day > today) return { success: false, needsConfirm: 'soDate', date: day,
+        message: 'This order is dated ' + _o2cDayWords(day) + ', after today. Deliveries, invoices and payments dated before it will each ask for a reason. Save it with this date?' };
+      if (day.slice(0, 7) < today.slice(0, 7)) return { success: false, needsConfirm: 'soDate', date: day,
+        message: 'This order is dated ' + _o2cDayWords(day) + ', in a month before this one. It will count in ' + _o2cMonthWords(day) + '\'s order reports. Save it with this date? ' +
+                 'If only the client\'s PO is dated then, keep today\'s date here and put that day in Client PO date.' };
+    }
   }
   return null;
 }
+var _O2C_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var _O2C_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** '2026-11-15' → '15 Nov 2026'; '2026-11-15' → 'November 2026' (A430: a date said the way people read it). */
+function _o2cDayWords(d) { var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (+m[3]) + ' ' + _O2C_MON[+m[2] - 1] + ' ' + m[1] : String(d || ''); }
+function _o2cMonthWords(d) { var m = String(d || '').match(/^(\d{4})-(\d{2})/); return m ? _O2C_MONTH[+m[2] - 1] + ' ' + m[1] : String(d || ''); }
 function _fieldBoolA429(v) { return v === true || String(v == null ? '' : v).trim().toLowerCase() === 'true' || String(v) === '1'; }
 
 /** Same contract as _sgResolve (needsReason → the shared reason dialog → Overrides), but answering to the
@@ -25599,11 +25638,11 @@ function _o2cShipStatusMaps() {
   var paidPO = {}, owed = {}, paid = {};
   _rows('APAging').forEach(function (a) { var k = String(a['PO No'] || ''); owed[k] = (owed[k] || 0) + _num(a['Amount (PHP)']); paid[k] = (paid[k] || 0) + _num(a['Paid (PHP)']); });
   Object.keys(owed).forEach(function (k) { paidPO[k] = owed[k] > 0 && paid[k] >= owed[k] - 0.5; });
-  var arrived = {}, linked = {}, reversed = {};
+  var arrived = {}, linked = {}, reversed = {}, mrShip = {};   // A430 — mrShip: which shipment each receiving came on
   _o2cRowsIf('O2CReceipts').forEach(function (r) {
     var mr = String(r['MR No']), id = String(r['Shipment ID'] || '');
     if (String(r['Status']) === 'Reversed') { reversed[mr] = true; return; }
-    if (id) { linked[mr] = true; arrived[id] = true; }
+    if (id) { linked[mr] = true; arrived[id] = true; mrShip[mr] = id; }
   });
   /* A428 — a receiving with no shipment on it (made while the order was still the old way, or before the switch, then
      the order moved to the new way) arrived on the order's shipment when there is one answer: the one live shipment
@@ -25615,13 +25654,122 @@ function _o2cShipStatusMaps() {
     if (!so || !live || linked[mr] || reversed[mr] || String(m['Received By']) === 'Migrated (legacy)') return;
     var mine = live.filter(function (x) { return String(x['PO No'] || '') === String(m['PO No'] || ''); });
     var pick = mine.length === 1 ? mine[0] : (live.length === 1 ? live[0] : null);
-    if (pick) arrived[String(pick['Shipment ID'])] = true;
+    if (pick) { arrived[String(pick['Shipment ID'])] = true; mrShip[mr] = String(pick['Shipment ID']); }
   });
-  return { paidPO: paidPO, arrived: arrived, facts: null, received: {} };
+  Object.keys(reversed).forEach(function (mr) { delete mrShip[mr]; });
+  return { paidPO: paidPO, arrived: arrived, mrShip: mrShip, facts: null, received: {}, view: {} };
+}
+
+/* A430 (round 5 test, 14 Dec 2026) — a shipment is Delivered only when everything IT should bring is delivered.
+   It used to compare the order's deliveries with what had been RECEIVED, so a line still abroad counted for
+   nothing: on a two-line order with line 1 received and delivered, the shipment read "Delivered".
+   What a shipment should bring (its scope), per line of the order:
+     · its own typed lines (ShipmentLines), when it has any;
+     · else the lines of its PO, shared by the live shipments of that PO that have no typed lines;
+     · else the order's lines, shared the same way by its shipments with neither.
+   A shared scope is not guessed: each such shipment brings what arrived on it, and what has not arrived yet belongs
+   to those of them still on the way (or, when every one of them has had goods, to the newest one).
+   Arrived = the receivings that came on it. Delivered = the order's deliveries, given to its shipments oldest first,
+   up to what arrived on each, then up to what each should bring. Worked out on every read: nothing is stored. */
+function _o2cShipView(soNo, maps) {
+  soNo = String(soNo || '');
+  if (maps.view[soNo]) return maps.view[soNo];
+  var out = maps.view[soNo] = {};
+  var ships = _rows('Shipments').filter(function (r) { return String(r['SO No'] || '') === soNo && _o2cShipLive(r); });
+  if (!ships.length) return out;
+  var idx = _o2cLineIndex(soNo), n = idx.lines.length;
+  if (!n) return out;
+  var zero = function () { var a = {}; for (var i = 0; i < n; i++) a[i] = 0; return a; };
+  var ids = ships.map(function (r) { return String(r['Shipment ID']); });
+  var typed = {}, arrivedQ = {}, scope = {}, group = {};
+  ids.forEach(function (id) { typed[id] = null; arrivedQ[id] = zero(); });
+  _o2cRowsIf('ShipmentLines').forEach(function (l) {
+    var id = String(l['Shipment ID']);
+    if (!(id in typed)) return;
+    typed[id] = typed[id] || zero();
+    idx.add(typed[id], l['Item ID'], '', l['Item Name'], l['Qty']);
+  });
+  var mrs = {};
+  Object.keys(maps.mrShip || {}).forEach(function (mr) { if (maps.mrShip[mr] in arrivedQ) mrs[mr] = maps.mrShip[mr]; });
+  _rows('ReceivingItems').forEach(function (r) { var id = mrs[String(r['MR No'])]; if (id) idx.add(arrivedQ[id], r['Item ID'], r['Item No'], r['Item Name'], r['Qty Received']); });
+  // the source each untyped shipment shares: its PO's lines (when the PO has any), else the order's
+  var poLines = {};
+  ships.forEach(function (r) { var po = String(r['PO No'] || ''); if (po && !poLines[po]) poLines[po] = null; });
+  if (Object.keys(poLines).length) _rows('PurchaseOrderItems').forEach(function (r) {
+    var po = String(r['PO No']);
+    if (!(po in poLines)) return;
+    poLines[po] = poLines[po] || zero();
+    idx.add(poLines[po], r['Item ID'], r['Item No'], r['Item Name'], r['Qty']);
+  });
+  ships.forEach(function (r) {
+    var id = String(r['Shipment ID']), po = String(r['PO No'] || '');
+    if (typed[id]) return;
+    var key = po && poLines[po] ? 'PO|' + po : 'SO';
+    (group[key] = group[key] || []).push(id);
+  });
+  ids.forEach(function (id) { if (typed[id]) scope[id] = typed[id]; });
+  var claimed = zero();   // what typed shipments and PO groups account for, out of the order's lines
+  ids.forEach(function (id) { if (typed[id]) for (var i = 0; i < n; i++) claimed[i] += typed[id][i]; });
+  Object.keys(group).forEach(function (key) { if (key !== 'SO') { var src = poLines[key.slice(3)]; for (var i = 0; i < n; i++) claimed[i] += src[i]; } });
+  Object.keys(group).forEach(function (key) {
+    var members = group[key], src;
+    if (key === 'SO') {   // the order's own lines: goods only (a service or a deposit never comes on a shipment)
+      var svc = _soIsService(soNo);
+      src = zero();
+      for (var i = 0; i < n; i++) if (_invLineKind({ chargeKind: (idx.lines[i].row || {})['Charge Kind'] }, svc) === 'goods') src[i] = Math.max(0, idx.lines[i].ordered - claimed[i]);
+    }
+    else src = poLines[key.slice(3)];
+    var left = zero();
+    for (var j = 0; j < n; j++) { var got = 0; members.forEach(function (id) { got += arrivedQ[id][j]; }); left[j] = Math.max(0, src[j] - got); }
+    var waiting = members.filter(function (id) { return !maps.arrived[id]; });
+    var holders = waiting.length ? waiting : [members[members.length - 1]];
+    members.forEach(function (id) {
+      var sc = zero();
+      for (var i = 0; i < n; i++) sc[i] = arrivedQ[id][i] + (holders.indexOf(id) >= 0 ? left[i] : 0);
+      scope[id] = sc;
+    });
+  });
+  // the order's deliveries, given out oldest shipment first: up to what arrived on each, then up to what each should bring
+  if (!maps.facts) maps.facts = _o2cOrderFacts();
+  var del = (maps.facts[soNo] || {}).delivered || {}, given = {};
+  ids.forEach(function (id) { given[id] = zero(); });
+  for (var i = 0; i < n; i++) {
+    var d = _num(del[i]);
+    ids.forEach(function (id) { var t = Math.min(d, Math.max(0, arrivedQ[id][i] - given[id][i])); given[id][i] += t; d -= t; });
+    ids.forEach(function (id) { var t = Math.min(d, Math.max(0, scope[id][i] - given[id][i])); given[id][i] += t; d -= t; });
+  }
+  var q = function (v) { return String(Math.round(v * 100) / 100); };
+  ids.forEach(function (id) {
+    var S = 0, A = 0, D = 0, lines = 0;
+    for (var i = 0; i < n; i++) {
+      var sc = scope[id][i];
+      if (!(sc > 1e-9)) continue;
+      lines++; S += sc; A += Math.min(arrivedQ[id][i], sc); D += Math.min(given[id][i], sc);
+    }
+    if (!lines) return;   // nothing to measure against: the rule before A430 decides
+    var anyArrived = !!maps.arrived[id] || A > 1e-9, anyDelivered = D > 1e-9;
+    if (!anyArrived && !anyDelivered) return;   // not arrived: Ordered / Paid / In transit, as before
+    var allDelivered = true, allArrived = true;
+    for (var k = 0; k < n; k++) {
+      if (!(scope[id][k] > 1e-9)) continue;
+      if (given[id][k] < scope[id][k] - 1e-9) allDelivered = false;
+      if (arrivedQ[id][k] < scope[id][k] - 1e-9) allArrived = false;
+    }
+    var status = allDelivered ? 'Delivered' : anyDelivered ? 'Partly delivered' : allArrived ? 'Arrived' : 'Partly arrived';
+    var notYet = Math.max(0, S - A), note;
+    if (status === 'Delivered') note = 'All ' + q(S) + ' delivered.';
+    else if (status === 'Partly delivered') note = q(D) + ' of ' + q(S) + ' delivered' + (notYet > 1e-9 ? '; ' + q(notYet) + ' not yet arrived.' : '.');
+    else note = q(A) + ' of ' + q(S) + ' arrived' + (notYet > 1e-9 ? '; ' + q(notYet) + ' still to come.' : '; none delivered yet.');
+    out[id] = { status: status, note: note, scope: S, arrived: A, delivered: D };
+  });
+  return out;
 }
 function _o2cShipStatus(r, maps) {
   if (!_o2cShipLive(r)) return 'Void';
   var id = String(r['Shipment ID']), soNo = String(r['SO No']);
+  var v = null;
+  try { v = _o2cShipView(soNo, maps)[id]; } catch (e) { v = null; }   // A430 — measured against what it should bring
+  if (v) return v.status;
   if (maps.arrived[id]) {
     if (!maps.received[soNo]) maps.received[soNo] = _o2cReceivedBy(soNo);
     if (!maps.facts) maps.facts = _o2cOrderFacts();
@@ -25736,6 +25884,36 @@ function _o2cNegatives(items, priceKey) {
 }
 /** createPurchaseOrder, new POs on a NEW-WAY order while o2c is on: a second PO on the order, a quantity above the
  *  order's, or a unit cost above the selling price each need a reason. Old orders keep raising POs as before. */
+/** A430 — per line of the order: the quantity its live POs (not Rejected) would buy with these items added, where
+ *  that is above what the order sells. → [{ line, name, ordered, onPOs, pos: [PO No] }] (the same matching as every
+ *  count: _o2cLineIndex). Items on no line of the order are left out. */
+function _o2cPOQtyOver(soNo, items) {
+  var others = _rows('PurchaseOrders').filter(function (r) { return String(r['SO No']) === soNo && String(r['Status']) !== 'Rejected'; });
+  var poSet = {}, poOf = {}; others.forEach(function (r) { poSet[String(r['PO No'])] = true; });
+  var idx = _o2cLineIndex(soNo), after = {}, touched = {};
+  _rows('PurchaseOrderItems').forEach(function (r) {
+    var po = String(r['PO No']);
+    if (!poSet[po]) return;
+    var at = idx.find(r['Item ID'], r['Item No'], r['Item Name']);
+    if (!at.length) return;
+    idx.spread(after, at, r['Qty']);
+    at.forEach(function (i) { (poOf[i] = poOf[i] || []).indexOf(po) < 0 && poOf[i].push(po); });
+  });
+  (items || []).forEach(function (it) {
+    var at = idx.find(it.itemId, it.itemNo, it.itemName);
+    if (!at.length) return;
+    idx.spread(after, at, it.qty);
+    at.forEach(function (i) { touched[i] = true; });
+  });
+  var out = [];
+  Object.keys(touched).forEach(function (i) {
+    var o = idx.lines[i].ordered, q = after[i] || 0;
+    if (q > o + 1e-9) out.push({ line: +i + 1, name: idx.name(i), ordered: o, onPOs: q, pos: poOf[i] || [] });
+  });
+  return out;
+}
+function _o2cQtyWords(n) { return String(Math.round(_num(n) * 100) / 100); }
+
 function _o2cPOProblems(p, items, total, currency) {
   var soNo = String(p.soNo || ''), out = [];
   if (!soNo) return out;
@@ -26042,9 +26220,10 @@ function _o2cMonthCheck() {
     if (!so || !isNew(so) || !_o2cShipLive(r)) return;
     var st = _o2cShipStatus(r, maps);
     if (st === 'Delivered' || st === 'Void') return;
+    var sv = (maps.view[so] || {})[String(r['Shipment ID'])];   // A430 — a partly delivered shipment stays on this list
     out.shipmentsOpen.push({ ref: String(r['Shipment ID']), soNo: so, customer: String((byNo[so] || {})['Customer'] || ''),
       date: _o2cValidDay(r['ETA']) || _o2cValidDay(r['ETD']) || _dateStr(r['Created At']), amount: null,
-      detail: st + (r['ETA'] ? ', due ' + _dateStr(r['ETA']) : '') + ' (order ' + so + ').' });
+      detail: st + (sv ? ': ' + sv.note.replace(/\.$/, '') : '') + (r['ETA'] ? ', due ' + _dateStr(r['ETA']) : '') + ' (order ' + so + ').' });
   });
   return out;
 }
@@ -26619,6 +26798,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A430 ORDER TO COLLECTION, AFTER THE ROUND 5 TEST ON 208 (209; A327 takes 210 or later). The live test of 14 Dec on version 208 and Neil's go the same day, with the five defaults (A EWT is never filled by itself; B an order dated in an earlier month is one question, a closed month a reason; C an old-way order whose POs buy more than it sells is one question; D a move keeps its reason, with ready ones; E shipment statuses Partly arrived / Arrived / Partly delivered / Delivered). ACCURACY. _o2cShipView (inside _o2cShipStatus, new-way orders only): a shipment is measured against what it should bring: its typed ShipmentLines, else its PO's lines, else the order's goods lines (never a service) not claimed by another shipment or PO; what has not arrived yet stays with the members still to arrive (else the newest). Arrived = the ReceivingItems of its receivings (linked, or the A428 pick; reversed ones left out); delivered = the order's deliveries, given out oldest shipment first. Status Partly arrived / Arrived / Partly delivered / Delivered with a note (getShipments statusNote: "2 of 4 delivered; 2 not yet arrived."); with nothing arrived and nothing delivered the old rule decides. 208 called a shipment Delivered once anything it brought was delivered, while a line was still abroad. The Month check's open shipments say the status and the note. Nothing is written to Shipments. _sgEwtProblems: ewtMissing carries quick "No EWT withheld: the client paid without a 2307." (one tap; the page sends it ahead when the person pressed No EWT withheld). _o2cSoAsks: by the month: an order dated in an earlier month answers needsConfirm soDate (with the Client PO date tip), whatever the number of days (31 days let 15 Nov through on 14 Dec); a day in a month the month lock has closed takes a typed reason (soDateClosedMonth, Overrides); _O2C_SO_BACK_DAYS is no longer read. _o2cDayWords / _o2cMonthWords say a date as people read it. createPurchaseOrder, old-way order while o2c is on: POs (not Rejected) that would buy more of a line than the order sells answer needsConfirm poQtyOver (confirmPoQty), one question; the yes is kept in the activity log through the save's message (_o2cPOQtyOver, _o2cQtyWords). New-way orders keep their reasons. getSalesOrders adds hasInvoice (a live invoice) while o2c is on, for the director's "can still move to the new way". SPEED: setOrderMode joins _O2C_EARLY_MEMO (a move read 24 tabs, now 15; tests/flow/o2c-round5.js compares the writes with the memo on and off). No sheet, column or setting is added. Pages (Render): the shipment note and the two new statuses (Shipments, home cards); the collection EWT as a choice (Withheld ₱X / No EWT withheld, Record waits for one; the Collect app's one-tap reason); "No delivery receipt" bills only goods received (the rest left off, said under the line; the save held while it checks); the order date question by the month; the old-way PO question; Order recording: find an order by number or client, "Can still move to the new way", ready reasons, the page stays put after a move; slow saves say so (Still recording… past 20 s) and a save Flask gave up on (504) is asked once more with the same clientRef ("The first answer was slow."); window.flowTimings keeps the last 30 calls. Either order of release is safe: a 208 backend never sends statusNote, hasInvoice or poQtyOver (the pages show what they showed), and the pages' answers (quick reasons, confirmPoQty) are ignored by 208. REVERT: paste FlowAPI-before-A430 (208) and revert the merge (tag pre-a430); no sheet changes to undo.
 A429 ORDER TO COLLECTION, AFTER THE ROUND 4 TEST ON 207 (208; A327 takes 209 or later). The live test of 14 Dec on version 207, checked against the code and the harness, and Neil's four answers the same day (A an order DATED on or after the cutover is a new order; B goods not received are never billed without a delivery; C one cheque over several invoices is one tap; D an unusual order date is one question). ACCURACY. _o2cMarkCreated: new way when the order is typed in on or after o2cStart OR dated on or after it (it was typed-in only: an order of 4 Jan 2027 entered in December stayed on the old way). _o2cSoAsks (createSalesOrder, updateSalesOrder, while o2c is on): a line with no quantity is refused; a ₱0 price on a new order answers needsConfirm zeroPrice (confirmZeroPrice); a date after today or more than _O2C_SO_BACK_DAYS (31) back answers needsConfirm soDate (confirmSoDate); an edit that keeps its date is not asked, and an order that already held a 0-quantity line still saves. _o2cInvoiceDelivery: a goods invoice that names no delivery is refused while a live delivery of the order is not yet billed (207 saved it in the gap before the page's delivery list loaded, leaving the delivery billable again). _o2cInvoicePre: with no delivery named, goods not yet received (plan.beyond) are a refusal, said before the document question; goods already received still take invoiceWithoutDelivery with a typed reason; with a delivery named, beyondReceived stays a reason. createInvoice's missing-document answer carries soNo and says where to attach on an old-way order. _sgDuplicatePayment: duplicateReference carries `quick` (a standard reason) when every earlier use is on ANOTHER receivable of the same client; _sgResolve and _o2cResolve pass `quick` through. _reasonFor: a page may send a reason WITH the first save and names the rules it showed in overrideRules; a problem outside them was never shown, so the reason does not cover it and the save asks again in full (no overrideRules = the reason window's answer, as before). SPEED (no change to what is written: tests/flow/o2c-round4.js runs a whole order with the memo on and off and compares every sheet). Per-tab read memo for the _O2C_EARLY_MEMO saves while o2c is on (_MEMO_PER_SHEET, _MEMO_DIRTY, _IN_SHEET): a tab the save does not write is read once for the whole call; a tab is read fresh after it is written (_sheet marks it; _append drops its memo after the row); an un-named handle (_ss outside _sheet) ends the memo, which is the A426 behaviour; _o2cRefreshSafe keeps the save's memo instead of opening its own. Harness: receiving 39 whole-tab reads to 28, invoice 36 to 27. getO2COrder({withDeliveries}) also returns the order's deliveries and receivers (one read for the order sheet, was two); createDelivery answers with `order` (the sheet shows the delivery with no read after the save); _stampMs puts the server's own time, _ms, on every object answer. No sheet, column or setting is added. Pages (Render): the order sheet (next steps with Deliver, deliveries above the lines, cost closed), the invoice waits for its deliveries, questions asked before the trip (flowPreAsk), saved-on-answer with lists re-read behind, EWT within the balance, one New Invoice and one Refresh, receiving newest first. Either order of release is safe: pages ask flowVersionAtLeast(208) before sending a reason ahead, and read the deliveries the old way when the order answer has none. REVERT: paste FlowAPI-before-A429 (207) and revert the merge (tag pre-a429); no sheet changes to undo.
 A428 ORDER TO COLLECTION, AFTER THE TEST ON 206 (207; A327 takes 208 or later). Neil's live test of 14 Dec and plan A428. _o2cShipStatusMaps: a receiving with no shipment link (recorded the old way, then the order moved) counts as arrived on its PO's one live shipment, else the order's only one; nothing is rewritten, two shipments with no PO are never guessed. _o2cLineExtras: shipped is never below received. getDeliveries returns receivers (_o2cReceivers: the names on the customer's live deliveries, then the client's contact persons) for the Received by list. previewInvoiceCost returns steps (each line's lots, shelf and estimate) so the invoice screen works the cost out as quantities change, with no second read. getCollections returns each collection's chequeNo (from DocMeta) so the collect form says a cheque was used before the save. Revert: paste FlowAPI-before-A428 (206) and revert the merge (tag pre-a428); no sheet changes.
 A427 ORDER-TO-COLLECTION FIXES (206; A327 takes 207 or later). The 13 Dec re-test, Neil's plan of 14 Dec. F1 one way to match an order's lines (_o2cLineIndex: Item ID, then item code, then name; an id learned by name is remembered; a repeated item is filled in turn) behind getO2COrder, the delivered/received counts, the delivery and PO checks and the order statuses: a hand-typed order line counted 0 received and every delivery asked "0 received". F2 previewInvoiceCost (a secured read, writes nothing): the invoice screen shows the cost the save will record. F4 a receivable is Paid when the centavos match (_arPaidCents). F5 an impossible yyyy-m-d date is refused on sales orders, POs and payment requests (_o2cBadDays, switch on only). F6 Neil's rule: a peso PO paid above its amount asks a reason (paidAbovePO) and the excess is never cost; a foreign PO paid in pesos counts all its pesos, the difference labelled (_o2cPOPaidSummary, the order's cost.payments). F8 an old-way invoice records what it really took (InvoiceStock) and a void puts back only that. E1 createReceiving collect: every question in one answer (asks), nothing written, one save with every answer. E2 deliverSameDay: the receiving records the delivery in the same save, every check first (_o2cWriteDelivery shared with createDelivery). getPurchaseOrders says orderWay. Revert: paste FlowAPI-before-A427 (205) and revert the merge (tag pre-a427); the only new tab, InvoiceStock, is ignored by 205.

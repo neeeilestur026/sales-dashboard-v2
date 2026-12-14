@@ -72,9 +72,9 @@ sec('4 / D. quantity, ₱0 price and the order date');
   r = call(ctx, 'createSalesOrder', soP('SO-F1', day(20), { confirmSoDate: true }));
   ok('  and saves on the yes', r.success, r);
   r = call(ctx, 'createSalesOrder', soP('SO-B1', day(-40)));
-  ok('a date more than 31 days back is asked once', !r.success && r.needsConfirm === 'soDate' && /more than 31 days ago/.test(r.message), r);
-  r = call(ctx, 'createSalesOrder', soP('SO-B2', day(-30)));
-  ok('  30 days back is not asked', r.success, r);
+  ok('a date in an earlier month is asked once (A430: by the month)', !r.success && r.needsConfirm === 'soDate' && /in a month before this one/.test(r.message), r);
+  r = call(ctx, 'createSalesOrder', soP('SO-B2', new Date().toISOString().slice(0, 8) + '01'));
+  ok('  the 1st of this month is not asked', r.success, r);
   r = call(ctx, 'createSalesOrder', soP('SO-B1', day(-40), { confirmSoDate: true }));
   ok('  40 days back saves on the yes', r.success, r);
   r = call(ctx, 'updateSalesOrder', soP('SO-B1', day(-40), { items: L(3, 20000) }));
@@ -85,7 +85,7 @@ sec('4 / D. quantity, ₱0 price and the order date');
   ok('an edit to quantity 0 is refused', !r.success && /quantity above 0/.test(r.message), r);
   // an order that already holds a 0-quantity line (made before this rule) still saves
   store.SalesOrderItems.filter(x => x['SO No'] === 'SO-B2').forEach(x => { x.Qty = 0; });
-  r = call(ctx, 'updateSalesOrder', soP('SO-B2', day(-30), { items: L(0, 20000) }));
+  r = call(ctx, 'updateSalesOrder', soP('SO-B2', new Date().toISOString().slice(0, 8) + '01', { items: L(0, 20000) }));   // A430: SO-B2's own date
   ok('  but an order that already held a 0-quantity line still saves', r.success, r);
 }
 

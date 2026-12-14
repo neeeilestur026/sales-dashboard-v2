@@ -304,9 +304,12 @@ async function savePO() {
     let res = await postFlow(action, payload);
     // A325 — the server asks before re-pricing a PO that payment requests stand on, or saving an odd
     // implied rate; the page used to show the question as an error with no way to say yes
-    const CONFIRM = { poHasRequests: 'confirmRepricePaid', poAmount: 'confirmAmount' };
-    for (let n = 0; !res.success && CONFIRM[res.needsConfirm] && n < 2; n++) {
-      if (!await flowConfirm(res.message, { title: 'Save anyway?', ok: 'Save anyway' })) { flowMsg('formMsg', 'Not saved.', false); return; }
+    const CONFIRM = { poHasRequests: 'confirmRepricePaid', poAmount: 'confirmAmount', poQtyOver: 'confirmPoQty' };   // A430 — poQtyOver
+    for (let n = 0; !res.success && CONFIRM[res.needsConfirm] && n < 3; n++) {
+      const over = res.needsConfirm === 'poQtyOver';
+      if (!await flowConfirm(res.message, over ? { title: 'More than the order sells', ok: 'Save this PO too', cancel: 'Go back' } : { title: 'Save anyway?', ok: 'Save anyway' })) {
+        flowMsg('formMsg', 'Not saved.', false); return;
+      }
       payload[CONFIRM[res.needsConfirm]] = true;
       res = await postFlow(action, payload);
     }

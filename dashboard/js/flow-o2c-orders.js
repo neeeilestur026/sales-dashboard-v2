@@ -22,11 +22,12 @@ const O2C_VOIDERS = ['admin', 'director', 'accounting'];                  // voi
 function o2cQty(v) { return flowNum(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 function o2cVal(id) { const e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
 /** Save through the shared reason dialog when it is on the page (it is on Sales Orders; no shipment action asks one). */
-async function o2cSave(action, payload) {
-  const res = await postFlow(action, payload);
+async function o2cSave(action, payload, busy) {
+  const go = p => busy ? busy.trip(postFlow(action, p)) : postFlow(action, p);   // A430 S4 — each trip timed
+  const res = await go(payload);
   /* the reason window's answer is to everything the server listed: any overrideRules sent ahead (A429) go, or the
      server would again hold the reason to those rules alone */
-  return typeof flowWithReason === 'function' ? flowWithReason(res, extra => postFlow(action, Object.assign({}, payload, extra, { overrideRules: '' }))) : res;
+  return typeof flowWithReason === 'function' ? flowWithReason(res, extra => go(Object.assign({}, payload, extra, { overrideRules: '' }))) : res;
 }
 
 function o2cWayTag(way) {
@@ -36,7 +37,8 @@ function o2cWayTag(way) {
 }
 const O2C_SO_CLS = { 'Open': 'b-status-open', 'Partly delivered': 'b-status-open', 'Delivered': 'b-status-delivered',
                      'Partly invoiced': 'b-status-invoiced', 'Invoiced': 'b-proc-invoiced', 'Paid': 'b-paid' };
-const O2C_SHIP_CLS = { 'Ordered': 'b-draft', 'Paid': 'b-draft', 'In transit': 'b-open', 'Arrived': 'b-open', 'Delivered': 'b-paid', 'Void': 'b-draft' };
+const O2C_SHIP_CLS = { 'Ordered': 'b-draft', 'Paid': 'b-draft', 'In transit': 'b-open', 'Partly arrived': 'b-open', 'Arrived': 'b-open',
+                        'Partly delivered': 'b-open', 'Delivered': 'b-paid', 'Void': 'b-draft' };   // A430 — the two "Partly" steps
 function o2cBadge(status, map, title) {
   const v = String(status || '').trim();
   return `<span class="flow-badge o2c-st ${map[v] || 'b-draft'}" title="${flowEsc(title)}">${flowEsc(v || '—')}</span>`;
@@ -44,7 +46,9 @@ function o2cBadge(status, map, title) {
 /** A new order's status, as the server worked it out. Never a picker: updateSalesOrder ignores a typed one. */
 function o2cSOStatus(status) { return o2cBadge(status, O2C_SO_CLS, 'Worked out from the order’s deliveries, invoices and payments'); }
 function o2cShipStatus(s) {
-  return o2cBadge(s.status, O2C_SHIP_CLS, s.status === 'Void' ? 'Void: ' + (s.voidReason || '') : 'Worked out from the PO, its payment and the receiving records');
+  const badge = o2cBadge(s.status, O2C_SHIP_CLS, s.status === 'Void' ? 'Void: ' + (s.voidReason || '') : 'Worked out from the PO, its payment, the receiving and the delivery records');
+  /* A430 — what it should bring against what arrived and went out: "2 of 4 delivered; 2 not yet arrived." */
+  return s.statusNote ? badge + `<div class="o2c-ship-note">${flowEsc(s.statusNote)}</div>` : badge;
 }
 
 /* A reason typed where the record is, not in a native prompt. o.run(reason) returns an error text, or nothing when
@@ -351,9 +355,10 @@ async function o2cSaveDelivery() {
     if (!pre) { flowMsg('o2cDelMsg', 'Not recorded.', false); return; }
     Object.assign(built.payload, pre);
   }
-  if (btn) { btn.disabled = true; btn.textContent = 'Recording…'; }
+  const busy = typeof flowSaving === 'function' ? flowSaving(btn, { msg: 'o2cDelMsg' }) : null;   // A430 S4
+  if (!busy && btn) { btn.disabled = true; btn.textContent = 'Recording…'; }
   try {
-    const res = await o2cSave('createDelivery', built.payload);
+    const res = await o2cSave('createDelivery', built.payload, busy);
     if (!res.success) throw new Error(res.message);
     const seq = O2C.seq;
     let up = null;
@@ -368,13 +373,14 @@ async function o2cSaveDelivery() {
     if (file && res.drNo) up = await flowAttachFile('Delivery', res.drNo, 'delivered_client', file);   // A428 — one step fewer
     if (seq !== O2C.seq) { if (typeof loadSOs === 'function') loadSOs(); return; }   // another order is open now
     if (!fresh || (up && up.ok)) await o2cOrderLoad(seq);   // 207: read it back; 208: only to show the receipt as on file
-    flowMsg('o2cDelMsg', up ? flowReceiptSaid(res.message, up) : res.message, true, up && !up.ok ? { stay: true } : undefined);
+    flowMsg('o2cDelMsg', up ? flowReceiptSaid(res.message, up) : res.message, true, (up && !up.ok) || res._slow ? { stay: true } : undefined);
     const at = () => O2C.dels.findIndex(d => d.drNo === res.drNo);   // looked up on the click: the list may have moved
     if (!(up && up.ok) && at() >= 0 && typeof hxSnackbar === 'function') hxSnackbar('Delivery ' + res.drNo + ' recorded.', { action: 'Attach signed receipt', sticky: true, onAction: () => { if (at() >= 0) o2cAttach(at()); } });   // A427 E4 — the next step stays
     if (typeof loadSOs === 'function') loadSOs();    // its status in the list moves with it
   } catch (e) {
     flowMsg('o2cDelMsg', e.message, false);
-    if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = 'Record delivery'; }
+    if (busy) busy.done('Record delivery');
+    else if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = 'Record delivery'; }
   }
 }
 
@@ -499,7 +505,7 @@ function o2cShipToolbar() {
   }
   if (sel && !sel.dataset.o2c) {
     sel.dataset.o2c = '1';
-    ['Ordered', 'Paid', 'Void'].forEach(v => { const op = document.createElement('option'); op.textContent = v; sel.appendChild(op); });
+    ['Ordered', 'Paid', 'Partly arrived', 'Partly delivered', 'Void'].forEach(v => { const op = document.createElement('option'); op.textContent = v; sel.appendChild(op); });
   }
 }
 

@@ -86,3 +86,21 @@
 @media (prefers-reduced-motion: reduce) {
   .or-seg .hx-tab:active, .or-chip:active { transform: none; }
 }
+
+/* A430 — find an order by number or client; ready reasons for a move */
+.or-find-box input { min-width: 16rem; }
+.or-chk { display: flex !important; flex-direction: row; align-items: center; gap: .4rem !important; font-size: .8rem !important; color: var(--hx-ink-2) !important; padding-bottom: .45rem; }
+.or-find-list { list-style: none; margin: -.6rem 0 1rem; padding: 4px; max-width: 40rem; border: 1px solid var(--hx-hair); border-radius: var(--hx-r-md); background: var(--hx-card); box-shadow: var(--hx-shadow-2, 0 8px 24px rgba(15, 23, 42, .08)); }
+.or-find-list li[data-i] { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: 0 .8rem; padding: .45rem .6rem; border-radius: var(--hx-r-sm); cursor: pointer; font-size: .85rem; }
+.or-find-list li[data-i] small { grid-column: 1 / -1; font-size: .72rem; color: var(--hx-ink-3); }
+.or-find-list li[data-i]:hover, .or-find-list li[aria-selected="true"] { background: var(--hx-navy-soft); }
+.or-find-list li[data-i]:active { background: var(--hx-inset); }
+.or-find-more { padding: .45rem .6rem; font-size: .76rem; color: var(--hx-ink-3); }
+#orMoveNow.or-ok { color: var(--hx-green, #1a7f37); }
+.or-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: .4rem 0 .2rem; }
+.or-chip { appearance: none; border: 1px solid var(--hx-hair); background: var(--hx-card); color: var(--hx-ink); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: .8rem; cursor: pointer; transition: transform .1s ease-out; }
+.or-chip:active { transform: scale(.97); }
+.or-chip.on { border-color: var(--hx-navy-line); background: var(--hx-navy-soft); }
+.or-chip:focus-visible { outline: 2px solid var(--hx-navy-line); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .or-chip { transition: none; } .or-chip:active { transform: none; } }
+@media (max-width: 640px) { .or-find-box input { min-width: 0; width: 100%; } .or-find-box { flex: 1 1 100%; } }

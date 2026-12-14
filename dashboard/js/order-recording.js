@@ -102,7 +102,7 @@ function orDay(d) { return d ? new Date(String(d).slice(0, 10) + 'T00:00:00').to
 
 const OR_SWITCHES = [
   { key: 'o2c', title: 'Record new orders the new way',
-    on: () => `Orders created on or after ${orDay(orStart())} are recorded the new way: each delivery has its own receipt and invoice, the cost comes from the order's receivings and payments, and the statuses work themselves out. Orders created before that stay as they are, including the ones still open across the change. The director can move one order by hand.`,
+    on: () => `Orders dated or typed in on or after ${orDay(orStart())} are recorded the new way: each delivery has its own receipt and invoice, the cost comes from the order's receivings and payments, and the statuses work themselves out. Older orders stay as they are, including the ones still open across the change. The director can move one order by hand.`,
     off: () => `Off: every page works as it does today. Switching on changes nothing about the orders already recorded.` },
   { key: 'o2cMonthLock', needs: 'o2c', title: 'Close each month by itself',
     on: () => `From ${orMonthName(orLockFrom())}, a month closes on the ${orCloseDay()}th of the next month. Nothing dated in a closed month can be saved. Only the director reopens one, for 7 days.`,
@@ -134,12 +134,16 @@ function orSwitchPane() {
     <p class="or-note">Switching back off is the way back: the records made the new way stay, and every page goes back to how it works today.</p>
     ${orIsDir && orOn('o2c') ? `<h2 class="or-h2">One order</h2>
     <p class="or-note">Open an order's sheet to see where each line is, its cost and its deliveries, or move it between the ways. An order moves to the new way only before its first invoice, so its cost is never counted twice. Back to the old way always works.</p>
-    <div class="or-dates">
-      <label>Sales order <input id="orMoveSo" list="orSoList" autocomplete="off" placeholder="SO number"></label><datalist id="orSoList"></datalist>
+    <div class="or-dates or-find">
+      <label class="or-find-box">Find an order <input id="orMoveSo" type="search" autocomplete="off" placeholder="Order number or client"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="orFindList"></label>
+      <label class="or-chk"><input type="checkbox" id="orCanMove"> Can still move to the new way</label>
       <label>Move to <select id="orMoveWay"><option value="new">The new way</option><option value="legacy">The old way</option></select></label>
       <button type="button" class="btn btn-sm btn-secondary" id="orSheetGo">Order sheet</button>
       <button type="button" class="btn btn-sm btn-primary primary" id="orMoveGo">Move</button>
-    </div><p class="or-quiet" id="orMoveNow"></p>
+    </div>
+    <ul class="or-find-list" id="orFindList" role="listbox" aria-label="Orders" hidden></ul>
+    <p class="or-quiet" id="orMoveNow" aria-live="polite"></p>
     <div class="or-sheet" id="orSheetHost" hidden><h3 class="or-sheet-title" id="soItemsTitle"></h3><div class="sub" id="soItemsSub"></div><div id="soItemsBody"></div></div>` : ''}`;
   document.querySelectorAll('[data-switch]').forEach(b => b.addEventListener('click', () => orFlip(b.dataset.switch)));
   const sd = document.getElementById('orSaveDates');
@@ -153,31 +157,89 @@ let orSOs = [];
 async function orMoveInit() {
   const r = await fetchFlow('getSalesOrders', {}).catch(() => null);
   orSOs = (r && r.data) || [];
-  document.getElementById('orSoList').innerHTML = orSOs.map(s =>
-    `<option value="${orE(s.soNo)}">${orE(s.customer || '')} · ${s.orderWay === 'new' ? 'new way' : 'old way'} · ${orE(s.status || '')}</option>`).join('');
-  const inp = document.getElementById('orMoveSo'), way = document.getElementById('orMoveWay'), now = document.getElementById('orMoveNow');
-  inp.addEventListener('input', () => {
-    const so = orSOs.find(x => String(x.soNo) === inp.value.trim());
-    now.textContent = so ? `${so.soNo} (${so.customer || ''}) is recorded the ${so.orderWay === 'new' ? 'new' : 'old'} way.` : '';
-    if (so) way.value = so.orderWay === 'new' ? 'legacy' : 'new';
-  });
+  const inp = document.getElementById('orMoveSo'), way = document.getElementById('orMoveWay');
+  /* A430 (round 5 test) — the order is found, not typed: by part of its number or the client's name. "Can still move
+     to the new way" lists the old-way orders with no invoice yet (the open December orders the director moves). */
+  inp.addEventListener('input', () => { orFindRender(); orPickedSay(); });
+  inp.addEventListener('focus', orFindRender);
+  inp.addEventListener('keydown', orFindKey);
+  inp.addEventListener('blur', () => setTimeout(() => orFindShow(false), 150));
+  document.getElementById('orCanMove').addEventListener('change', () => { orFindRender(true); inp.focus(); });
   document.getElementById('orMoveGo').addEventListener('click', orMove);
   document.getElementById('orSheetGo').addEventListener('click', () => orOpenSheet(inp.value.trim()));
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); orOpenSheet(inp.value.trim()); } });
+  void way;
   /* A428 — order-recording.html?so=… (the director's Sales orders list links here): that order's sheet, opened */
   const want = new URLSearchParams(location.search).get('so');
-  if (want && !orSheetAsked) { orSheetAsked = true; inp.value = want; inp.dispatchEvent(new Event('input')); orOpenSheet(want); }
+  if (want && !orSheetAsked) { orSheetAsked = true; inp.value = want; orPickedSay(); orOpenSheet(want); }
+}
+
+/* ── A430 · find an order ─────────────────────────────────────────────────────────────────────────── */
+let orFindHits = [], orFindAt = -1;
+const orWayWord = s => s.orderWay === 'new' ? 'new way' : 'old way';
+function orFindShow(on) {
+  const list = document.getElementById('orFindList'), inp = document.getElementById('orMoveSo');
+  if (!list || !inp) return;
+  list.hidden = !on; inp.setAttribute('aria-expanded', on ? 'true' : 'false');
+}
+/** The orders that fit what is typed (number or client), the movable ones only when the box is ticked; 8 at most. */
+function orFindRender(force) {
+  const inp = document.getElementById('orMoveSo'), list = document.getElementById('orFindList');
+  if (!inp || !list) return;
+  const q = inp.value.trim().toLowerCase(), movable = document.getElementById('orCanMove').checked;
+  if (!q && !movable && !force) { orFindShow(false); return; }
+  const fits = orSOs.filter(s => (!movable || (s.orderWay !== 'new' && !s.hasInvoice)) &&
+    (!q || String(s.soNo).toLowerCase().includes(q) || String(s.customer || '').toLowerCase().includes(q)));
+  fits.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  orFindHits = fits.slice(0, 8); orFindAt = -1;
+  list.innerHTML = orFindHits.length ? orFindHits.map((s, i) => `<li role="option" id="orHit${i}" data-i="${i}" aria-selected="false">
+      <b>${orE(s.soNo)}</b><span>${orE(s.customer || '')}</span><small>${orWayWord(s)}${s.hasInvoice ? ' · invoiced' : ''} · ${orE(s.status || '')}${s.date ? ' · ' + orE(orDay(s.date)) : ''}</small></li>`).join('') +
+      (fits.length > 8 ? `<li class="or-find-more" aria-disabled="true">${fits.length - 8} more: type more of the number or the client</li>` : '')
+    : `<li class="or-find-more" aria-disabled="true">${movable ? 'No old-way order without an invoice fits.' : 'No order fits.'}</li>`;
+  list.querySelectorAll('[data-i]').forEach(li => li.addEventListener('mousedown', e => { e.preventDefault(); orFindPick(+li.dataset.i); }));
+  orFindShow(true);
+}
+function orFindKey(e) {
+  const n = orFindHits.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!n) return;
+    e.preventDefault();
+    if (document.getElementById('orFindList').hidden) orFindRender(true);
+    orFindAt = (orFindAt + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+    document.querySelectorAll('#orFindList [data-i]').forEach((li, i) => li.setAttribute('aria-selected', i === orFindAt ? 'true' : 'false'));
+    e.target.setAttribute('aria-activedescendant', 'orHit' + orFindAt);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (orFindAt >= 0) orFindPick(orFindAt);
+    else { orFindShow(false); orOpenSheet(e.target.value.trim()); }
+  } else if (e.key === 'Escape') orFindShow(false);
+}
+function orFindPick(i) {
+  const s = orFindHits[i], inp = document.getElementById('orMoveSo');
+  if (!s || !inp) return;
+  inp.value = s.soNo; inp.removeAttribute('aria-activedescendant');
+  orFindShow(false);
+  orPickedSay();
+  orOpenSheet(s.soNo);
+}
+/** Under the box: the picked order's way, and which way Move takes it. */
+function orPickedSay(text, ok) {
+  const inp = document.getElementById('orMoveSo'), now = document.getElementById('orMoveNow'), way = document.getElementById('orMoveWay');
+  if (!inp || !now) return;
+  const so = orSOs.find(x => String(x.soNo) === inp.value.trim());
+  if (so && way) way.value = so.orderWay === 'new' ? 'legacy' : 'new';
+  now.classList.toggle('or-ok', !!ok);
+  now.textContent = text || (so ? `${so.soNo} (${so.customer || ''}) is recorded the ${so.orderWay === 'new' ? 'new' : 'old'} way${so.hasInvoice ? ' and already has an invoice' : ''}.` : '');
 }
 
 /* A428 — the order sheet, for the director to read (the Sales Orders page, where it lives, is not the director's).
    Read only: nothing is recorded from here, bar the move between the ways, which is the director's alone. */
 let orSheetAsked = false;
-async function orOpenSheet(soNo) {
+async function orOpenSheet(soNo, stay) {   // A430 — stay: drawn again in place (after a move), no scroll
   const host = document.getElementById('orSheetHost');
   if (!host) return;
   const so = orSOs.find(x => String(x.soNo) === String(soNo));
-  if (!soNo) { orMsg('Type or pick a sales order number.', false); return; }
-  if (!so) { host.hidden = true; orMsg(soNo + ' is not in the order records.', false); return; }
+  if (!soNo) { orPickedSay('Find a sales order first: type part of its number or the client.'); return; }
+  if (!so) { host.hidden = true; orPickedSay(soNo + ' is not in the order records.'); return; }
   orMsg('');
   try { await loadLib('js/flow-docs.js'); await loadLib('js/flow-o2c-orders.js'); }
   catch (e) { orMsg('The order sheet could not load. Refresh and try again.', false); return; }
@@ -185,7 +247,8 @@ async function orOpenSheet(soNo) {
   O2C.onMoved = async (no) => {
     const r = await fetchFlow('getSalesOrders', {}, { fresh: true }).catch(() => null);
     if (r && r.data) orSOs = r.data;
-    await orOpenSheet(no);
+    orPickedSay();
+    await orOpenSheet(no, true);
   };
   host.hidden = false;
   document.getElementById('soItemsTitle').textContent = so.soNo;
@@ -196,20 +259,31 @@ async function orOpenSheet(soNo) {
         `<tr><td>${orE(it.itemName || it.itemNo || '—')}</td><td class="num">${flowNum(it.qty)}</td><td class="num">${orM(it.price)}</td></tr>`).join('')}</tbody></table>`
     : '<p class="or-quiet">This order has no lines recorded.</p>';
   o2cOrderSheet(so);
-  if (host.scrollIntoView) host.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (!stay && host.scrollIntoView) host.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 async function orMove() {
   const soNo = document.getElementById('orMoveSo').value.trim(), mode = document.getElementById('orMoveWay').value;
-  if (!soNo) { orMsg('Pick the sales order to move.', false); return; }
+  if (!soNo) { orPickedSay('Find the sales order to move first.'); return; }
+  /* A430 — the reason stays (it is the audit trail), with ready ones to tap and edit */
   const reason = await orAsk({ title: `Move ${soNo} to the ${mode === 'new' ? 'new' : 'old'} way`,
     sub: mode === 'new' ? 'From now on its deliveries, invoices and cost are recorded the new way.' : 'It goes back to being recorded as today. Records already made the new way stay.',
-    reason: true, ok: 'Move it' });
+    reason: true, ok: 'Move it',
+    chips: mode === 'new' ? ['Still open: record it the new way', 'Needs an invoice per delivery'] : ['Moved by mistake: back to the old way', 'Costed by hand on its cost sheet'] });
   if (!reason) return;
-  const r = await postFlow('setOrderMode', { soNo, mode, note: reason });
-  if (!r || !r.success) { orMsg((r && r.message) || 'Not moved.', false); return; }
-  await orShow('switch', true);
-  orMsg(r.message || (soNo + ' moved.'), true);
+  const go = document.getElementById('orMoveGo');
+  if (go) { go.disabled = true; go.textContent = 'Moving…'; }
+  let r = null;
+  try { r = await postFlow('setOrderMode', { soNo, mode, note: reason }); } catch (e) { r = { success: false, message: e.message }; }
+  finally { if (go) { go.disabled = false; go.textContent = 'Move'; } }
+  if (!r || !r.success) { orPickedSay((r && r.message) || 'Not moved.'); return; }
+  /* A430 — the page stays where it is: only this order changes (it used to draw the whole pane again, at the top) */
+  const so = orSOs.find(x => String(x.soNo) === soNo);
+  if (so && !r.unchanged) so.orderWay = mode === 'new' ? 'new' : 'legacy';
+  orFindShow(false);   // a list opened while the window was up was drawn before the move
+  orPickedSay(r.message || (soNo + ' moved.'), true);
+  const host = document.getElementById('orSheetHost');
+  if (host && !host.hidden) orOpenSheet(soNo, true);
 }
 
 async function orFlip(key) {
@@ -436,6 +510,16 @@ function orAsk(o) {
   ok.textContent = o.ok || 'OK';
   const refresh = () => { ok.disabled = !!o.reason && txt.value.trim().length < 10; };
   refresh();
+  /* A430 — ready reasons: a tap fills the box, which can still be edited */
+  if (o.reason && o.chips && o.chips.length) {
+    const body = document.getElementById('orDlgBody');
+    body.innerHTML = (o.body || '') + `<div class="or-chips" role="group" aria-label="Ready reasons">${o.chips.map((c, i) =>
+      `<button type="button" class="or-chip" data-chip="${i}">${orE(c)}</button>`).join('')}</div>`;
+    body.querySelectorAll('[data-chip]').forEach(b => b.addEventListener('click', () => {
+      txt.value = o.chips[+b.dataset.chip]; refresh(); txt.focus();
+      body.querySelectorAll('[data-chip]').forEach(x => x.classList.toggle('on', x === b));
+    }));
+  }
   const back = document.activeElement;
   el.classList.add('open');
   setTimeout(() => (o.reason ? txt : ok).focus(), 30);

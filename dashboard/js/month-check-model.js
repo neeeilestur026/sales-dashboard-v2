@@ -43,7 +43,7 @@ var MC_RULE_LABEL = {
   dateBeforeInvoice: 'Paid before the invoice', beyondReceived: 'Invoiced more than was received',
   invoiceWithoutDelivery: 'Invoiced with no delivery', deliveryBilledTwice: 'Delivery invoiced twice',
   deliveredAboveOrdered: 'Delivered more than ordered', deliveredBeforeReceived: 'Delivered before it was received',
-  unapprovedPO: 'Received on a PO not yet approved', secondPO: 'A second PO on the order',
+  unapprovedPO: 'Received on a PO not yet approved', secondPO: 'A second PO on the order', soDateClosedMonth: 'Order dated in a closed month',
   poQtyAboveOrder: 'PO quantity above the order', poCostAbovePrice: 'PO cost above the selling price'
 };
 

@@ -55,8 +55,10 @@ function _acctSmRenderList(result) {
   _acctSmAll = result.data || [];
 
   const total     = _acctSmAll.length;
-  const inTransit = _acctSmAll.filter(s => s.status === 'In Transit').length;
-  const arrived   = _acctSmAll.filter(s => s.status === 'Arrived').length;
+  /* A430 — a new order's status is worked out ("In transit", "Partly arrived", "Partly delivered"): counted too */
+  const stOf = s => String(s.status || '').toLowerCase();
+  const inTransit = _acctSmAll.filter(s => stOf(s) === 'in transit').length;
+  const arrived   = _acctSmAll.filter(s => ['arrived', 'partly arrived', 'partly delivered'].indexOf(stOf(s)) >= 0).length;
   document.getElementById('acctSmSummary').textContent =
     total + ' shipments · ' + inTransit + ' in transit · ' + arrived + ' arrived';
 
@@ -91,7 +93,7 @@ function acctSmFilter(status, btn) {
 
 function _acctSmRender(filter) {
   const container = document.getElementById('acctSmContainer');
-  const rows = filter === 'All' ? _acctSmAll : _acctSmAll.filter(s => s.status === filter);
+  const rows = filter === 'All' ? _acctSmAll : _acctSmAll.filter(s => hxSmMatch(s.status, filter));
 
   if (!rows.length) {
     container.innerHTML = '<div class="hx-empty">No shipments found.</div>';
@@ -124,7 +126,7 @@ function _acctSmParseDocs(raw) {
 function _acctSmGetFilteredRows() {
   const active = document.querySelector('#acctSmBody .sm-filter-btn.active');
   const filter = active ? active.textContent.trim() : 'All';
-  return filter === 'All' ? _acctSmAll : _acctSmAll.filter(s => s.status === filter);
+  return filter === 'All' ? _acctSmAll : _acctSmAll.filter(s => hxSmMatch(s.status, filter));
 }
 
 // ── Timeline Detail ──────────────────────────────────────────

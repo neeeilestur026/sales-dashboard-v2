@@ -73,10 +73,18 @@ function toggleForm() {
   if (label) label.textContent = section.classList.contains('open') ? 'Hide Form' : 'Show Form';
 }
 /* A shipment status badge; css/shipments.css paints the classes. */
+/* A430 — a home's shipment filter: a new order's status is worked out ("In transit", "Ordered", "Paid", "Partly arrived",
+   "Partly delivered"), so the filter compares without case and counts the steps in between with the nearest button. */
+function hxSmMatch(status, filter) {
+  const s = String(status || 'Pending').toLowerCase().trim(), f = String(filter || '').toLowerCase().trim();
+  if (f === 'pending') return s === 'pending' || s === 'ordered' || s === 'paid';
+  if (f === 'arrived') return s === 'arrived' || s === 'partly arrived' || s === 'partly delivered';
+  return s === f;
+}
 function hxSmBadge(status) {
   const k = String(status || '').toLowerCase().trim();
   const cls = { pending: 'sbadge-pending', 'awaiting confirmation': 'sbadge-awaiting', 'payment processing': 'sbadge-payment', 'goods ready': 'sbadge-goodsready',
-                booked: 'sbadge-booked', 'in transit': 'sbadge-intransit', 'customs clearance': 'sbadge-customs', arrived: 'sbadge-arrived', delivered: 'sbadge-delivered', cancelled: 'sbadge-rejected' }[k] || 'sbadge-default';
+                booked: 'sbadge-booked', 'in transit': 'sbadge-intransit', 'customs clearance': 'sbadge-customs', arrived: 'sbadge-arrived', 'partly arrived': 'sbadge-arrived', 'partly delivered': 'sbadge-arrived', delivered: 'sbadge-delivered', cancelled: 'sbadge-rejected' }[k] || 'sbadge-default';
   return '<span class="sbadge ' + cls + '">' + hxEsc(status || '—') + '</span>';
 }
 /* Both read caches (api_ and flowCache: keys in sessionStorage): called on logout and on the login

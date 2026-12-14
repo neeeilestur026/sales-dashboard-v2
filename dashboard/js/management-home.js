@@ -385,8 +385,10 @@ function renderMgmtShipments(result) {
 
   // Summary chip
   const total     = _mgmtSmAll.length;
-  const inTransit = _mgmtSmAll.filter(s => s.status === 'In Transit').length;
-  const arrived   = _mgmtSmAll.filter(s => s.status === 'Arrived').length;
+  /* A430 — a new order's status is worked out ("In transit", "Partly arrived", "Partly delivered"): counted too */
+  const stOf = s => String(s.status || '').toLowerCase();
+  const inTransit = _mgmtSmAll.filter(s => stOf(s) === 'in transit').length;
+  const arrived   = _mgmtSmAll.filter(s => ['arrived', 'partly arrived', 'partly delivered'].indexOf(stOf(s)) >= 0).length;
   document.getElementById('summary-shipments').textContent =
     total + ' shipments · ' + inTransit + ' in transit · ' + arrived + ' arrived';
 
@@ -402,7 +404,7 @@ function mgmtSmFilter(status, btn) {
 
 function _mgmtSmRender(filter) {
   const container = document.getElementById('mgmtSmContainer');
-  const rows = filter === 'All' ? _mgmtSmAll : _mgmtSmAll.filter(s => s.status === filter);
+  const rows = filter === 'All' ? _mgmtSmAll : _mgmtSmAll.filter(s => hxSmMatch(s.status, filter));
 
   if (!rows.length) {
     container.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--hx-ink-3);">No shipments found.</div>';
@@ -441,7 +443,7 @@ let _mgmtSmTlOpenPhases   = new Set();
 function _mgmtSmGetFilteredRows() {
   const active = document.querySelector('.sm-filter-btn.active');
   const filter = active ? active.textContent.trim() : 'All';
-  return filter === 'All' ? _mgmtSmAll : _mgmtSmAll.filter(s => s.status === filter);
+  return filter === 'All' ? _mgmtSmAll : _mgmtSmAll.filter(s => hxSmMatch(s.status, filter));
 }
 
 async function _mgmtSmOpenDetail(idx) {

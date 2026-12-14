@@ -50,10 +50,12 @@ function load(files, html, session) {
     ok('today asks nothing', !r.refuse && !r.confirms.length, r);
     r = asks([line(2, 100)], '2027-01-04');
     ok('a date after today is one question', r.confirms.length === 1 && r.confirms[0].flag === 'confirmSoDate' && /after today/.test(r.confirms[0].message), r);
-    r = asks([line(2, 100)], '2026-11-13');
-    ok('31 days back asks nothing', !r.confirms.length, r);
-    r = asks([line(2, 100)], '2026-11-12');
-    ok('32 days back is one question', r.confirms.length === 1 && /more than 31 days ago/.test(r.confirms[0].message), r);
+    /* A430 — by the month (the 31-day rule let 15 Nov through on 14 Dec) */
+    r = asks([line(2, 100)], '2026-12-01');
+    ok('earlier this month asks nothing', !r.confirms.length, r);
+    r = asks([line(2, 100)], '2026-11-30');
+    ok('the last day of last month is one question, with the Client PO date tip', r.confirms.length === 1 && /in a month before this one/.test(r.confirms[0].message) &&
+       /November 2026/.test(r.confirms[0].message) && /Client PO date/.test(r.confirms[0].message), r);
     r = asks([line(2, 0)], '2027-02-01');
     ok('both together are two questions, price first', r.confirms.map(c => c.flag).join() === 'confirmZeroPrice,confirmSoDate', r);
     const was = { date: '2024-03-01', items: [line(1, 50)] };
@@ -169,7 +171,7 @@ function load(files, html, session) {
     ok('what the page asks ahead: the delivery already billed, and the date before the order', pre.map(x => x.rule).join() === 'deliveryBilledTwice,dateBeforeOrder' &&
        pre[0].message === 'Delivery DR-1 is already billed on INV-9.', pre);
     const src = read('js/flow-invoices.js');
-    ok('the save refuses while held, before any trip', /const hold = typeof ivDrHold === 'function' \? ivDrHold\(\) : '';\s*\n\s*if \(hold\)/.test(src));
+    ok('the save refuses while held, before any trip', /const hold = typeof ivDrHold(Why)? === 'function' \? ivDrHold(Why)?\(\) : '';\s*\n\s*if \(hold\)/.test(src));   // A430: with the full reason
     { const at = src.indexOf('async function saveInvoice'), save = src.slice(at, src.indexOf('\nfunction resetForm', at));
       ok('after the save the lists are read together, behind the message', /Promise\.all\(\[loadInventory\(\), loadInvoices\(\)\]\)\.catch/.test(save) && !/await loadInv/.test(save)); }
     ok('a missing order document carries an "Attach it" button to the order\'s Documents', /b\.textContent = 'Attach it';\s*\n\s*b\.onclick = \(\) => openDocsModal\('Sales Order', so/.test(src));

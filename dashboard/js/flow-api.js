@@ -84,6 +84,55 @@ function _flowCacheClear() {
 
 /** GET read-only action. Cached (60s, sessionStorage) + in-flight dedupe; retries transient failures.
  *  Pass { fresh: true } as opts to bypass the cache (manual Refresh buttons). */
+/* A430 P4 — how long each call took, total and on the server (_ms, FlowAPI 208+): window.flowTimings holds the last
+   30, and each is said in the browser console. Nothing is sent anywhere. */
+var flowTimings = [];
+function _flowTime(action, t0, data, tries) {
+  try {
+    const ms = Date.now() - t0, server = data && typeof data === 'object' && data._ms != null ? +data._ms : null;
+    flowTimings.push({ action, ms, server, tries: tries || 1, at: new Date().toTimeString().slice(0, 8) });
+    if (flowTimings.length > 30) flowTimings.shift();
+    if (typeof console !== 'undefined' && console.info) {
+      console.info('[flow] ' + action + ' ' + (ms / 1000).toFixed(1) + ' s' + (server != null ? ' (server ' + server + ' ms)' : '') + ((tries || 1) > 1 ? ' · ' + tries + ' tries' : ''));
+    }
+  } catch (e) { /* timing is never in the way */ }
+}
+
+/* A430 S4 — a save that is slow says so. The button names the stage; a trip to the server that passes 8 s says
+   "Still recording…", and past 20 s a line says it is still recording and cannot save twice (every o2c save carries
+   a clientRef). Only the trips are timed, never a question the person is answering. done() puts the button back. */
+const FLOW_SLOW_LINE = 'Still recording. Keep this window open. It cannot save twice.';
+function flowSaving(btn, opts) {   // pages guard with typeof, so a page and an older flow-api.js still save
+  const o = opts || {}, words = o.words || ['Recording…', 'Still recording…'];
+  const orig = btn ? btn.textContent : '';
+  let shown = false;
+  if (btn) { btn.disabled = true; btn.textContent = words[0]; if (btn.setAttribute) btn.setAttribute('aria-busy', 'true'); }
+  const unsay = () => {
+    if (!shown || !o.msg) return;
+    shown = false;
+    const el = document.getElementById(o.msg);
+    if (el && el.textContent === FLOW_SLOW_LINE) el.style.display = 'none';
+  };
+  return {
+    /** Name what is happening while no trip runs ("Waiting for your answers…"). */
+    stage(text) { if (btn && text) btn.textContent = text; },
+    /** One server trip: timed while it runs. */
+    trip(promise) {
+      const t1 = setTimeout(() => { if (btn) btn.textContent = words[1] || words[0]; }, 8000);
+      const t2 = setTimeout(() => {
+        shown = true;
+        if (o.msg && typeof flowMsg === 'function') flowMsg(o.msg, FLOW_SLOW_LINE, true);
+        else if (typeof window !== 'undefined' && typeof window.hxToast === 'function') window.hxToast(FLOW_SLOW_LINE, { tone: 'ok' });
+      }, o.slowAfter || 20000);
+      return Promise.resolve(promise).finally(() => { clearTimeout(t1); clearTimeout(t2); unsay(); if (btn) btn.textContent = words[0]; });
+    },
+    done(label) {
+      unsay();
+      if (btn) { btn.disabled = false; btn.textContent = label || orig; if (btn.removeAttribute) btn.removeAttribute('aria-busy'); }
+    }
+  };
+}
+
 async function fetchFlow(action, params = {}, opts = {}) {
   if (!_flowConfigured()) throw new Error('Flow backend not configured. Set FLOW_API_URL in js/flow-api.js.');
   const q = new URLSearchParams(Object.assign({ action }, params)).toString();
@@ -93,7 +142,7 @@ async function fetchFlow(action, params = {}, opts = {}) {
     if (_flowInflight[q]) return _flowInflight[q];
   }
   const run = (async () => {
-    const attempts = 4;
+    const attempts = 4, t0 = Date.now();
     let lastErr;
     for (let i = 0; i < attempts; i++) {
       const ctrl = new AbortController();
@@ -114,6 +163,7 @@ async function fetchFlow(action, params = {}, opts = {}) {
            harmless columns, and without this the commission and margin would sit in their browser
            storage for 60s and survive navigation. It stays in memory for the call's lifetime;
            sealing that needs a role-aware projection on the server. */
+        _flowTime(action, t0, data, i + 1);   // A430 P4
         if (!opts.noStore) _flowCacheSet(q, data);
         if (!opts.noStore && _FLOW_LAST_ACTIONS[action] && data && data.success) {   // A428
           try { sessionStorage.setItem(_FLOW_LAST_PREFIX + q, JSON.stringify({ t: Date.now(), data })); } catch (e) { /* too big: no last-known copy */ }
@@ -292,16 +342,30 @@ function _flowSessionToken() {
 
 /** Route a secured mutation through Flask. Identity is resolved server-side, so actorName/actorRole
  *  are not sent — anything this function passed would be discarded anyway. */
+/* A430 S4 — saves the server can never record twice: a repeat with the same clientRef answers the first record
+   (FlowAPI _refSeen). When Google takes longer than Flask waits (60 s), the page asks once more with the same
+   clientRef instead of leaving the person with "check before trying again". */
+const FLOW_REF_DEDUPED = ['createReceiving', 'createInvoice', 'createDelivery', 'createShipment', 'recordCollection', 'recordCollectionBatch',
+  'recordCustomerAdvance', 'recordCashPurchase', 'createSalesOrder', 'createPurchaseOrder', 'createPaymentRequest'];
 async function _postFlowSecured(action, params) {
-  const token = _flowSessionToken();
-  const res = await fetch('/flow/secure', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Session-Token': token },
-    body: JSON.stringify({ sessionToken: token, action: action, params: params })
-  });
-  let data;
-  try { data = await res.json(); }
-  catch (e) { throw new Error('The server returned an unreadable response — refresh and check the record.'); }
+  const token = _flowSessionToken(), t0 = Date.now();
+  const again = !!(params && params.clientRef) && FLOW_REF_DEDUPED.indexOf(action) !== -1;
+  let res, data, tries = 0;
+  for (;;) {
+    tries++;
+    res = await fetch('/flow/secure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Session-Token': token },
+      body: JSON.stringify({ sessionToken: token, action: action, params: params })
+    });
+    try { data = await res.json(); }
+    catch (e) { throw new Error('The server returned an unreadable response — refresh and check the record.'); }
+    const slow = res.status === 504 || res.status === 502 || !!(data && data.timedOut);
+    if (slow && again && tries < 3) { await _flowSleep(1500 * tries); continue; }
+    break;
+  }
+  _flowTime(action, t0, data, tries);
+  if (tries > 1 && data && data.success) { data._slow = true; data.message = (data.message ? String(data.message).replace(/\s*$/, '') + ' ' : 'Recorded. ') + 'The first answer was slow.'; }
   if (!res.ok && data && data.message) throw new Error(data.message);
   /* A211 — a secured READ changes nothing, so it must not wipe everyone else's cache. The Action
      Center fires three commission reads while a dozen other jobs are filling that cache; clearing it
@@ -356,7 +420,7 @@ async function postFlow(action, params = {}) {
   // So: auto-retry only mutations that are idempotent by nature, or that carry a clientRef token
   // the backend dedupes on. Unprotected creates get ONE attempt and surface the error instead.
   const retriable = !!body.clientRef || _flowIdempotentAction(action);
-  const attempts = retriable ? 4 : 1;
+  const attempts = retriable ? 4 : 1, t0 = Date.now();
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     const ctrl = new AbortController();
@@ -373,6 +437,10 @@ async function postFlow(action, params = {}) {
       }
       const data = await res.json();
       _flowCacheClear();   // any mutation may invalidate any cached read
+      _flowTime(action, t0, data, i + 1);   // A430 P4
+      if (i > 0 && data && data.success && body.clientRef) {   // A430 S4 — answered on a retry: said, never hidden
+        data._slow = true; data.message = (data.message ? String(data.message).replace(/\s*$/, '') + ' ' : 'Recorded. ') + 'The first answer was slow.';
+      }
       return data;
     } catch (e) {
       clearTimeout(timer);

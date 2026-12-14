@@ -385,6 +385,10 @@ function boot(html, src, session, srv) {
     h = t.els.ivDrBlock.innerHTML;
     ok('"No delivery receipt" puts the order\'s quantities back and warns of the reason', qtys(t).join() === '2,4' &&
        /value="" checked/.test(h) && /DR-0002 is not billed yet: an invoice for goods must name the delivery it bills\./.test(h), h);
+    /* A430 — "No delivery receipt" first checks what has come in (the cost steps), and holds the save until it knows */
+    ok('  A430: while the cost steps are on their way the save waits ("Checking what has come in…")', t.run('ivDrHold()') === 'Checking what has come in…', t.run('ivDrHold()'));
+    for (let k = 0; k < 6; k++) await tick();
+    ok('  and lets go once the answer is in (this server sends no steps: the save asks, as before)', t.run('ivDrHold()') === '', t.run('ivDrHold()'));
     sent = await issue(t);
     ok('  and the invoice goes without a drNo', sent.length === 2 && !('drNo' in sent[1]), sent[1]);
   }

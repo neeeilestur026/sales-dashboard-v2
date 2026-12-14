@@ -40,13 +40,15 @@ const FLOW_REASON_RULES = {
   unapprovedPO:            'The purchase order is not approved yet',
   secondPO:                'The order already has a purchase order',
   poQtyAboveOrder:         'The PO quantity is above the order',
-  poCostAbovePrice:        'The PO cost is above the selling price'
+  poCostAbovePrice:        'The PO cost is above the selling price',
+  soDateClosedMonth:       'The order is dated in a closed month'   // A430
 };
 
 /* A429 — the example under the box fits the question (it always said “2307 to follow”, even for a date). */
 const FLOW_REASON_EG = [
   [/^ewt/, '“2307 to follow”, “withheld on gross per the 2307”'],
   [/^(futureDate|dateBefore)/, '“delivered on the 3rd, recorded late”, “the client’s copy is dated ahead”'],
+  [/^soDate/, '“client’s PO of 15 Nov, missed at month end; approved by the director”'],
   [/^(overCollect|zeroReceivable)/, '“client paid a round figure, refund to follow”'],
   [/^duplicate/, '“second payment with the same cheque number”, “entered again after a void”'],
   [/^(overBilling|reinvoice|vatTypeMismatch)/, '“balance of the down payment”, “price change agreed by email”'],
@@ -172,9 +174,17 @@ function flowQuickReason(problems) {
   const ps = problems || [];
   return ps.length && ps.every(p => p && p.quick) ? ps.map(p => p.quick).join(' ').slice(0, 300) : '';
 }
+/* A430 — the one-tap question in the words of its rule (the cheque was the only one in A429). */
+const FLOW_QUICK_ASK = {
+  duplicateReference: { title: 'One cheque for several invoices?', ok: 'Yes, same cheque', tail: 'If this is one cheque paying several invoices, say yes: that is recorded as the reason.' },
+  ewtMissing: { title: 'No EWT withheld?', ok: 'Yes, none withheld', tail: 'If the client paid without withholding tax, say yes: that is recorded as the reason.' }
+};
 function flowQuickAsk(problems) {
-  const text = (problems || []).map(p => p.message || '').join(' ') + ' If this is one cheque paying several invoices, say yes: that is recorded as the reason.';
-  return typeof flowConfirm === 'function' ? flowConfirm(text, { title: 'One cheque for several invoices?', ok: 'Yes, same cheque', cancel: 'Don’t save' })
+  const ps = problems || [], rules = ps.map(p => p.rule).filter((r, i, a) => a.indexOf(r) === i);
+  const w = rules.length === 1 && FLOW_QUICK_ASK[rules[0]] ? FLOW_QUICK_ASK[rules[0]]
+    : { title: 'Save it?', ok: 'Yes, save', tail: 'Saying yes records: ' + flowQuickReason(ps) };
+  const text = ps.map(p => p.message || '').join(' ') + ' ' + w.tail;
+  return typeof flowConfirm === 'function' ? flowConfirm(text, { title: w.title, ok: w.ok, cancel: 'Don’t save' })
     : Promise.resolve(window.confirm(text));
 }
 
@@ -190,10 +200,15 @@ async function flowPreAsk(problems) {
      207 nothing is asked here and the server asks after the trip, as before. */
   if (typeof flowVersionAtLeast !== 'function' || !await flowVersionAtLeast(208)) return {};
   const rules = ps.map(p => p.rule).join(',');
-  const quick = flowQuickReason(ps);
-  if (quick) return (await flowQuickAsk(ps)) ? { overrideReason: quick, overrideRules: rules } : null;
-  const reason = await flowAskReason({ needsReason: rules, problems: ps, message: ps.map(p => p.message).join(' ') });
-  return reason ? { overrideReason: reason, overrideRules: rules } : null;
+  /* A430 — a problem the person already answered on the form (answered: true, with its quick reason: "No EWT
+     withheld") is not asked again; its reason goes first in what is recorded. */
+  const told = ps.filter(p => p.answered && p.quick), ask = ps.filter(p => !(p.answered && p.quick));
+  const toldWhy = told.map(p => p.quick).join(' ');
+  if (!ask.length) return { overrideReason: toldWhy.slice(0, 300), overrideRules: rules };
+  const quick = flowQuickReason(ask);
+  if (quick) return (await flowQuickAsk(ask)) ? { overrideReason: (toldWhy ? toldWhy + ' ' : '') + quick, overrideRules: rules } : null;
+  const reason = await flowAskReason({ needsReason: ask.map(p => p.rule).join(','), problems: ask, message: ask.map(p => p.message).join(' ') });
+  return reason ? { overrideReason: ((toldWhy ? toldWhy + ' ' : '') + reason).slice(0, 300), overrideRules: rules } : null;
 }
 
 /* A429 — the date rules of one save (FlowAPI _o2cDateProblems), in the server's own shape and words, for flowPreAsk.

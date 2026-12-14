@@ -202,6 +202,16 @@
   function askReason(r) {
     const probs = (r.problems && r.problems.length) ? r.problems : [{ message: r.message }];
     const text = probs.map(p => p.message).join(' ');
+    /* A430 — the server's one-tap reason (no tax withheld; one cheque over several invoices): a plain yes records it */
+    const quick = probs.every(p => p && p.quick) ? probs.map(p => p.quick).join(' ').slice(0, 300) : '';
+    if (quick) {
+      const noTax = probs.every(p => p.rule === 'ewtMissing');
+      ask(noTax ? 'No tax withheld?' : 'Record it?', text + ' Saying yes records: ' + quick, [
+        [noTax ? 'Yes, none was withheld' : 'Yes, record it', () => { C.confirm.overrideReason = quick; record(); }, true],
+        ['Go back and change it', () => go('pay')]]);
+      show('clSheetReasonBox', false);
+      return;
+    }
     $('clSheetReason').value = '';
     const note = () => { const n = $('clSheetReason').value.trim().length; $('clSheetReasonNote').textContent = n < REASON_MIN ? (REASON_MIN - n) + ' more characters needed' : 'The reason is recorded with the payment.'; return n; };
     ask('This needs a reason', text, [
