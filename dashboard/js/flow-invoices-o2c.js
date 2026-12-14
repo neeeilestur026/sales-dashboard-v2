@@ -16,10 +16,39 @@
 /* ── 1 · the delivery a new order's invoice bills ───────────────────────────────────────────────── */
 
 /** Show (or hide) the picker for order s. keep: the delivery to keep picked when the list is read again. */
+/* A429 — the invoice waits for its deliveries. On 207 the Issue button worked while the list was still being read
+   (3–6 s): an invoice saved in that gap named no delivery, so the delivery stayed "not billed" and could be billed
+   again. ivDrState says where the read is; ivDrGate holds the button until the list is in and one choice is made. */
+let ivDrState = '';   // '' = not a new order · 'loading' · 'ready' · 'failed'
+const IV_SAVE_LABEL = 'Issue Invoice & Deduct Inventory';
+/** Why the invoice cannot be issued yet, in the button's own words; '' when it can. */
+function ivDrHold() {
+  if (!ivCurrent || !ivIsNew(ivCurrent)) return '';
+  if (ivDrState === 'loading') return 'Reading the deliveries…';
+  if (ivDrState === 'failed') return 'The deliveries could not be read';
+  return ivDrs.length && ivDrNo == null ? 'Pick a delivery first' : '';
+}
+function ivDrGate() {
+  const btn = document.getElementById('saveBtn');
+  if (!btn || btn.dataset.saving === '1') return;
+  const hold = ivDrHold();
+  btn.disabled = !!hold; btn.textContent = hold || IV_SAVE_LABEL;
+}
+/** The questions this invoice will be asked that the page can already see: asked before the trip (flowPreAsk). */
+function ivPreProblems(date) {
+  if (!ivCurrent || !ivIsNew(ivCurrent) || typeof flowDatePre !== 'function') return [];
+  const ps = flowDatePre('invoice', date, { ref: String(ivCurrent.soNo), soDate: ivCurrent.date });
+  const d = ivDrs.find(x => x.drNo === ivDrNo);
+  if (d && (d.invoices || []).length) ps.unshift({ rule: 'deliveryBilledTwice', ref: String(ivCurrent.soNo), kind: 'text', expected: 'a delivery not yet billed', entered: d.drNo,
+    message: 'Delivery ' + d.drNo + ' is already billed on ' + d.invoices.join(', ') + '.' });
+  return ps;
+}
+
 async function ivDrLoad(s, fresh, keep) {
   ivDrs = []; ivDrNo = keep === undefined ? null : keep;
   let box = document.getElementById('ivDrBlock');
-  if (!ivIsNew(s)) { if (box) box.hidden = true; return; }
+  if (!ivIsNew(s)) { ivDrState = ''; ivDrGate(); if (box) box.hidden = true; return; }
+  ivDrState = 'loading'; ivDrGate();
   if (!box) {   // built on first use, just above the lines
     ivO2cStyle();
     box = document.createElement('div'); box.id = 'ivDrBlock'; box.className = 'ivdr';
@@ -32,6 +61,10 @@ async function ivDrLoad(s, fresh, keep) {
   if (ivCurrent !== s) return;   // another order was picked meanwhile
   ivDrs = (list || []).filter(d => d.status !== 'Void');
   if (ivDrNo && !ivDrs.some(d => d.drNo === ivDrNo)) ivDrNo = null;
+  ivDrState = list ? 'ready' : 'failed';
+  /* One delivery waiting to be billed is the one this invoice bills: picked for the person (they can change it). */
+  const open = ivDrs.filter(d => !(d.invoices || []).length);
+  if (list && ivDrNo == null && open.length === 1) { ivDrPick(open[0].drNo); return; }
   ivDrRender(!list);
 }
 
@@ -81,10 +114,14 @@ function ivDrRender(failed) {
     if (miss.length) warn.push('Not on the order: ' + flowEsc(miss.join(', ')) + '.');
     if (!d.signedOnFile) warn.push('Attach its signed receipt before issuing the invoice.');
     if ((d.invoices || []).length) warn.push('It is already billed, so saving asks for the reason.');
-  } else if (ivDrNo === '') warn.push('Goods billed without a delivery need a reason when you save.');
+  } else if (ivDrNo === '') {
+    const open = ivDrs.filter(x => !(x.invoices || []).length).map(x => x.drNo);
+    warn.push(open.length ? `${flowEsc(open.join(', '))} ${open.length === 1 ? 'is' : 'are'} not billed yet: an invoice for goods must name the delivery it bills.`
+      : 'Goods already received can be billed without a delivery, with a reason. Goods not yet received cannot.');
+  }
   box.innerHTML = '<b>Delivery receipt</b>' + (failed
     ? `<div class="flow-guide-line bad">The deliveries could not be read. <button type="button" class="link-btn" onclick="ivDrLoad(ivCurrent, true)">Try again</button></div>`
-    : !ivDrs.length ? `<div class="flow-guide-line">No delivery is recorded on ${so} yet: record it on <a href="flow-sales-orders.html">Sales Orders</a>. Without one, goods need a reason.</div>`
+    : !ivDrs.length ? `<div class="flow-guide-line">No delivery is recorded on ${so} yet: record it on <a href="flow-sales-orders.html">Sales Orders</a> first. Without one, goods already received need a reason, and goods not yet received cannot be invoiced.</div>`
     : `<div class="ivdr-list" role="radiogroup" aria-label="Delivery receipt">${ivDrs.map(x => row(x.drNo, x === d,
         `<b>${flowEsc(x.drNo)}</b> · ${flowEsc(flowDate(x.date))}${x.receivedBy ? ' · received by ' + flowEsc(x.receivedBy) : ''}`,
         (x.items || []).map(it => flowNum(it.qty) + ' × ' + flowEsc(it.itemName || it.itemNo)).join(' · '),
@@ -93,6 +130,7 @@ function ivDrRender(failed) {
         ((x.invoices || []).length ? badge('b-pending', 'Billed on ' + flowEsc(x.invoices.join(', '))) : badge('b-draft', 'Not billed yet')) + '</span>')).join('')
       }${row('', ivDrNo === '', '<b>No delivery receipt</b>', 'Bills the order’s lines as typed.')}</div>` +
       `<div class="flow-guide-line${warn.length ? ' bad' : ''}" aria-live="polite">${note}${warn.length ? ' ' + warn.join(' ') : ''}</div>`);
+  ivDrGate();
 }
 
 /* ── 1b · A427 F2: the cost each line will be saved at ───────────────────────────────────────────── */

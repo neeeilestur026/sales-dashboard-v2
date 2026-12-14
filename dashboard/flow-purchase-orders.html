@@ -47,7 +47,7 @@
         <div><label>PO No <span style="font-weight:400;color: var(--text-muted);">(optional — auto if blank, e.g. PO-202607-001)</span></label><input type="text" id="poNoInput" placeholder="auto-generated"></div>
         <div><label>Load Sales Order <span style="font-weight:400;color: var(--text-muted);">(optional)</span></label><select id="loadSO" onchange="loadFromSO()"></select></div>
         <div><label>Source SO No</label><input type="text" id="soNo" readonly placeholder="— Restock (no SO) —"></div>
-        <div><label for="supplier">Supplier *</label><input type="text" id="supplier" required list="poSupList" autocomplete="off"><datalist id="poSupList"></datalist></div>
+        <div><label for="supplier">Supplier *</label><input type="text" id="supplier" required list="poSupList" autocomplete="off" placeholder="Pick a supplier, or type a new one" onfocus="poSupOpen(this)" onclick="poSupOpen(this)"><datalist id="poSupList"></datalist></div>
         <!-- A224: the list is narrowed by the sales order's supplier type — international orders are
              raised in the supplier's own currency, local ones in pesos. #curNote says which rule is
              in force and why, so a shortened dropdown never reads as a missing option. -->

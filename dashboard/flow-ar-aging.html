@@ -20,7 +20,7 @@
           <div class="dpill"><span class="d" id="hbDay">—</span><span class="m" id="hbMon">&nbsp;</span></div>
           <div><div class="eyebrow">Receivables · Aging</div><h1>Accounts Receivable Aging</h1><p>Auto-generated when an invoice is issued — the client owes the invoiced sales amount. Record collections here to clear the receivable.</p></div>
         </div>
-        <div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a href="migrate-collections.html" class="btn btn-sm btn-secondary" style="white-space:nowrap;">⤓ Import legacy Collections</a><a class="btn btn-secondary" onclick="loadAR()">&#8635; Refresh</a></div>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a href="migrate-collections.html" class="btn btn-sm btn-secondary" style="white-space:nowrap;">⤓ Import legacy Collections</a></div>
       </div>
     <div class="flow-nav" id="flowNav"></div>
 
@@ -51,9 +51,11 @@
 
   <!-- Record-collection modal -->
   <div class="flow-modal-overlay" id="collectModal">
-    <div class="flow-modal" style="max-width:520px;">
+    <div class="flow-modal has-foot" style="max-width:520px;">
       <h3>Record Collection</h3>
       <div class="sub" id="collectSub">—</div>
+      <!-- A429: the form scrolls between its heading and its buttons, so Record and Cancel are always on screen -->
+      <div class="flow-modal-scroll">
       <!-- A384: the client's collection details (accounting, admin and the director); Method and Deposited to start from them -->
       <div id="collectCd" hidden></div>
       <input type="hidden" id="collectArNo">
@@ -73,7 +75,8 @@
         <div class="full flow-guide-line" id="collectRefHint" role="status" hidden></div>
         <div class="full"><label>Notes</label><input type="text" id="collectNotes"></div>
       </div>
-      <div class="sub" id="collectNet" style="margin-top:0.4rem;">Net cash = Amount − EWT</div>
+      </div>
+      <div class="sub" id="collectNet" style="margin:0.6rem 0 0;">Net cash = Amount − EWT</div>
       <div id="collectMsg" class="flow-msg" style="display:none;"></div>
       <div class="flow-modal-foot">
         <button type="button" class="btn btn-secondary" onclick="closeCollect()">Cancel</button>

@@ -101,7 +101,8 @@ function part0() {
      !/New way|Old way|o2c-st|>Deliveries</.test(off), off.match(/New way|Old way|o2c-st|>Deliveries</));
   const on = soPage(true, LEGACY.map(s => Object.assign({ orderWay: 'legacy' }, s)));
   ok('with it on, old-way orders get an "Old way" tag', (on.match(/>Old way</g) || []).length === 2);
-  const stripped = on.replace(/ <span class="flow-badge" title="Recorded the old way, as before">Old way<\/span>/g, '');
+  ok('  the tag says who can move it (A429)', /title="Recorded the old way, as before\. The director can move it to the new way before its first invoice: Reports → Order recording\.">Old way</.test(on));
+  const stripped = on.replace(/ <span class="flow-badge" title="Recorded the old way, as before[^"]*">Old way<\/span>/g, '');
   ok('  and nothing else: without the tag the list is byte for byte the switched-off list', stripped === off);
 }
 

@@ -43,6 +43,23 @@ const FLOW_REASON_RULES = {
   poCostAbovePrice:        'The PO cost is above the selling price'
 };
 
+/* A429 — the example under the box fits the question (it always said “2307 to follow”, even for a date). */
+const FLOW_REASON_EG = [
+  [/^ewt/, '“2307 to follow”, “withheld on gross per the 2307”'],
+  [/^(futureDate|dateBefore)/, '“delivered on the 3rd, recorded late”, “the client’s copy is dated ahead”'],
+  [/^(overCollect|zeroReceivable)/, '“client paid a round figure, refund to follow”'],
+  [/^duplicate/, '“second payment with the same cheque number”, “entered again after a void”'],
+  [/^(overBilling|reinvoice|vatTypeMismatch)/, '“balance of the down payment”, “price change agreed by email”'],
+  [/^(invoiceWithoutDelivery|deliveryBilledTwice|beyondReceived)/, '“picked up at the office, no delivery receipt”'],
+  [/^delivered/, '“shipped straight from the supplier to the client”'],
+  [/^(secondPO|poQty|poCost|unapprovedPO)/, '“second supplier for the remaining units”, “approval given by phone”']
+];
+function flowReasonExample(rule) {
+  const r = String(rule || '').split(',')[0].trim();
+  const hit = FLOW_REASON_EG.filter(x => x[0].test(r))[0];
+  return hit ? hit[1] : '“say what happened and who agreed”';
+}
+
 function _flowReasonVal(v, kind) {
   if (v === '' || v == null) return '—';
   if (kind === 'text') return String(v);   // A426: a date, an invoice count or a status, never money ("₱2.00" for "invoice no. 2")
@@ -66,7 +83,7 @@ function _flowReasonEl() {
       <div id="flowReasonList"></div>
       <div class="flow-form" style="margin-top:.75rem;">
         <div class="full">
-          <label for="flowReasonText">Reason <span style="font-weight:400;color:var(--hx-ink-3);">— at least ${FLOW_REASON_MIN} characters, e.g. “2307 to follow”, “withheld on gross per the 2307”</span></label>
+          <label for="flowReasonText">Reason <span id="flowReasonEg" style="font-weight:400;color:var(--hx-ink-3);"></span></label>
           <textarea id="flowReasonText" rows="3" maxlength="300" style="width:100%;"></textarea>
           <div id="flowReasonCount" style="font-size:12px;color:var(--hx-ink-3);margin-top:.25rem;"></div>
         </div>
@@ -99,6 +116,8 @@ function flowAskReason(res, opts) {
   }).join('') + (act ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem;margin-top:.6rem;padding:.6rem .75rem;border-radius:var(--hx-r-md, 10px);background:var(--hx-navy-soft, var(--hx-inset));">
       <span style="flex:1 1 220px;font-size:12.5px;">${flowEsc(act.note || '')}</span>
       <button type="button" class="btn btn-sm primary" id="flowReasonAlt">${flowEsc(act.label || 'Open')}</button></div>` : '');
+  const eg = document.getElementById('flowReasonEg');
+  if (eg) eg.textContent = '— at least ' + FLOW_REASON_MIN + ' characters, e.g. ' + flowReasonExample(problems[0] && problems[0].rule);
   const alt = document.getElementById('flowReasonAlt');
   const txt = document.getElementById('flowReasonText');
   const okBtn = document.getElementById('flowReasonOk');
@@ -136,7 +155,60 @@ function flowAskReason(res, opts) {
    extra and return the new response. A cancelled dialog returns a plain refusal the page can show. */
 async function flowWithReason(res, resend, opts) {
   if (!res || res.success || !res.needsReason) return res;
+  /* A429 — every problem carries the server's own one-tap reason (`quick`: one cheque over several invoices of one
+     client, FlowAPI 208): a plain yes, and that reason is what is recorded. Anything else still asks in words. */
+  const quick = flowQuickReason(res.problems);
+  if (quick) {
+    if (!await flowQuickAsk(res.problems)) return { success: false, cancelled: true, message: 'Not saved. ' + (res.message || '') };
+    return resend({ overrideReason: quick });
+  }
   const reason = await flowAskReason(res, opts);
   if (!reason) return { success: false, cancelled: true, message: 'Not saved. ' + (res.message || '') };
   return resend({ overrideReason: reason });
+}
+
+/* A429 — the one-tap answer: the reason to record when EVERY problem has one, else ''. */
+function flowQuickReason(problems) {
+  const ps = problems || [];
+  return ps.length && ps.every(p => p && p.quick) ? ps.map(p => p.quick).join(' ').slice(0, 300) : '';
+}
+function flowQuickAsk(problems) {
+  const text = (problems || []).map(p => p.message || '').join(' ') + ' If this is one cheque paying several invoices, say yes: that is recorded as the reason.';
+  return typeof flowConfirm === 'function' ? flowConfirm(text, { title: 'One cheque for several invoices?', ok: 'Yes, same cheque', cancel: 'Don’t save' })
+    : Promise.resolve(window.confirm(text));
+}
+
+/* A429 — a question the page can see coming (a date after today, a cheque used before), asked BEFORE the trip so the
+   first trip is the save. problems: [{rule, ref, expected, entered, kind, message, quick?}] in the server's own shape.
+   → {} when there is nothing to ask, null when the person backs out, else { overrideReason, overrideRules }.
+   overrideRules tells the server which rules were shown: a problem outside them is asked again in full (FlowAPI 208
+   _reasonFor), so an answer given here can never cover something the person did not see. Call it only on 208+. */
+async function flowPreAsk(problems) {
+  const ps = (problems || []).filter(Boolean);
+  if (!ps.length) return {};
+  /* FlowAPI 207 does not read overrideRules: a reason sent ahead would cover every problem there, seen or not. So on
+     207 nothing is asked here and the server asks after the trip, as before. */
+  if (typeof flowVersionAtLeast !== 'function' || !await flowVersionAtLeast(208)) return {};
+  const rules = ps.map(p => p.rule).join(',');
+  const quick = flowQuickReason(ps);
+  if (quick) return (await flowQuickAsk(ps)) ? { overrideReason: quick, overrideRules: rules } : null;
+  const reason = await flowAskReason({ needsReason: rules, problems: ps, message: ps.map(p => p.message).join(' ') });
+  return reason ? { overrideReason: reason, overrideRules: rules } : null;
+}
+
+/* A429 — the date rules of one save (FlowAPI _o2cDateProblems), in the server's own shape and words, for flowPreAsk.
+   kind: 'invoice' | 'delivery' | 'collection' | 'receiving'; ctx: { ref, soDate, invDate }. Only what the page can
+   be sure of: a rule it cannot see (an invoice dated before its goods arrived) is still asked by the server. */
+function flowDatePre(kind, day, ctx) {
+  const out = [], c = ctx || {}, d = String(day || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return out;
+  const iso = v => { const x = typeof flowDate === 'function' ? flowDate(v) : String(v || ''); return /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : ''; };
+  const today = typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10), ref = String(c.ref || '');
+  if (d > today) out.push({ rule: 'futureDate', ref, kind: 'text', expected: 'today or earlier (' + today + ')', entered: d, message: 'This ' + kind + ' is dated ' + d + ', after today.' });
+  const so = iso(c.soDate), inv = iso(c.invDate);
+  if ((kind === 'invoice' || kind === 'delivery') && so && d < so) out.push({ rule: 'dateBeforeOrder', ref, kind: 'text', expected: 'on or after ' + so, entered: d,
+    message: 'The ' + kind + ' is dated ' + d + ', before its sales order (' + so + ').' });
+  if (kind === 'collection' && inv && d < inv) out.push({ rule: 'dateBeforeInvoice', ref, kind: 'text', expected: 'on or after ' + inv, entered: d,
+    message: 'The payment is dated ' + d + ', before its invoice (' + inv + ').' });
+  return out;
 }

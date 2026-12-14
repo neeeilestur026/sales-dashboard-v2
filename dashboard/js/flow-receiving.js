@@ -463,15 +463,17 @@ async function saveReceiving() {
     // A426 — an unapproved PO or a date rule: the recorded reason, then the same receiving (same clientRef)
     res = await rcWithReason(res, more => postFlow('createReceiving', Object.assign({}, payload, extra, more)));
     if (!res.success) throw new Error(res.message);
-    let said = res.message, stay = !!res.drNo;
-    if (res.drNo && sdFile) {                              // A428 — the signed receipt goes up with the delivery: one step fewer
-      btn.textContent = 'Attaching the signed receipt…';
-      const up = await flowAttachFile('Delivery', res.drNo, 'delivered_client', sdFile);
-      said = flowReceiptSaid(res.message, up); stay = !up.ok;
-    }
+    /* A429 — received when the save answers: the form clears and says so at once. The lists are read again behind
+       that, and so is the signed receipt sent (A428: it goes up with the delivery); the button was held for both. */
+    const done = `${res.message} (${res.mrNo})`;
     resetForm();                                           // A427 E4 — the reset used to hide the message it followed
-    flowMsg('formMsg', `${said} (${res.mrNo})`, true, stay ? { stay: true } : undefined);   // a next step stays
-    await Promise.all([loadAP(), loadReceiving()]);
+    Promise.all([loadAP(), loadReceiving()]).catch(() => {});
+    if (res.drNo && sdFile) {
+      flowMsg('formMsg', done + ' Attaching the signed receipt…', true);
+      flowAttachFile('Delivery', res.drNo, 'delivered_client', sdFile).then(
+        up => flowMsg('formMsg', `${flowReceiptSaid(res.message, up)} (${res.mrNo})`, true, up && up.ok ? undefined : { stay: true }),
+        () => flowMsg('formMsg', done + ' The signed receipt was not attached: attach it on the delivery (Sales Orders → Deliveries).', false, { stay: true }));
+    } else flowMsg('formMsg', done, true, res.drNo ? { stay: true } : undefined);   // a next step stays
   } catch (e) { flowMsg('formMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Receive & Update Inventory'; }
 }
@@ -491,6 +493,11 @@ function resetForm() {
   document.getElementById('formMsg').style.display = 'none';
 }
 
+/** A429 — by date, newest first; the same day by MR number, highest first. A copy: rcMRs keeps the server's order. */
+function rcNewestFirst(list) {
+  return (list || []).slice().sort((a, b) => String(flowDate(b.date)).localeCompare(String(flowDate(a.date))) ||
+    String(b.mrNo).localeCompare(String(a.mrNo), undefined, { numeric: true }));
+}
 async function loadReceiving() {
   const c = document.getElementById('listContainer');
   c.innerHTML = '<div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div>';
@@ -499,7 +506,8 @@ async function loadReceiving() {
     const list = (res && res.data) || [];
     rcMRs = list;
     if (!list.length) { c.innerHTML = flowEmpty('No receiving records yet.', ['Receive goods', 'loadPO']); return; }
-    c.innerHTML = `<table class="flow-table"><thead><tr><th>MR No</th><th>PO</th><th>Date</th><th>Supplier</th><th class="num">VAT (PHP)</th><th class="num">Shipping (PHP)</th><th>Items</th><th></th></tr></thead><tbody>${list.map(m => `
+    const shown = rcNewestFirst(list);   // A429 — the one just received is at the top (the sheet's order is oldest first)
+    c.innerHTML = `<table class="flow-table"><thead><tr><th>MR No</th><th>PO</th><th>Date</th><th>Supplier</th><th class="num">VAT (PHP)</th><th class="num">Shipping (PHP)</th><th>Items</th><th></th></tr></thead><tbody>${shown.map(m => `
       <tr><td>${flowEsc(m.mrNo)}</td><td>${flowEsc(m.poNo)}</td><td>${flowDate(m.date)}</td><td>${flowEsc(m.supplier)}</td>
       <td class="num">${flowMoney(m.vat, 'PHP')}</td><td class="num">${flowMoney(m.totalShipping, 'PHP')}</td><td>${m.items.length}</td>
       <td style="white-space:nowrap;"><button class="link-btn" onclick='openDocsModal("Receiving","${flowEsc(m.mrNo)}")'>Docs</button></td></tr>`).join('')}</tbody></table>`;

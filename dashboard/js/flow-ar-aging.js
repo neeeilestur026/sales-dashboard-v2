@@ -577,8 +577,31 @@ function collectExpectedEwt() {
 /* "Use" — the EWT that makes cash + EWT consistent: E = k·(cash + E)  →  E = k·cash / (1 − k). */
 function collectUseExpected() {
   if (!collectGuide || !collectGuide.check) return;
-  const k = collectGuide.perPeso, cash = flowNum(document.getElementById('collectAmount').value);
-  document.getElementById('collectEwt').value = (Math.round(k * cash / (1 - k) * 100) / 100).toFixed(2);
+  const cash = flowNum(document.getElementById('collectAmount').value);
+  const fit = collectFitEwt(collectGuide.perPeso, cash, collectOutstanding);
+  if (fit.capped) { collectUseSplit(); return; }   // the cash already reaches the balance: split the balance instead
+  const ewtEl = document.getElementById('collectEwt');
+  ewtEl.value = fit.ewt.toFixed(2); ewtEl.dataset.auto = '0';
+  collectRecalcNet();
+}
+/* A429 — the EWT that goes with a cash amount (E = k·cash / (1 − k)), never taking cash + EWT above the balance.
+   A428 filled it blindly: the full balance typed as cash got an EWT on top, and the form then said "MORE than is
+   due". capped: the cash leaves no room for the whole of it (cash = the balance → EWT 0). */
+function collectFitEwt(k, cash, outstanding) {
+  const r2 = v => Math.round(v * 100) / 100;
+  const want = cash > 0 ? r2(k * cash / (1 - k)) : 0, room = Math.max(0, r2(flowNum(outstanding) - cash));
+  return want > room + 0.005 ? { ewt: room, capped: true } : { ewt: want, capped: false };
+}
+/** The whole balance, split the way the 2307 would: EWT k × balance, the rest in cash. */
+function collectSplit(k, outstanding) {
+  const ewt = Math.round(k * flowNum(outstanding) * 100) / 100;
+  return { ewt, cash: Math.round((flowNum(outstanding) - ewt) * 100) / 100 };
+}
+function collectUseSplit() {
+  if (!collectGuide || !collectGuide.check) return;
+  const sp = collectSplit(collectGuide.perPeso, collectOutstanding), ewtEl = document.getElementById('collectEwt');
+  document.getElementById('collectAmount').value = sp.cash.toFixed(2);
+  ewtEl.value = sp.ewt.toFixed(2); ewtEl.dataset.auto = '0';
   collectRecalcNet();
 }
 
@@ -588,7 +611,8 @@ function collectRecalcNet() {
   if (ewtEl.dataset.auto === '1' && document.activeElement === ewtEl) ewtEl.dataset.auto = '0';   // typing in it: it is theirs now
   /* A428 — until the EWT box is typed in, it follows the cash: the EWT the server expects for it (E = k·cash / (1 − k)) */
   const autoEwt = arSg && collectGuide && collectGuide.check && ewtEl.dataset.auto === '1';
-  if (autoEwt) ewtEl.value = amount > 0 ? (Math.round(collectGuide.perPeso * amount / (1 - collectGuide.perPeso) * 100) / 100).toFixed(2) : '';
+  const fit = autoEwt ? collectFitEwt(collectGuide.perPeso, amount, collectOutstanding) : null;   // A429 — never above the balance
+  if (autoEwt) ewtEl.value = amount > 0 && fit.ewt > 0 ? fit.ewt.toFixed(2) : '';
   const ewt = flowNum(ewtEl.value);
   if (!arSg) {
     const net = amount - ewt;
@@ -613,6 +637,13 @@ function collectRecalcNet() {
   const exp = collectExpectedEwt();
   const off = Math.abs(ewt - exp) > 1 && exp > 1;
   guide.classList.toggle('bad', off);
+  if (fit && fit.capped) {   // A429 — the cash typed already reaches the balance: say the split, do not add EWT on top
+    const sp = collectSplit(collectGuide.perPeso, collectOutstanding);
+    guide.innerHTML = `The cash already covers the balance, so no EWT was added on top. If the client withheld tax (${flowEsc(collectGuide.basis)}), ` +
+      `the payment is <b>${flowMoney(sp.cash, 'PHP')}</b> cash and <b>${flowMoney(sp.ewt, 'PHP')}</b> EWT. ` +
+      `<button type="button" class="link-btn" onclick="collectUseSplit()">Use that split</button>`;
+    return;
+  }
   guide.innerHTML = `Expected EWT <b>${flowMoney(exp, 'PHP')}</b> — ${flowEsc(collectGuide.basis)}.` +
     (autoEwt ? ' Filled in for you: change it if the 2307 says otherwise.' : '') +
     (off ? ` What you entered differs, so saving will ask for the reason.` : '') +
@@ -644,7 +675,15 @@ async function submitCollection() {
     const dep = document.getElementById('collectDepositedTo'), chq = document.getElementById('collectCheque');
     if (dep && dep.value) payload.depositedTo = dep.value;
     if (chq && chq.value.trim()) payload.chequeNo = chq.value.trim();
-    let res = await postFlow('recordCollection', payload);
+    /* A429 — what the page can see coming is asked before the trip: a cheque or reference this client used before
+       (one tap when it is on another of their invoices: "one cheque, several invoices"), and the date rules. The
+       server checks again, and asks in full for anything this did not show. */
+    let pre = {};
+    if (arSg && typeof flowPreAsk === 'function') {
+      pre = await flowPreAsk(await collectPreProblems(payload));
+      if (!pre) { flowMsg('collectMsg', 'Not recorded.', false); return; }
+    }
+    let res = await postFlow('recordCollection', Object.assign({}, payload, pre));
     // A331 — a safeguard asks for the reason; the same payload (same clientRef) goes again with it.
     if (arSg) res = await flowWithReason(res, extra => postFlow('recordCollection', Object.assign({}, payload, extra)), arChequeHint(res, payload));
     // A158: this would collect more than the receivable is due — a real overpayment happens, but it
@@ -655,11 +694,39 @@ async function submitCollection() {
     }
     if (!res.success) throw new Error(res.message);
     collectClientRef = '';                                   // recorded: the next form is a new payment
+    arUsedRefs = null;                                       // its cheque number counts as used from now on
     flowMsg('collectMsg', `${res.message} (status: ${res.status})`, true);
-    await loadAR();
+    /* A429 — recorded when the save answers: the form closes then, and the list is read again behind it (it was
+       read first, the form and its button held for the 6–7 s that takes). */
     setTimeout(closeCollect, 800);
+    loadAR();
   } catch (e) { flowMsg('collectMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Record'; }
+}
+
+/** A429 — the questions the server will ask about this payment that the page can already answer for: in the
+ *  server's shape (FlowAPI _sgDuplicatePayment, _o2cDateProblems). Empty when there is nothing to ask ahead. */
+async function collectPreProblems(payload) {
+  const ar = arData.find(r => String(r.arNo) === String(payload.arNo));
+  if (!ar) return [];
+  const out = [], cust = String(ar.customer || '').trim().toLowerCase();
+  const typed = [payload.chequeNo, payload.ref].map(arRefKey).filter(k => k && /\d/.test(k));
+  if (typed.length) {
+    const used = (await arRefsLoad()).filter(c => !c.voided && String(c.customer || '').trim().toLowerCase() === cust &&
+      typed.some(k => k === arRefKey(c.reference) || k === arRefKey(c.chequeNo)));
+    if (used.length) {
+      const on = used.map(c => String(c.invNo || c.arNo)).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 4).join(', ');
+      const others = used.every(c => String(c.arNo) !== String(ar.arNo));
+      out.push({ rule: 'duplicateReference', ref: String(ar.arNo), kind: 'text', expected: 'a cheque or reference not used before', entered: payload.chequeNo || payload.ref,
+        message: 'This cheque or reference was already used for ' + (ar.customer || 'this client') + ' on ' + on + '.',
+        quick: others ? 'One cheque for several invoices: same cheque as ' + on : undefined });
+    }
+  }
+  if (arO2C && typeof flowDatePre === 'function') {
+    const inv = (arInvoices || []).find(v => String(v.invNo).trim() === String(ar.invNo || '').trim());
+    flowDatePre('collection', payload.date, { ref: String(ar.arNo), invDate: inv ? inv.date : '' }).forEach(x => out.push(x));
+  }
+  return out;
 }
 
 /* A427 F7 — a cheque number used before is usually ONE cheque paying several invoices of the customer. Its form exists

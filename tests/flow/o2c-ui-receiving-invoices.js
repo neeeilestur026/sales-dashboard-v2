@@ -351,8 +351,12 @@ function boot(html, src, session, srv) {
     ok('  whether the signed receipt is on file (else an Attach)', /DR-0001[\s\S]*?Signed receipt on file/.test(h) &&
        /DR-0002[\s\S]*?No signed receipt yet<\/span><button type="button" class="link-btn" data-dr="DR-0002" onclick="ivDrAttach\(this\.dataset\.dr\)">Attach<\/button>/.test(h));
     ok('  and whether it is already billed', /Billed on INV-0101/.test(h) && /DR-0002[\s\S]*?Not billed yet/.test(h));
-    ok('  plus "No delivery receipt"; nothing is picked yet', /<b>No delivery receipt<\/b>/.test(h) && !/ checked/.test(h) && /Pick the delivery this invoice bills\./.test(h));
-    ok('the order\'s quantities stand until a delivery is picked', qtys(t).join() === '2,4', qtys(t));
+    /* A429 — one delivery is waiting to be billed (DR-0001 is on INV-0101): it is the one this invoice bills, so it
+       is picked for the person, its lines filled. They can still pick another, or none. */
+    ok('  plus "No delivery receipt"', /<b>No delivery receipt<\/b>/.test(h));
+    ok('the one delivery not yet billed is picked for them (A429)', t.run('ivDrNo') === 'DR-0002' &&
+       /ivdr-row on"><label><input type="radio" name="ivDr" value="DR-0002" checked/.test(h) && /Lines filled from DR-0002\./.test(h), h);
+    ok('  and its quantities fill the invoice', qtys(t).join() === '1,4', qtys(t));
     t.run('ivDrAttach("DR-0002")');
     ok('Attach opens the delivery\'s Documents window for the signed receipt', JSON.stringify(t.ctx.__docs[0]) === JSON.stringify(['Delivery', 'DR-0002', 'Delivery DR-0002', 'delivered_client']), t.ctx.__docs);
   }
@@ -380,7 +384,7 @@ function boot(html, src, session, srv) {
     t.run('ivDrPick("DR-0001")'); t.run('ivDrPick("")');
     h = t.els.ivDrBlock.innerHTML;
     ok('"No delivery receipt" puts the order\'s quantities back and warns of the reason', qtys(t).join() === '2,4' &&
-       /value="" checked/.test(h) && /Goods billed without a delivery need a reason when you save\./.test(h), h);
+       /value="" checked/.test(h) && /DR-0002 is not billed yet: an invoice for goods must name the delivery it bills\./.test(h), h);
     sent = await issue(t);
     ok('  and the invoice goes without a drNo', sent.length === 2 && !('drNo' in sent[1]), sent[1]);
   }

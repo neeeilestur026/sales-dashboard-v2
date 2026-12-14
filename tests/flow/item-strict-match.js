@@ -202,7 +202,7 @@ sec('5 · the switch: itemStrictMatch off is exactly the code before A387');
           items: JSON.stringify([{ itemNo: 'N/A', itemName: '1-torch; hand; cutting', qty: 1, price: 54280 }]) }, ACCT)),
         call(c, 'importInventory', Object.assign({ items: JSON.stringify([{ itemNo: 'TBA', description: 'Hydraulic hose 2m', qty: 3 }]) }, ACCT))];
       delete st.FlowSettings;
-      return { out: out.map(o => { const x = Object.assign({}, o); delete x.ambiguous; delete x.notStockLines; return x; }), st: st };
+      return { out: out.map(o => { const x = Object.assign({}, o); delete x.ambiguous; delete x.notStockLines; delete x._ms; return x; }), st: st };
     };
     const a = run(old, []), b = run(GS, OFF);
     ok('the same receiving, invoice, PO and import with the switch off leave every sheet exactly as the pre-A387 code does',

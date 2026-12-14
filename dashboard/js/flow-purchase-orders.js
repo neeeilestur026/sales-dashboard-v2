@@ -512,6 +512,14 @@ async function submitPdf() {
 /* A428 — the supplier picked from a list, so one supplier is not spelt three ways across POs, payment requests and AP:
    the supplier list's names and the names already used on POs, one each (case and spaces ignored). Typing a new name
    still works. Read with noStore: that read carries bank details, which need not sit in this tab's storage. */
+/* A429 — the supplier list opens when the empty box is entered (the tester saw a plain text box and typed the name
+   again: a datalist shows nothing until a letter is typed). Where the browser cannot open it, the box works as before. */
+function poSupOpen(el) {
+  if (!el || el.value || typeof el.showPicker !== 'function') return;
+  const dl = document.getElementById('poSupList');
+  if (!dl || !dl.options || !dl.options.length) return;
+  try { el.showPicker(); } catch (e) { /* not allowed here: type to see the list */ }
+}
 async function poSupLoad() {
   const dl = document.getElementById('poSupList');
   if (!dl) return;

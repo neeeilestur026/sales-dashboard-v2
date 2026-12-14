@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 207;   // A428 — order to collection, after the test on 206 (A327 takes 208+). History: see CHANGELOG.
+var FLOW_VERSION = 208;   // A429 — order to collection, after the round 4 test on 207 (A327 takes 209+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -722,10 +722,17 @@ var _SS = null;                      // AS-2 — one spreadsheet handle per exec
    to write (every write goes through _ss(), via _sheet or directly) it is dropped for the rest of the call,
    so nothing written can ever be read back stale. Reads take their handle with _SS_READ set. */
 var _MEMO_UNTIL_WRITE = false, _SS_READ = false;
+/* A429 — the same saves, further: the memo no longer ends at the first write. It ends PER TAB, the moment a handle
+   to that tab is taken for anything but a plain read (_sheet outside _SS_READ: every append and every range write
+   goes through one), and from then on that tab is read fresh every time. A tab the save never writes is read once.
+   A handle taken past _sheet (_ss().getSheetByName…) could write any tab, so it ends the memo for the whole call,
+   which is exactly the A426 behaviour. Receiving: 39 whole-tab reads → about 21; invoice: 36 → about 22. */
+var _MEMO_PER_SHEET = false, _MEMO_DIRTY = null, _IN_SHEET = false;
 var _O2C_EARLY_MEMO = { createReceiving: 1, createInvoice: 1, createDelivery: 1, createShipment: 1, recordCollection: 1, recordCollectionBatch: 1,
   recordCustomerAdvance: 1, applyCustomerAdvance: 1, createSalesOrder: 1, updateSalesOrder: 1, createPurchaseOrder: 1, voidInvoice: 1,
   reverseReceiving: 1, markPaymentRequestPaid: 1, recordCashPurchase: 1, updateShipment: 1, setInvoiceReceived: 1, voidDelivery: 1 };
 function _ss() {
+  if (_MEMO_PER_SHEET && !_SS_READ && !_IN_SHEET) { _ROWS_MEMO = null; _MEMO_PER_SHEET = false; }   // A429 — an unnamed handle: no memo from here
   if (_MEMO_UNTIL_WRITE && !_SS_READ) { _ROWS_MEMO = null; _MEMO_UNTIL_WRITE = false; }
   if (_SS) return _SS;
   if (!SHEET_ID) throw new Error('SHEET_ID is not set in FlowAPI.gs');
@@ -760,7 +767,10 @@ function _textColumns(name, sh) {
 function _idNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/^0+(?=.)/, ''); }
 
 function _sheet(name) {
-  var ss = _ss();
+  if (_MEMO_DIRTY && !_SS_READ) { _MEMO_DIRTY[name] = true; if (_ROWS_MEMO) delete _ROWS_MEMO[name]; }   // A429 — this tab may be written: read it fresh from now on
+  var ss;
+  _IN_SHEET = true;
+  try { ss = _ss(); } finally { _IN_SHEET = false; }
   var sh = ss.getSheetByName(name);
   var headers = SCHEMA[name];
   if (!headers) throw new Error('Unknown sheet: ' + name);
@@ -808,14 +818,15 @@ function _rowsMemo(name) { return _rows(name); }   // AS-2 — _rows memoises ra
    reads each tab once. Mutations are never memoised: they write and re-read within one execution.
    Fresh row objects are built on every call, so one caller's edits never reach another. */
 function _rawRows(name) {
-  if (_ROWS_MEMO && _ROWS_MEMO[name]) return _ROWS_MEMO[name];
+  var dirty = !!(_MEMO_DIRTY && _MEMO_DIRTY[name]);   // A429 — a tab this save has taken a write handle to is never memoised
+  if (_ROWS_MEMO && _ROWS_MEMO[name] && !dirty) return _ROWS_MEMO[name];
   var sh;
   _SS_READ = true;
   try { sh = _sheet(name); } finally { _SS_READ = false; }   // A426 H3 — a read's handle does not end the save's memo
   var last = sh.getLastRow();
   var headers = SCHEMA[name];
   var values = last < 2 ? [] : sh.getRange(2, 1, last - 1, headers.length).getValues();
-  if (_ROWS_MEMO) _ROWS_MEMO[name] = values;
+  if (_ROWS_MEMO && !dirty) _ROWS_MEMO[name] = values;
   return values;
 }
 function _rows(name) {
@@ -830,7 +841,23 @@ function _rows(name) {
 }
 
 /** Append a record given as an array matching the schema column order. */
+/** A429 — a save that has finished writing and now only reads (the order it answers with): the tabs it wrote may be
+ *  kept in the memo again. Nothing was memoised for them while they were marked, so the next read of each is fresh.
+ *  A later write through _sheet marks its tab again, as always. */
+function _memoSettle() { if (_MEMO_PER_SHEET && _ROWS_MEMO) _MEMO_DIRTY = {}; }
+
 function _append(name, arr) {
+  /* A429 — inside a save that keeps the per-tab memo: an append's handle never leaves this function, so the tab
+     need not be given up for the rest of the call. Its memo is dropped after the row is written; the next read is
+     fresh and may be kept again. (A tab already marked written stays read-fresh-every-time.) */
+  if (_MEMO_PER_SHEET && _MEMO_DIRTY && !_MEMO_DIRTY[name]) {
+    var sh;
+    _SS_READ = true;
+    try { sh = _sheet(name); } finally { _SS_READ = false; }
+    sh.appendRow(arr);
+    if (_ROWS_MEMO) delete _ROWS_MEMO[name];
+    return;
+  }
   _sheet(name).appendRow(arr);
 }
 
@@ -1063,6 +1090,7 @@ function _dispatch(params) {
   var action = params.action || '';
   _SS = null;
   _ROWS_MEMO = MUTATIONS[action] ? null : {};      // AS-2 — reads memoise each tab for this execution
+  _MEMO_PER_SHEET = false; _MEMO_DIRTY = null; _IN_SHEET = false;   // A429
   _BOOKS_CFG = _BOOKS_ACCTS = _BOOKS_PERIODS = _BOOKS_EVX = _BOOKS_IBX = null;   // A320 — the books caches live for one call
   _SG_CFG = null; _SG_INTERNAL = false;           // A331 — the safeguard switches are read once per call
   _O2C_CFG = _O2C_MODES = null; _O2C_CASH_INTERNAL = false;                  // A426 — the order-to-collection switches and order ways, once per call
@@ -1078,19 +1106,26 @@ function _dispatch(params) {
       var lock = LockService.getScriptLock();
       lock.waitLock(20000);
       try {
-        if (_O2C_EARLY_MEMO[action] && _o2cOn()) { _ROWS_MEMO = {}; _MEMO_UNTIL_WRITE = true; }   // A426 H3 — inside the lock only
+        if (_O2C_EARLY_MEMO[action] && _o2cOn()) { _ROWS_MEMO = {}; _MEMO_PER_SHEET = true; _MEMO_DIRTY = {}; }   // A426 H3, A429 — inside the lock only
         var out = handler(params);
         if (out && out.success && action !== 'saveDailyNote') _logActivity(action, params, out);
-        return _json(out);
+        return _json(_stampMs(out));
       } finally { lock.releaseLock(); }
     }
-    return _json(handler(params));
+    return _json(_stampMs(handler(params)));
   } catch (err) {
     return _json({ success: false, message: String(err && err.message || err) });
   } finally {
     _ROWS_MEMO = null;                             // AS-2 — the read memo never outlives its dispatch
     _MEMO_UNTIL_WRITE = false;
+    _MEMO_PER_SHEET = false; _MEMO_DIRTY = null;
   }
+}
+/** A429 — how long the server itself took (ms, lock wait included), on every answer that is an object: the next
+ *  test can tell the save's own time from the trips and re-reads around it. Nothing reads it to decide anything. */
+function _stampMs(out) {
+  try { if (out && typeof out === 'object' && !Array.isArray(out) && _EXEC_T0) out._ms = Date.now() - _EXEC_T0; } catch (e) {}
+  return out;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -5138,11 +5173,11 @@ function _sgEwtProblems(ar, applied, ewt) {
    after every plain refusal, so an override is never logged for a save that then fails. */
 function _sgResolve(problems, p, action, refNo) {
   if (!problems || !problems.length || !_sgOn()) return null;
-  var reason = String((p && p.overrideReason) || '').trim();
+  var reason = _reasonFor(problems, p);
   if (reason.length < 10) {
     return { success: false, needsReason: problems.map(function (x) { return x.rule; }).join(','),
       problems: problems.map(function (x) { return { rule: x.rule, ref: x.ref || refNo || '', expected: x.expected, entered: x.entered,
-                                                     kind: x.kind || undefined, message: x.message }; }),   // A426 kind: 'text' is not money
+                                                     kind: x.kind || undefined, quick: x.quick || undefined, message: x.message }; }),   // A426 kind: 'text' is not money
       message: problems.map(function (x) { return x.message; }).join(' ') +
                ' To save anyway, give the reason (at least 10 characters); it is recorded.' };
   }
@@ -5151,6 +5186,18 @@ function _sgResolve(problems, p, action, refNo) {
       x.expected == null ? '' : x.expected, x.entered == null ? '' : x.entered, reason.slice(0, 300)]);
   });
   return null;
+}
+
+/** A429 — the reason a save sent, for THESE problems. A page may now ask a question it can see coming (a future
+ *  date, a cheque used before) BEFORE the trip and send the answer with the first save; it then names the rules the
+ *  person answered in overrideRules. A problem outside that list was never shown to them, so the reason does not
+ *  cover it: the save asks again, listing everything. No overrideRules = the reason dialog's answer, as before. */
+function _reasonFor(problems, p) {
+  var reason = String((p && p.overrideReason) || '').trim(), only = String((p && p.overrideRules) || '').trim();
+  if (!only) return reason;
+  var seen = {};
+  only.split(',').forEach(function (x) { x = x.trim(); if (x) seen[x] = true; });
+  return (problems || []).some(function (x) { return !seen[x.rule]; }) ? '' : reason;
 }
 
 /* A plain "no", in the shape the pages already show. */
@@ -5242,6 +5289,8 @@ function createSalesOrder(p) {
     if (o2cSoClash) return { success: false, message: 'SO No "' + p.soNo + '" is the same number as ' + o2cSoClash + ' (spaces, dashes and case aside). Open that one with Edit instead.' };
     var o2cSoNeg = _o2cNegatives(items);
     if (o2cSoNeg) return { success: false, message: o2cSoNeg };
+    var o2cSoAsk = _o2cSoAsks(p, items, null);   // A429 — quantity 0, a ₱0 price, a date far from today
+    if (o2cSoAsk) return o2cSoAsk;
   }
   /* A331 — the order says what VAT goes on top of its (before-VAT) total, taken from the customer
      when the form does not say. With nothing recorded, invoices went out at 0% by default. */
@@ -5579,6 +5628,11 @@ function updateSalesOrder(p) {
   var cur = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === String(no); })[0];
   var o2cNeg = _o2cIsNew(no) ? _o2cNegatives(items) : '';   // A426 E — a new order only: an old one with a credit line still saves
   if (o2cNeg) return { success: false, message: o2cNeg };
+  if (cur && _o2cOn()) {   // A429 — an order that already holds a 0-quantity line, or keeps its date, still saves as before
+    var o2cWasItems = _rows('SalesOrderItems').filter(function (r) { return String(r['SO No']) === String(no); });
+    var o2cSoAsk = _o2cSoAsks(p, items, { date: _o2cValidDay(cur['Date']), zeroQty: o2cWasItems.some(function (r) { return !(_num(r['Qty']) > 0); }) });
+    if (o2cSoAsk) return o2cSoAsk;
+  }
   var storedVat = cur ? _sgVatType(cur['VAT Type']) : '';
   var sgVat = p.vatType != null ? _sgVatType(p.vatType) : storedVat;
   var sgZero = p.zeroRatingRef != null ? String(p.zeroRatingRef).trim() : (cur ? String(cur['Zero Rating Ref'] || '') : '');
@@ -6672,7 +6726,12 @@ function _sgDuplicatePayment(ar, amount, date, refs, skipAr) {
       if (!_sgSameClient(r['Customer'], cust)) return false;
       return !!want[_idNorm(r['Reference No'])] || !!want[cheque[String(r['Collection No'])] || '\u0000'];
     });
+    /* A429 (Neil, 14 Dec 2026) — one cheque for several invoices of one client is normal: when the number was only
+       used on this client's OTHER invoices the page may answer with one tap, and `quick` is the reason recorded.
+       The same cheque again on the SAME invoice still needs a typed reason. */
+    var o2cOther = used.every(function (r) { return String(r['AR No']) !== arNo; });
     if (used.length) out.push({ rule: 'duplicateReference', ref: arNo, expected: 'a new cheque / reference',
+      quick: o2cOther ? ('One cheque for several invoices: same cheque as ' + used.map(function (r) { return r['INV No'] || r['AR No']; }).join(', ')).slice(0, 280) : undefined,
       entered: Object.keys(want).map(function (k) { return want[k]; }).join(', '),
       message: 'Cheque / reference ' + Object.keys(want).map(function (k) { return want[k]; }).join(', ') + ' was already used for ' + cust + ' on ' +
                used.map(function (r) { return (r['INV No'] || r['AR No']) + ' (' + r['Collection No'] + ')'; }).join(', ') + '.' });
@@ -9778,10 +9837,14 @@ function createInvoice(p) {
   var _o2Dl = _o2New ? _o2cInvoiceDelivery(p, p.soNo, items.some(function (it) { return _kindOf(it) === 'goods'; })) : null;
   if (_o2Dl && _o2Dl.refuse) return { success: false, message: _o2Dl.refuse };
   var _invGaps = _o2Dl && _o2Dl.gaps ? _o2Dl.gaps : _docGaps(p.soNo, 'invoice');
+  var _invDocAsk = null;
   if (_invGaps.length && !p.confirmNoDocs) {
-    return { success: false, missingDocs: _invGaps, drNo: _o2Dl && p.drNo ? p.drNo : undefined,
+    _invDocAsk = { success: false, missingDocs: _invGaps, drNo: _o2Dl && p.drNo ? p.drNo : undefined, soNo: String(p.soNo || ''),
       message: 'Before invoicing ' + p.soNo + ', attach: ' + _invGaps.join('; ') +
-               (_o2Dl && p.drNo ? '. (Docs → the delivery ' + p.drNo + '.)' : '. (Docs → the matching type on the shipment.)') };
+               (_o2Dl && p.drNo ? '. (Docs → the delivery ' + p.drNo + '.)' : '. (Sales Orders → Docs on ' + p.soNo + ' → attach it as that type.)') };
+    /* A429 — a new order billed with no delivery hears "goods not received" (a refusal no document opens) before
+       it is sent to attach a signed receipt; every other invoice is asked for its documents here, as always. */
+    if (!(_o2New && !String(p.drNo || '').trim())) return _invDocAsk;
   }
 
   /* A387 — strict: every goods line is matched to ONE stock row before the stock check, the cost and the deduction,
@@ -9883,6 +9946,7 @@ function createInvoice(p) {
      shelf, or not received yet), and the date rules for every invoice while o2c is on. */
   var _o2Pre = _o2cInvoicePre(p, items, sgSo, _o2New, _ibIv, _kindOf);
   if (_o2Pre.refuse) return { success: false, message: _o2Pre.refuse };
+  if (_invDocAsk) return _invDocAsk;   // A429 — held back above for a new order billed with no delivery
   if (_o2Dl) _o2Pre.problems = _o2Dl.problems.concat(_o2Pre.problems);
   if (_sgOn()) {
     // the revenue this invoice will carry (not the deposit), worked out before anything is written
@@ -24229,23 +24293,54 @@ function _o2cSetMode(soNo, mode, by, note) {
   _append('OrderMode', [String(soNo).trim(), mode, String(by || ''), _now(), String(note || '').slice(0, 300)]);
   _O2C_MODES = null;
 }
-/** createSalesOrder: an order created on or after the cutover is a new order. */
+/** createSalesOrder: an order created on or after the cutover is a new order. A429 (Neil, 14 Dec 2026): so is an
+ *  order DATED on or after it, even when it is typed in earlier. */
 function _o2cMarkCreated(soNo, p) {
   var c = _o2cCfg();
-  if (!c.on || _dateStr(_now()) < c.start) return '';
-  _o2cSetMode(soNo, 'new', (p && (p.actorName || p.createdBy)) || '', 'Created on or after ' + c.start);
+  if (!c.on) return '';
+  var typedIn = _dateStr(_now()) >= c.start, dated = _o2cValidDay(p && p.date) >= c.start;
+  if (!typedIn && !dated) return '';
+  _o2cSetMode(soNo, 'new', (p && (p.actorName || p.createdBy)) || '', (typedIn ? 'Created' : 'Dated') + ' on or after ' + c.start);
   return 'new';
 }
+
+/** A429 — a sales order's lines and its date, checked before anything is written (only while o2c is on).
+ *  A line with no quantity is refused. A ₱0 price (new orders) and a date after today or more than 31 days back
+ *  are asked ONCE each, with a plain yes (confirmZeroPrice / confirmSoDate), never a typed reason.
+ *  was: the stored order on an edit ({date, zeroQty}); an edit that keeps the date is not asked again. */
+var _O2C_SO_BACK_DAYS = 31;
+function _o2cSoAsks(p, items, was) {
+  if (!_o2cOn()) return null;
+  var label = function (it, i) { var n = String((it && (it.itemName || it.itemNo)) || '').trim(); return 'line ' + (i + 1) + (n ? ' (' + n.slice(0, 40) + ')' : ''); };
+  var zeroQ = [], zeroP = [];
+  (items || []).forEach(function (it, i) { if (!(_num(it && it.qty) > 0)) zeroQ.push(label(it, i)); else if (!(_num(it.price) > 0)) zeroP.push(label(it, i)); });
+  if (zeroQ.length && !(was && was.zeroQty)) {
+    return { success: false, message: 'Enter a quantity above 0 on ' + zeroQ.join(', ') + ', or remove the line.' };
+  }
+  if (!was && zeroP.length && !_fieldBoolA429(p.confirmZeroPrice)) {
+    return { success: false, needsConfirm: 'zeroPrice', lines: zeroP,
+      message: zeroP.join(', ').replace(/^l/, 'L') + (zeroP.length === 1 ? ' has' : ' have') + ' no price (₱0.00). Save ' + (zeroP.length === 1 ? 'it' : 'them') + ' as free of charge?' };
+  }
+  var day = _o2cValidDay(p && p.date), today = _dateStr(_now());
+  if (day && !_fieldBoolA429(p.confirmSoDate) && !(was && was.date === day)) {
+    if (day > today) return { success: false, needsConfirm: 'soDate', date: day,
+      message: 'This order is dated ' + day + ', after today (' + today + '). Deliveries, invoices and payments dated before it will each ask for a reason. Save it with this date?' };
+    if (day < _o2cAddDays(today, -_O2C_SO_BACK_DAYS)) return { success: false, needsConfirm: 'soDate', date: day,
+      message: 'This order is dated ' + day + ', more than ' + _O2C_SO_BACK_DAYS + ' days ago. Save it with this date?' };
+  }
+  return null;
+}
+function _fieldBoolA429(v) { return v === true || String(v == null ? '' : v).trim().toLowerCase() === 'true' || String(v) === '1'; }
 
 /** Same contract as _sgResolve (needsReason → the shared reason dialog → Overrides), but answering to the
  *  o2c switch alone: an A426 rule must not vanish because the A331 safeguards were turned off. */
 function _o2cResolve(problems, p, action, refNo) {
   if (!problems || !problems.length || !_o2cOn()) return null;
-  var reason = String((p && p.overrideReason) || '').trim();
+  var reason = _reasonFor(problems, p);
   if (reason.length < 10) {
     return { success: false, needsReason: problems.map(function (x) { return x.rule; }).join(','),
       problems: problems.map(function (x) { return { rule: x.rule, ref: x.ref || refNo || '', expected: x.expected, entered: x.entered,
-                                                     kind: x.kind || '', message: x.message }; }),
+                                                     kind: x.kind || '', quick: x.quick || undefined, message: x.message }; }),
       message: problems.map(function (x) { return x.message; }).join(' ') +
                ' To save anyway, give the reason (at least 10 characters); it is recorded.' };
   }
@@ -24681,6 +24776,9 @@ function _o2cRefreshCostSheet(soNo) {
 function _o2cRefreshSafe(soNo) {
   /* A426 H3 — every caller runs this after its own writes; it reads ~12 tabs, then writes SOCostDetails. A fresh
      memo for its reads only (dropped at its write, and closed on return) cut a new order's receiving by a third. */
+  if (_MEMO_PER_SHEET && _ROWS_MEMO) {   // A429 — inside a save that keeps its own per-tab memo: that one already covers these reads
+    try { return _o2cRefreshCostSheet(soNo); } catch (e) { return null; }
+  }
   _ROWS_MEMO = {}; _MEMO_UNTIL_WRITE = true;
   try { return _o2cRefreshCostSheet(soNo); } catch (e) { return null; }
   finally { _ROWS_MEMO = null; _MEMO_UNTIL_WRITE = false; }
@@ -24769,7 +24867,13 @@ function _o2cInvoicePre(p, items, so, isNew, ibIv, kindOf) {
         message: 'This invoice bills ' + rev.toFixed(2) + ' before VAT, but ' + p.soNo + ' has ' + Math.max(0, total - billed).toFixed(2) + ' left of its ' + total.toFixed(2) + '.' });
     }
     Object.keys(out.plan.lines).forEach(function (k) { var d = out.plan.lines[k].lastDate || ''; if (d > goodsDate) goodsDate = d; });
-    if (out.plan.beyond.length) {
+    /* A429 (Neil, 14 Dec 2026) — goods not yet received are not billed without a delivery: no reason opens this.
+       Goods already received may still be billed with no delivery record, for a typed reason (invoiceWithoutDelivery). */
+    if (out.plan.beyond.length && !String(p.drNo || '').trim()) {
+      out.noDelivery = out.plan.beyond.map(function (x) {
+        return x.estimated + ' × ' + x.name + ' ' + (x.estimated === 1 ? 'has' : 'have') + ' not been received for ' + p.soNo + (x.eUnit > 0 ? '' : ' (and no PO gives a cost)');
+      }).join('; ') + '. Goods not yet received cannot be invoiced without a delivery: receive them and record the delivery first.';
+    } else if (out.plan.beyond.length) {
       var b = out.plan.beyond;
       out.problems.push({ rule: 'beyondReceived', ref: String(p.soNo), kind: 'text',
         expected: b.map(function (x) { return (x.qty - x.estimated) + ' × ' + x.name; }).join('; ') + ' on hand for this order',
@@ -24781,7 +24885,7 @@ function _o2cInvoicePre(p, items, so, isNew, ibIv, kindOf) {
     }
   }
   var dates = _o2cDateProblems('invoice', p, { ref: String(p.soNo || ''), soDate: so ? _o2cValidDay(so['Date']) : '', goodsDate: goodsDate });
-  out.refuse = dates.refuse;
+  out.refuse = out.noDelivery || dates.refuse;
   out.problems = out.problems.concat(dates.problems);
   return out;
 }
@@ -24906,8 +25010,11 @@ function getO2COrder(p) {
   _rows('InvoiceItems').forEach(function (r) { if (invs[String(r['INV No'])]) idx.add(billed, r['Item ID'], r['Item No'], r['Item Name'], r['Qty']); });
   put(billed, 'invoiced');
   _o2cLineExtras(soNo, lines, idx);
+  var _dl = null;
+  if (p && p.withDeliveries && isNew) { try { _dl = getDeliveries({ soNo: soNo }); } catch (e) { _dl = null; } }
   return { success: true, soNo: soNo, orderWay: isNew ? 'new' : 'legacy', o2c: _o2cOn(), lines: lines,
            status: isNew ? _o2cSOStatus(so, _o2cOrderFacts()) : String(so['Status'] || ''),
+           deliveries: _dl ? _dl.data : undefined, receivers: _dl ? _dl.receivers : undefined,   // A429 — the order sheet in one read
            cost: isNew ? _o2cOrderCost(soNo) : null,
            receipts: _rows('O2CReceipts').filter(function (r) { return String(r['SO No']) === soNo; }).map(function (r) {
              return { mrNo: String(r['MR No']), poNo: String(r['PO No']), date: _dateStr(r['Date']), currency: String(r['Currency'] || ''),
@@ -25324,7 +25431,12 @@ function createDelivery(p) {
   if (block) return block;
   drNo = _o2cWriteDelivery(soNo, drNo, _o2cValidDay(p.date) || _dateStr(_now()), p.receivedBy, cost, p.notes, String(p.actorName || ''), parsed.lines);
   _refStore('createDelivery', p.clientRef, drNo);
-  return { success: true, drNo: drNo, refNo: drNo, soNo: soNo,
+  /* A429 — the answer carries the order as it now stands (its lines, cost and deliveries), so the order sheet
+     redraws without a second trip. Left out if it cannot be read: the page then reads it as before. */
+  var after = null;
+  _memoSettle();   // every write of this save is done: what follows only reads, each tab once
+  try { after = getO2COrder({ soNo: soNo, withDeliveries: 1 }); } catch (e) { after = null; }
+  return { success: true, drNo: drNo, refNo: drNo, soNo: soNo, order: after && after.success ? after : undefined,
            message: 'Delivery ' + drNo + ' recorded. Attach the signed receipt to it before invoicing.' };
 }
 
@@ -25384,6 +25496,16 @@ function _o2cInvoiceDelivery(p, soNo, hasGoods) {
   var out = { refuse: '', problems: [], gaps: null };
   var dr = String(p.drNo || '').trim();
   if (!dr) {
+    if (hasGoods) {   // A429 — a delivery waiting to be billed is the one to pick (the page used to save before its list had loaded)
+      var open = _o2cRowsIf('Deliveries').filter(function (x) {
+        return String(x['SO No']) === String(soNo) && _o2cDeliveryLive(x) && !_o2cDeliveryInvoices(x['DR No']).length;
+      }).map(function (x) { return String(x['DR No']); });
+      if (open.length) {
+        out.refuse = (open.length === 1 ? 'Delivery ' + open[0] + ' of ' + soNo + ' is' : 'Deliveries ' + open.join(', ') + ' of ' + soNo + ' are') +
+                     ' not billed yet. Pick the delivery this invoice bills.';
+        return out;
+      }
+    }
     if (hasGoods) out.problems.push({ rule: 'invoiceWithoutDelivery', ref: soNo, kind: 'text', expected: 'a delivery of ' + soNo, entered: 'none',
       message: 'This invoice bills goods of ' + soNo + ' without a delivery record.' });
     return out;
@@ -26497,6 +26619,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A429 ORDER TO COLLECTION, AFTER THE ROUND 4 TEST ON 207 (208; A327 takes 209 or later). The live test of 14 Dec on version 207, checked against the code and the harness, and Neil's four answers the same day (A an order DATED on or after the cutover is a new order; B goods not received are never billed without a delivery; C one cheque over several invoices is one tap; D an unusual order date is one question). ACCURACY. _o2cMarkCreated: new way when the order is typed in on or after o2cStart OR dated on or after it (it was typed-in only: an order of 4 Jan 2027 entered in December stayed on the old way). _o2cSoAsks (createSalesOrder, updateSalesOrder, while o2c is on): a line with no quantity is refused; a ₱0 price on a new order answers needsConfirm zeroPrice (confirmZeroPrice); a date after today or more than _O2C_SO_BACK_DAYS (31) back answers needsConfirm soDate (confirmSoDate); an edit that keeps its date is not asked, and an order that already held a 0-quantity line still saves. _o2cInvoiceDelivery: a goods invoice that names no delivery is refused while a live delivery of the order is not yet billed (207 saved it in the gap before the page's delivery list loaded, leaving the delivery billable again). _o2cInvoicePre: with no delivery named, goods not yet received (plan.beyond) are a refusal, said before the document question; goods already received still take invoiceWithoutDelivery with a typed reason; with a delivery named, beyondReceived stays a reason. createInvoice's missing-document answer carries soNo and says where to attach on an old-way order. _sgDuplicatePayment: duplicateReference carries `quick` (a standard reason) when every earlier use is on ANOTHER receivable of the same client; _sgResolve and _o2cResolve pass `quick` through. _reasonFor: a page may send a reason WITH the first save and names the rules it showed in overrideRules; a problem outside them was never shown, so the reason does not cover it and the save asks again in full (no overrideRules = the reason window's answer, as before). SPEED (no change to what is written: tests/flow/o2c-round4.js runs a whole order with the memo on and off and compares every sheet). Per-tab read memo for the _O2C_EARLY_MEMO saves while o2c is on (_MEMO_PER_SHEET, _MEMO_DIRTY, _IN_SHEET): a tab the save does not write is read once for the whole call; a tab is read fresh after it is written (_sheet marks it; _append drops its memo after the row); an un-named handle (_ss outside _sheet) ends the memo, which is the A426 behaviour; _o2cRefreshSafe keeps the save's memo instead of opening its own. Harness: receiving 39 whole-tab reads to 28, invoice 36 to 27. getO2COrder({withDeliveries}) also returns the order's deliveries and receivers (one read for the order sheet, was two); createDelivery answers with `order` (the sheet shows the delivery with no read after the save); _stampMs puts the server's own time, _ms, on every object answer. No sheet, column or setting is added. Pages (Render): the order sheet (next steps with Deliver, deliveries above the lines, cost closed), the invoice waits for its deliveries, questions asked before the trip (flowPreAsk), saved-on-answer with lists re-read behind, EWT within the balance, one New Invoice and one Refresh, receiving newest first. Either order of release is safe: pages ask flowVersionAtLeast(208) before sending a reason ahead, and read the deliveries the old way when the order answer has none. REVERT: paste FlowAPI-before-A429 (207) and revert the merge (tag pre-a429); no sheet changes to undo.
 A428 ORDER TO COLLECTION, AFTER THE TEST ON 206 (207; A327 takes 208 or later). Neil's live test of 14 Dec and plan A428. _o2cShipStatusMaps: a receiving with no shipment link (recorded the old way, then the order moved) counts as arrived on its PO's one live shipment, else the order's only one; nothing is rewritten, two shipments with no PO are never guessed. _o2cLineExtras: shipped is never below received. getDeliveries returns receivers (_o2cReceivers: the names on the customer's live deliveries, then the client's contact persons) for the Received by list. previewInvoiceCost returns steps (each line's lots, shelf and estimate) so the invoice screen works the cost out as quantities change, with no second read. getCollections returns each collection's chequeNo (from DocMeta) so the collect form says a cheque was used before the save. Revert: paste FlowAPI-before-A428 (206) and revert the merge (tag pre-a428); no sheet changes.
 A427 ORDER-TO-COLLECTION FIXES (206; A327 takes 207 or later). The 13 Dec re-test, Neil's plan of 14 Dec. F1 one way to match an order's lines (_o2cLineIndex: Item ID, then item code, then name; an id learned by name is remembered; a repeated item is filled in turn) behind getO2COrder, the delivered/received counts, the delivery and PO checks and the order statuses: a hand-typed order line counted 0 received and every delivery asked "0 received". F2 previewInvoiceCost (a secured read, writes nothing): the invoice screen shows the cost the save will record. F4 a receivable is Paid when the centavos match (_arPaidCents). F5 an impossible yyyy-m-d date is refused on sales orders, POs and payment requests (_o2cBadDays, switch on only). F6 Neil's rule: a peso PO paid above its amount asks a reason (paidAbovePO) and the excess is never cost; a foreign PO paid in pesos counts all its pesos, the difference labelled (_o2cPOPaidSummary, the order's cost.payments). F8 an old-way invoice records what it really took (InvoiceStock) and a void puts back only that. E1 createReceiving collect: every question in one answer (asks), nothing written, one save with every answer. E2 deliverSameDay: the receiving records the delivery in the same save, every check first (_o2cWriteDelivery shared with createDelivery). getPurchaseOrders says orderWay. Revert: paste FlowAPI-before-A427 (205) and revert the merge (tag pre-a427); the only new tab, InvoiceStock, is ignored by 205.
 A426 ORDER TO COLLECTION, THE NEW WAY (205; A327 takes 206 or later). Neil, 12 Dec 2026: the order-to-collection brief, rewritten, with his 8 answers (books rule for FX; an unapproved PO is received with a reason; months close by themselves on the 10th and only the director reopens; due dates count from the day received; the cost sheet is a read-out for new orders; new way from 1 Jan 2027; the books engine stays off; outside payments director/admin). Everything sits behind FlowSettings o2c (only 'on' turns it on; blank = off, every save as 204) and new side tabs only (OrderMode, Deliveries, DeliveryItems, ShipmentLines/Meta, InvoiceLinks, InvoiceCost, CostAdjustments, Periods use, CollectionBatches, CustomerAdvances, O2CCleanups); _o2cRowsIf never creates a tab while it is off. Phase 0 order mode (setOrderMode, legacy by date); A receipt cost at the day's rate and first-in-first-out lots per order, beyond-received refused; B shipments (createShipment/voidShipment/deleteShipment, lines, forwarder), deliveries with the signed receipt (createDelivery/voidDelivery/getDeliveries), invoice from a delivery (drNo), getO2COrder per-line view; C computed statuses for new orders; D date rules, month lock (setPeriodLock/getPeriodLocks), due date from the day received (setInvoiceReceived, previewDueDates); E number rules; F approvals and payments (unapprovedPO reason, recordCashPurchase as an approved+paid PRF, foreign-currency request portions, overpaid shown apart); G collections (recordCollectionBatch, customer advances record/apply/void via 2100 Deposits); H director/admin delete an order whose invoices are all void, Month check checks 12-17, warnings stay until dismissed, memo-until-first-write so new-way saves read 34-37 tabs and old-way saves fewer than 204; section 6 clean-ups (previewCleanup/applyCleanup/undoCleanup/getCleanups: ₱0 receivings, missing and rule due dates, the December test records; stock preview only); o2c* settings are the director's only. Revert: switch o2c off, or paste FlowAPI-before-A426 (204) and revert the merge (tag pre-a426).

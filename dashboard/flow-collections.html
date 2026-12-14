@@ -19,7 +19,8 @@
           <div class="dpill"><span class="d" id="hbDay">—</span><span class="m" id="hbMon">&nbsp;</span></div>
           <div><div class="eyebrow">Receivables · Cash In</div><h1>Collections</h1><p>Every amount collected against a sales order's invoice. Filter by sales order, client, month or year.</p></div>
         </div>
-        <div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a class="btn btn-secondary" onclick="loadCollections()">&#8635; Refresh</a></div>
+        <!-- A429: one Refresh (the one on the list); the way to record a collection is said here, it lives on AR Aging -->
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;" id="colTop"><a class="btn btn-primary primary" id="colNewBtn" href="flow-ar-aging.html" title="Opens AR Aging: pick the invoice, then Collect">Record a collection</a></div>
       </div>
     <div class="flow-nav" id="flowNav"></div>
 
@@ -46,7 +47,7 @@
       </div>
       <div class="flow-actions" style="margin-top:0.5rem;">
         <button class="btn btn-sm btn-secondary" onclick="resetFilters()">Clear filters</button>
-        <button class="btn btn-sm btn-secondary" onclick="loadCollections()" style="margin-left:auto;">Refresh</button>
+        <button class="btn btn-sm btn-secondary" onclick="flowRefreshList(loadCollections)" style="margin-left:auto;">Refresh</button>
       </div>
     </div>
 

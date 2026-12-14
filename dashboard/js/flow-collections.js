@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', async () => {
      that same flag rather than adding a second test at the render site keeps ONE condition deciding
      whether the button exists; two would eventually disagree. */
   if (colViewer) colCanVoid = false;
+  if (colViewer) { const nb = document.getElementById('colNewBtn'); if (nb) nb.hidden = true; }   // A429 — management only looks
   ['fSO', 'fClient', 'fYear', 'fMonth'].forEach(id => document.getElementById(id).addEventListener('change', render));
   document.getElementById('fcList').addEventListener('click', (e) => { const b = e.target.closest('[data-ack]'); if (b) ackField(b); });
   loadField();
@@ -43,6 +44,9 @@ async function loadField() {
   let r;
   try { r = await postFlow('getFieldCollectionNotices', { includeRecent: true }); } catch (e) { return; }
   if (!r || !r.success) return;
+  /* A429 — the box is for something to act on. With nothing waiting and nothing acknowledged this week it is not
+     drawn at all (it sat on every visit saying "Nothing waiting"); a link straight to it still shows it. */
+  if (!r.items.length && !(r.recent || []).length && location.hash !== '#field') { box.hidden = true; return; }
   box.hidden = false;
   const canAck = FC_ACK_ROLES.indexOf(String(colSession.role || '').toLowerCase()) !== -1 && !colViewer;
   document.getElementById('fcMeta').textContent = r.items.length ? r.items.length + ' to acknowledge' : 'Nothing waiting';

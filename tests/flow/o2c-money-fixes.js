@@ -89,7 +89,9 @@ sec('F5 · impossible dates');
   r = so('SO-D2', '2027-01-15', { clientPoDate: '2026-02-30' });
   ok('  so is a client PO date of 30 Feb', !r.success && /2026-02-30/.test(r.message), r);
   r = so('SO-D3', '2027-01-15');
-  ok('  a real day saves', r.success, r);
+  ok('  a real day after today is asked once (A429)', !r.success && r.needsConfirm === 'soDate' && /after today/.test(r.message), r);
+  r = so('SO-D3', '2027-01-15', { confirmSoDate: true });
+  ok('  and saves on a yes', r.success, r);
   r = call(ctx, 'updateSalesOrder', Object.assign({ soNo: 'SO-D3', customer: 'ACME', date: '2027-02-29', items: JSON.stringify([{ itemNo: 'N/A', itemName: 'Hydraulic pump', qty: 1, price: 1000 }]) }, ADM));
   ok('  editing it to 29 Feb 2027 is refused', !r.success && /not a date/.test(r.message), r);
   r = call(ctx, 'createPurchaseOrder', Object.assign({ poNo: 'PO-D1', soNo: 'SO-D3', supplier: 'Pumps Inc', currency: 'PHP', date: '2027-13-45',

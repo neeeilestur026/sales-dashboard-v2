@@ -80,6 +80,12 @@ div.flow-empty > p:last-child { margin-bottom: 0; }
 .flow-modal .sub { font: 400 12.5px/1.5 var(--hx-text); color: var(--hx-ink-3); margin-bottom: 1rem; }
 .flow-modal .group-title { font: 700 11px/1.3 var(--hx-text); text-transform: none; letter-spacing: 0; color: var(--hx-ink-3); margin: 1rem 0 .4rem; }
 .flow-modal-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
+/* A429 — a form whose buttons never leave the screen: the heading and the buttons stay, the fields scroll between
+   them. (.flow-modal scrolled as one piece, so on a laptop Record sat below the fold of the collection form.) */
+.flow-modal.has-foot { display: flex; flex-direction: column; overflow: hidden; }
+.flow-modal.has-foot > * { flex: none; }
+.flow-modal.has-foot > .flow-modal-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px 4px; }
+.flow-modal.has-foot > .flow-modal-foot { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hx-hair); }
 /* A416 — the receiving choice: what is missing, as a short list under the sentence */
 .rc-choice-list { margin: -.5rem 0 0 1.1rem; padding: 0; font: 600 13px/1.5 var(--hx-text); color: var(--hx-ink); }
 .rc-choice-list li { margin: 2px 0; }
@@ -216,6 +222,18 @@ div.flow-empty > p:last-child { margin-bottom: 0; }
    no sideways scrolling). html:not(#_) lifts these over the Apple look's own .flow-table cell rules. */
 .o2c-next{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.25rem 0 .85rem}
 .o2c-next>span{font-size:12px;font-weight:600;color:var(--hx-ink-3,#6b7280);margin-right:.1rem}
+/* A429 — the sheet reads top down as the work is done; the cost is one line until it is opened */
+.o2c-reading,.o2c-way-note{font-size:12.5px;color:var(--hx-ink-3,#6b7280);margin:.25rem 0 .75rem}
+details.o2c-cost{margin-top:1.1rem;border-top:1px solid var(--hx-hair,#e5e7eb);padding-top:.6rem}
+details.o2c-cost>summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:.15rem .75rem;cursor:pointer;list-style:none;padding:.25rem 0;border-radius:var(--hx-r-sm,8px)}
+details.o2c-cost>summary::-webkit-details-marker{display:none}
+details.o2c-cost>summary .group-title{margin:0}
+details.o2c-cost>summary .group-title::before{content:'';display:inline-block;width:.42em;height:.42em;margin-right:.55em;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-.15em) rotate(-45deg);transition:transform 160ms ease-out}
+details.o2c-cost[open]>summary .group-title::before{transform:translateY(-.25em) rotate(45deg)}
+details.o2c-cost>summary:focus-visible{outline:2px solid var(--hx-navy,#1d4ed8);outline-offset:2px}
+details.o2c-cost[open]>summary{margin-bottom:.5rem}
+.o2c-cost-brief{font-size:12.5px;color:var(--hx-ink-3,#6b7280);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){details.o2c-cost>summary .group-title::before{transition:none}}
 @media (max-width:640px){
   html:not(#_) .flow-table.o2c-stack thead{display:none}
   html:not(#_) .flow-table.o2c-stack,html:not(#_) .flow-table.o2c-stack tbody,html:not(#_) .flow-table.o2c-stack tr{display:block;width:auto;min-width:0}

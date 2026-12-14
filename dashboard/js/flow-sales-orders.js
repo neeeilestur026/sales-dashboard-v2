@@ -258,7 +258,7 @@ function addRow(item) {
   }
   tr.innerHTML = `
     <td><input type="text" class="itemNo" list="soInvList" value="${item ? flowEsc(item.itemNo) : ''}" placeholder="Item No" style="width:38%;display:inline-block;" onfocus="soInvLoad()" oninput="soFillItem(this)">
-        <input type="text" class="itemName" value="${item ? flowEsc(item.itemName) : ''}" placeholder="Description" style="width:60%;display:inline-block;" oninput="soDescEdited(this)"></td>
+        <input type="text" class="itemName" list="soInvList" value="${item ? flowEsc(item.itemName) : ''}" placeholder="Description, or pick from stock" style="width:60%;display:inline-block;" onfocus="soInvLoad()" oninput="soDescPick(this)"></td>
     <td class="num"><input type="number" step="any" min="0" class="qty" value="${item ? flowNum(item.qty) : 0}" oninput="recalc()"></td>
     <td class="num"><input type="number" step="any" min="0" class="price" value="${item ? flowNum(item.price) : 0}" oninput="recalc()"></td>
     <td class="num lineTotal">0.00</td>
@@ -308,6 +308,30 @@ function collectItems() {
 }
 
 function soVal(id) { const e = document.getElementById(id); return e ? (e.value || '').trim() : ''; }
+
+/** A429 — what saving this order will be asked, in the server's own words (FlowAPI 208 _o2cSoAsks). `was`: the order
+ *  as the list holds it when this is an edit. → { refuse, confirms: [{ flag, title, ok, message }] } */
+const SO_BACK_DAYS = 31;
+function soO2cAsks(items, date, was, today) {
+  const out = { refuse: '', confirms: [] };
+  const label = (it, i) => { const n = String((it && (it.itemName || it.itemNo)) || '').trim(); return 'line ' + (i + 1) + (n && n !== 'N/A' ? ' (' + n.slice(0, 40) + ')' : ''); };
+  const zeroQ = [], zeroP = [];
+  (items || []).forEach((it, i) => { if (!(flowNum(it.qty) > 0)) zeroQ.push(label(it, i)); else if (!(flowNum(it.price) > 0)) zeroP.push(label(it, i)); });
+  const hadZero = !!was && (was.items || []).some(it => !(flowNum(it.qty) > 0));
+  if (zeroQ.length && !hadZero) { out.refuse = 'Enter a quantity above 0 on ' + zeroQ.join(', ') + ', or remove the line.'; return out; }
+  if (!was && zeroP.length) out.confirms.push({ flag: 'confirmZeroPrice', title: zeroP.length === 1 ? 'A line has no price' : 'Lines have no price', ok: 'Save as free of charge',
+    message: zeroP.join(', ').replace(/^l/, 'L') + (zeroP.length === 1 ? ' has' : ' have') + ' no price (₱0.00). Save ' + (zeroP.length === 1 ? 'it' : 'them') + ' as free of charge?' });
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : '';
+  const now = today || flowToday();
+  if (day && !(was && String(was.date || '').slice(0, 10) === day)) {
+    const back = new Date(now + 'T00:00:00Z'); back.setUTCDate(back.getUTCDate() - SO_BACK_DAYS);
+    if (day > now) out.confirms.push({ flag: 'confirmSoDate', title: 'The order is dated after today', ok: 'Save with this date',
+      message: 'This order is dated ' + flowDate(day) + ', after today. Deliveries, invoices and payments dated before it will each ask for a reason. Save it with this date?' });
+    else if (day < back.toISOString().slice(0, 10)) out.confirms.push({ flag: 'confirmSoDate', title: 'The order is dated over a month back', ok: 'Save with this date',
+      message: 'This order is dated ' + flowDate(day) + ', more than ' + SO_BACK_DAYS + ' days ago. Save it with this date?' });
+  }
+  return out;
+}
 
 /* A186 — how late their PO reached us, in whole days. Null when either date is missing, so the
    caller shows nothing rather than a confident "0 days". */
@@ -400,6 +424,19 @@ async function saveSO() {
   }
   const btn = document.getElementById('saveBtn');
   let soNo = document.getElementById('soNo').value;
+  /* A429 — the three things the new way of recording checks on an order (FlowAPI 208 _o2cSoAsks), said here before
+     the trip: a line with no quantity is refused, a ₱0 price and an unusual date are each one plain question. The
+     server asks again whatever this page decides. An edit keeps what the order already held (the server allows it). */
+  const soYes = {};
+  if (soO2c) {
+    const was = soNo ? soList.find(x => String(x.soNo) === String(soNo)) : null;
+    const ask = soO2cAsks(items, document.getElementById('date').value, was);
+    if (ask.refuse) { flowMsg('formMsg', ask.refuse, false); return; }
+    for (const q of ask.confirms) {
+      if (!await flowConfirm(q.message, { title: q.title, ok: q.ok, cancel: 'Go back' })) return;
+      soYes[q.flag] = true;
+    }
+  }
   /* A220 — the visible field is editable on an edit now, so it carries the number the user INTENDS,
      while the hidden field stays the lookup key for the record being edited. Reading only the hidden
      one (as before) would silently discard a rename. */
@@ -459,7 +496,17 @@ async function saveSO() {
       soOrigNo = renamed;
     }
     const act = soNo ? 'updateSalesOrder' : 'createSalesOrder';
+    Object.assign(payload, soYes);
     let res = await postFlow(act, payload);
+    /* A429 — the server's own question, when its day or its record differs from what this page saw */
+    for (let i = 0; i < 2 && res && !res.success && (res.needsConfirm === 'zeroPrice' || res.needsConfirm === 'soDate'); i++) {
+      const zero = res.needsConfirm === 'zeroPrice';
+      if (!await flowConfirm(res.message, { title: zero ? 'A line has no price' : 'Check the order date', ok: zero ? 'Save as free of charge' : 'Save with this date', cancel: 'Go back' })) {
+        flowMsg('formMsg', 'Not saved.', false); return;
+      }
+      payload[zero ? 'confirmZeroPrice' : 'confirmSoDate'] = true;
+      res = await postFlow(act, payload);
+    }
     // A331 — a customer not on the Clients list: a recorded reason, then the same payload again
     if (soSg) res = await flowWithReason(res, extra => postFlow(act, Object.assign({}, payload, extra)));
     if (!res.success) throw new Error(res.message);
@@ -607,7 +654,7 @@ function buildSOFilters() {
 /* A271 — the lines behind an order, and what each was priced at. Management asked for this: the
    list showed only an item COUNT, and the one place the lines existed was the edit form, which a
    viewer role cannot open at all. Read-only, so every role on this page can use it. */
-function soViewItems(no) {
+function soViewItems(no, focus) {
   const s = soList.find(x => String(x.soNo) === String(no));
   if (!s) return;
   const items = s.items || [];
@@ -643,7 +690,7 @@ function soViewItems(no) {
         <td class="num">${flowMoney(total, 'PHP')}</td></tr>${drift}</tbody></table>`;
   }
   document.getElementById('soItemsModal').classList.add('open');
-  if (soO2c) o2cOrderSheet(s);   // A426 — a new order's lines, cost and deliveries (flow-o2c-orders.js)
+  if (soO2c) o2cOrderSheet(s, { focus: focus || '' });   // A426 — a new order's lines, cost and deliveries (flow-o2c-orders.js)
 }
 
 function closeSoItems() { document.getElementById('soItemsModal').classList.remove('open'); }
@@ -746,7 +793,7 @@ function renderSOs() {
     <tr><td><button class="link-btn" style="font-weight:600;" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${flowEsc(s.soNo)}</button>${!soHasPO[String(s.soNo)] ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="No purchase order raised for this sales order yet">no PO</span>` : ''}${soO2c ? o2cWayTag(s.orderWay) : ''}</td><td>${flowEsc(s.quotationNo)}</td><td>${flowDate(s.date)}</td><td>${soReceivedCell(s)}</td><td>${flowEsc(s.customer)}</td>
     <td>${soIsNew(s) ? o2cSOStatus(s.status) : soStatusBadge(s.status)}</td><td>${(p => `<span class="flow-badge ${p.cls}" title="${flowEsc(p.title)}">${p.label}</span>`)(soProcessState(s.soNo))}${soDispatchBadge(s.soNo)}</td><td>${soTypeBadge(s.supplierType)}</td><td class="num">${flowMoney(s.total, 'PHP')}</td><td class="num">${soCogsCell(s)}</td><td><button class="link-btn" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${s.items.length}</button></td>
     <td style="white-space:nowrap;">${`<button class="link-btn" onclick='soEditCost("${flowEsc(s.soNo)}")'>${soViewer || soIsNew(s) ? 'View costs' : 'Costs'}</button>`}
-    <button class="link-btn" onclick='openDocsModal("Sales Order","${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Docs</button>${soIsNew(s) ? `<button class="link-btn" onclick='soViewItems("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;" title="Lines, cost and deliveries of this order">Deliveries</button>` : ''}${soViewer ? '' : `
+    <button class="link-btn" onclick='openDocsModal("Sales Order","${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Docs</button>${soIsNew(s) ? `<button class="link-btn" onclick='soViewItems("${flowEsc(s.soNo)}","deliveries")' style="margin-left:0.5rem;" title="This order’s deliveries: record one, attach its signed receipt">Deliveries</button>` : ''}${soViewer ? '' : `
     <button class="link-btn" onclick='editSO("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Edit</button>
     ${hxMayDelete() ? `<button class="link-btn del-btn" onclick='deleteSO("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Delete</button>` : ''}`}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -893,6 +940,15 @@ function soFillItem(input) {
 }
 /* Editing the description by hand takes off a stamp picked here: it may now be another product. A line that came with
    its id (from the quotation, or saved before) keeps it, as it always has. */
+/* A429 — the stock list opens under the description box too (the tester typed the name there and found no list).
+   Picking a stock line there fills both boxes, exactly as picking it under Item No does; anything else typed is a
+   description edit, as before. */
+function soDescPick(input) {
+  const picked = soInvByLabel && soInvByLabel[input.value.trim()];
+  const tr = input.closest('tr'), noInput = tr && tr.querySelector('.itemNo');
+  if (picked && input.value.trim() !== '__all' && noInput) { noInput.value = input.value.trim(); soFillItem(noInput); return; }
+  soDescEdited(input);
+}
 function soDescEdited(input) {
   const tr = input.closest('tr');
   if (tr && tr.dataset.picked === '1' && tr.dataset.itemId) delete tr.dataset.itemId;

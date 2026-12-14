@@ -333,10 +333,20 @@ async function saveInvoice() {
     if (payload.vatType === 'VAT-0' && zr) payload.zeroRatingRef = zr;
   }
   if (ivIsNew(ivCurrent) && ivDrNo) payload.drNo = ivDrNo;   // A426 — the delivery this invoice bills
-  btn.disabled = true; btn.textContent = 'Saving...';
+  /* A429 — never before the deliveries are in and one choice is made (the button is held too: ivDrGate) */
+  const hold = typeof ivDrHold === 'function' ? ivDrHold() : '';
+  if (hold) { flowMsg('formMsg', hold + '.', false); return; }
+  /* A429 — a question the page can see coming (the date, a delivery already billed) is asked now, so the first
+     trip is the save. The server still checks, and asks again for anything this did not show. */
+  const extra = {};
+  if (typeof ivPreProblems === 'function' && typeof flowPreAsk === 'function') {
+    const pre = await flowPreAsk(ivPreProblems(payload.date));
+    if (!pre) { flowMsg('formMsg', 'Invoice not issued.', false); return; }
+    Object.assign(extra, pre);
+  }
+  btn.dataset.saving = '1'; btn.disabled = true; btn.textContent = 'Saving...';
   try {
-    let res = await postFlow('createInvoice', payload);
-    const extra = {};
+    let res = await postFlow('createInvoice', Object.assign({}, payload, extra));
     /* Each answer goes back with the same payload (same clientRef); the server may ask its questions
        in any order, so answer whichever comes back until it saves, refuses, or the user stops. */
     for (let ask = 0; ask < 6 && !res.success; ask++) {
@@ -359,11 +369,21 @@ async function saveInvoice() {
         // recorded reason instead of a yes/no.
         const reason = await flowAskReason(res);
         if (!reason) { flowMsg('formMsg', 'Invoice not issued. ' + res.message, false); return; }
-        extra.overrideReason = reason;
+        extra.overrideReason = reason; delete extra.overrideRules;   // this answer was to everything the server listed
       } else if (res.missingDocs && res.drNo && ivIsNew(ivCurrent) && ivDrs.some(d => d.drNo === res.drNo && !d.signedOnFile)) {
         // A426 — the delivery's signed receipt is missing: open that delivery's Documents window
         flowMsg('formMsg', res.message + ' Attach it, then issue the invoice again.', false);
         ivDrAttach(res.drNo);
+        return;
+      } else if (res.missingDocs && !res.drNo && typeof openDocsModal === 'function') {
+        /* A429 — an order's own document is missing (the old way's signed receipt, since A195). The tester read
+           the refusal and could not find where to attach it: the message now carries the way there. */
+        const so = String(res.soNo || payload.soNo);
+        flowMsg('formMsg', res.message, false);
+        const box = document.getElementById('formMsg'), b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn btn-sm btn-secondary'; b.style.marginLeft = '.6rem'; b.textContent = 'Attach it';
+        b.onclick = () => openDocsModal('Sales Order', so, 'Sales Order ' + so);
+        if (box) box.appendChild(b);
         return;
       } else break;
       res = await postFlow('createInvoice', Object.assign({}, payload, extra));
@@ -371,10 +391,16 @@ async function saveInvoice() {
     if (!res.success) throw new Error(res.message);
     resetForm();                                           // A427 E4 — the reset used to hide the message it followed
     flowMsg('formMsg', `${res.message} (${res.invNo})`, true, /⚠/.test(res.message || '') ? { stay: true } : undefined);   // a warning to act on stays
-    await loadInventory();
-    await loadInvoices(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
+    /* A429 — the invoice is saved when the save answers, and the person is told then. The stock list and the
+       invoice list are read again behind that, together (they were read one after the other, the button held
+       until both were back: 7–8 s more on every invoice). */
+    Promise.all([loadInventory(), loadInvoices()]).catch(() => {}).then(() => { if (typeof flowRefreshKpis === 'function') flowRefreshKpis(); });
   } catch (e) { flowMsg('formMsg', e.message, false); }
-  finally { btn.disabled = false; btn.textContent = 'Issue Invoice & Deduct Inventory'; }
+  finally {
+    delete btn.dataset.saving;
+    btn.disabled = false; btn.textContent = 'Issue Invoice & Deduct Inventory';
+    if (typeof ivDrGate === 'function') ivDrGate();
+  }
 }
 
 function resetForm() {
