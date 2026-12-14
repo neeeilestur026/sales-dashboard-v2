@@ -13,7 +13,8 @@
  * - A376: both live in one corner, bottom right (along the bottom on a phone): the toasts stack above the snackbar, the
  *   newest nearest the corner; they come in from the right and leave the way they came.
  * - window.alert — becomes a toast, its tone read from its words, so the portal's 267 alerts stop stopping the page.
- *   confirm() and prompt() stay the browser's own: they ask a question and the page waits for the answer.
+ *   confirm() and prompt() stay the browser's own: they ask a question and the page waits for the answer. A428 adds
+ *   hxConfirm / hxPrompt, the portal's own question window, for the pages that move to it (they await the answer).
  *   A toast still up when the page navigates comes back on the next one (an alert before a redirect is not lost).
  * - Going offline shows a snackbar that stays until the connection is back; coming back is a toast.
  *
@@ -260,6 +261,70 @@
   var off = null;
   window.addEventListener('offline', function () { off = snackbar('You are offline. Changes will not save until the connection is back.', { sticky: true, tone: 'warn' }); });
   window.addEventListener('online', function () { if (off) { off.close(); off = null; } toast('Back online.', { tone: 'ok' }); });
+
+  /* ── A428 — the portal's own question window, for confirm() and prompt() ─────────────────────── */
+  /* The browser's confirm/prompt box names the website, not the portal, cannot say which button does what, and on a
+     phone looks like a system warning. hxConfirm and hxPrompt ask in the portal's window instead: a centred card on a
+     computer, a bottom sheet on a phone, named buttons, Esc and the backdrop cancel. Each returns a promise:
+     hxConfirm → true / false; hxPrompt → the text, or null when cancelled. Where <dialog> is missing, the browser's
+     own box answers, so a caller never waits for nothing. */
+  var askOpen = null;
+  function ask(kind, text, o) {
+    o = o || {};
+    var native = !window.HTMLDialogElement || typeof doc.createElement('dialog').showModal !== 'function';
+    if (native) {
+      if (kind === 'confirm') return Promise.resolve(window.confirm(String(text)));
+      var v = window.prompt(String(text), o.value == null ? '' : String(o.value));
+      return Promise.resolve(v == null ? null : v);
+    }
+    return new Promise(function (resolve) {
+      whenBody(function () {
+        if (askOpen) askOpen(kind === 'confirm' ? false : null);   // one question at a time: the older one is cancelled
+        var d = doc.createElement('dialog'), done = false, field = null;
+        d.className = 'hx-ask' + (o.danger ? ' hx-ask-danger' : '');
+        d.setAttribute('aria-labelledby', 'hxAskT');
+        var lines = String(text == null ? '' : text).split(/\n{2,}/);
+        var title = o.title || (lines.length > 1 ? lines.shift() : (kind === 'confirm' ? 'Are you sure?' : 'One more thing'));
+        d.innerHTML = '<form method="dialog" class="hx-ask-in"><h2 id="hxAskT" class="hx-ask-t">' + esc(title) + '</h2>' +
+          '<p class="hx-ask-m">' + esc(lines.join('\n\n')) + '</p>' +
+          (kind === 'prompt' ? (o.multiline ? '<textarea class="hx-ask-f" rows="3"></textarea>' : '<input class="hx-ask-f" type="text" autocomplete="off">') +
+            '<p class="hx-ask-e" role="alert" hidden></p>' : '') +
+          '<div class="hx-ask-b"><button type="button" class="hx-ask-no">' + esc(o.cancel || 'Cancel') + '</button>' +
+          '<button type="submit" class="hx-ask-ok">' + esc(o.ok || (kind === 'confirm' ? 'OK' : 'Save')) + '</button></div></form>';
+        doc.body.appendChild(d);
+        field = d.querySelector('.hx-ask-f');
+        if (field) { field.value = o.value == null ? '' : String(o.value); if (o.placeholder) field.placeholder = o.placeholder; if (o.maxLength) field.maxLength = o.maxLength; }
+        var back = doc.activeElement;
+        var finish = function (val) {
+          if (done) return; done = true; askOpen = null;
+          var bye = function () { try { d.close(); } catch (e) {} if (d.parentNode) d.parentNode.removeChild(d); try { if (back && back.focus) back.focus({ preventScroll: true }); } catch (e) {} };
+          if (still()) bye(); else { d.classList.add('hx-ask-out'); setTimeout(bye, 160); }
+          resolve(val);
+        };
+        askOpen = finish;
+        d.querySelector('.hx-ask-no').addEventListener('click', function () { finish(kind === 'confirm' ? false : null); });
+        d.addEventListener('cancel', function (e) { e.preventDefault(); finish(kind === 'confirm' ? false : null); });   // Esc
+        d.addEventListener('click', function (e) { if (e.target === d) finish(kind === 'confirm' ? false : null); });    // the backdrop
+        d.querySelector('form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          if (kind === 'confirm') return finish(true);
+          var v = field.value;
+          if (o.required && !String(v).trim()) {
+            var er = d.querySelector('.hx-ask-e'); er.textContent = o.required === true ? 'This is needed to go on.' : String(o.required); er.hidden = false;
+            field.focus(); return;
+          }
+          finish(v);
+        });
+        d.showModal();
+        setTimeout(function () { try { (field || d.querySelector(o.danger ? '.hx-ask-no' : '.hx-ask-ok')).focus(); if (field && field.select) field.select(); } catch (e) {} }, 30);
+      });
+    });
+  }
+  /** Ask yes or no. o = { title, ok: 'Void', cancel: 'Keep', danger: true }. Resolves true or false. */
+  window.hxConfirm = function (text, o) { return ask('confirm', text, o); };
+  /** Ask for a line of text. o = { title, value, placeholder, ok, cancel, required: true | 'what to say', multiline, maxLength }.
+   *  Resolves the text, or null when cancelled. */
+  window.hxPrompt = function (text, o) { return ask('prompt', text, o); };
 
   window.hxToast = toast;
   window.hxSnackbar = snackbar;

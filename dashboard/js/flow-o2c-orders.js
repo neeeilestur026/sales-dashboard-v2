@@ -15,7 +15,7 @@ function o2cRole() {
 }
 /** May this person do it here? The server checks the role again; this only stops offering what it would refuse.
  *  Management only looks on these pages (A231), whatever the server would let them record. */
-function o2cCan(roles) { return !flowIsViewerOnly() && roles.indexOf(o2cRole()) >= 0; }
+function o2cCan(roles) { return !flowIsViewerOnly() && !O2C.readOnly && roles.indexOf(o2cRole()) >= 0; }
 const O2C_RECORDERS = ['admin', 'director', 'management', 'accounting'];   // createDelivery / createShipment
 const O2C_VOIDERS = ['admin', 'director', 'accounting'];                  // voidDelivery
 
@@ -73,7 +73,9 @@ function o2cAskWhy(host, o) {
 
 /* ── sales orders: the order sheet ───────────────────────────────────────────────────────────────── */
 
-const O2C = { so: null, order: null, dels: [], form: false, ref: '', seq: 0 };
+/* A428 — readOnly: the director's Order recording page shows the sheet to read (and to move the order), never to
+   record on it. onMoved(soNo): that page's own refresh after a move (this page re-opens the order itself). */
+const O2C = { so: null, order: null, dels: [], form: false, ref: '', seq: 0, receivers: [], readOnly: false, onMoved: null };
 
 /** Called by soViewItems for every order while the switch is on. A new order gets its lines, cost and deliveries;
  *  an old one keeps the plain item list (and, for the director only, the move to the new way). */
@@ -99,6 +101,7 @@ async function o2cOrderLoad(seq) {
   if (seq !== O2C.seq) return;                       // the sheet moved on to another order meanwhile
   O2C.order = o && o.success ? o : null;
   O2C.dels = (d && d.success && d.data) || [];
+  O2C.receivers = (d && d.success && d.receivers) || [];   // A428 — who usually signs for this client (FlowAPI 207)
   o2cSheetRender(o && !o.success ? o.message : '');
 }
 
@@ -108,26 +111,41 @@ function o2cSheetRender(err) {
   const o = O2C.order;
   if (O2C.so.orderWay !== 'new') { host.innerHTML = o2cMoveHtml(O2C.so); return; }
   host.innerHTML = o2cMoveHtml(O2C.so) + (err ? `<p style="color:var(--hx-red);">${flowEsc(err)}</p>`
-    : o2cLinesHtml(o) + o2cCostHtml(o) + o2cDeliveriesHtml(O2C.dels, o));
+    : o2cNextHtml(o) + o2cLinesHtml(o) + o2cCostHtml(o) + o2cDeliveriesHtml(O2C.dels, o));
   const st = document.querySelector('#soItemsSub .o2c-st');   // the status follows a delivery just recorded
   if (st && o && o.status) st.outerHTML = o2cSOStatus(o.status);
+}
+
+/* A428 — one place for an order: the next steps open the page that records them with this order already picked.
+   Offered only where something is left to do, and only to the roles those pages let record (the server checks again). */
+const O2C_NEXT_ROLES = ['admin', 'accounting'];
+function o2cNextHtml(o) {
+  if (!o || !o.lines || !o.lines.length || !o2cCan(O2C_NEXT_ROLES)) return '';
+  const sum = k => o.lines.reduce((t, l) => t + flowNum(l[k]), 0), so = encodeURIComponent(String(O2C.so.soNo));
+  const steps = [];
+  if (sum('purchased') > sum('received') + 1e-9) steps.push(['flow-receiving.html?so=' + so, 'Receive', 'Goods bought but not yet received']);
+  if (sum('delivered') > sum('invoiced') + 1e-9) steps.push(['flow-invoices.html?so=' + so, 'Invoice', 'Delivered, not yet invoiced']);
+  if (sum('invoiced') > 1e-9 && o.status !== 'Paid') steps.push(['flow-ar-aging.html?so=' + so, 'Collect', 'Invoiced, not yet paid in full']);
+  if (!steps.length) return '';
+  return `<div class="o2c-next" role="group" aria-label="Next steps for this order"><span>Next</span>${steps.map((x, i) =>
+    `<a class="btn btn-sm ${i ? 'btn-secondary' : 'btn-primary primary'}" href="${x[0]}" title="${flowEsc(x[2])}">${x[1]}</a>`).join('')}</div>`;
 }
 
 /** Per line: how far each has got. Quantities, bar Collected, which is pesos (each invoice's collected share). */
 function o2cLinesHtml(o) {
   const lines = (o && o.lines) || [];
   if (!lines.length) return '<div class="group-title">Where each line is</div><p class="flow-empty">This order has no lines recorded.</p>';
-  const q = (v, of) => {
+  const q = (v, of, lab) => {
     const n = flowNum(v), over = n > flowNum(of) + 1e-9;
-    return `<td class="num"${!n ? ' style="color:var(--hx-ink-3);"' : over ? ` style="color:var(--hx-warn);" title="More than the ${o2cQty(of)} ordered"` : ''}>${o2cQty(n)}</td>`;
+    return `<td class="num" data-l="${lab}"${!n ? ' style="color:var(--hx-ink-3);"' : over ? ` style="color:var(--hx-warn);" title="More than the ${o2cQty(of)} ordered"` : ''}>${o2cQty(n)}</td>`;
   };
   return `<div class="group-title">Where each line is</div>
-    <div style="overflow-x:auto;"><table class="flow-table"><thead><tr><th>Item</th><th class="num">Ordered</th><th class="num">Purchased</th>
+    <div style="overflow-x:auto;"><table class="flow-table o2c-stack"><thead><tr><th>Item</th><th class="num">Ordered</th><th class="num">Purchased</th>
       <th class="num">Shipped</th><th class="num">Received</th><th class="num">Delivered</th><th class="num">Invoiced</th><th class="num">Collected</th></tr></thead>
     <tbody>${lines.map(l => `<tr><td><div style="font-weight:600;">${flowEsc(l.itemName || l.itemNo || '—')}</div>
         <div style="font-size:11.5px;color:var(--hx-ink-3);">${l.itemNo ? flowEsc(l.itemNo) + ' · ' : ''}${flowMoney(l.price, 'PHP')} each</div></td>
-      <td class="num">${o2cQty(l.ordered)}</td>${q(l.purchased, l.ordered)}${q(l.shipped, l.ordered)}${q(l.received, l.ordered)}${q(l.delivered, l.ordered)}${q(l.invoiced, l.ordered)}
-      <td class="num">${flowMoney(l.collected, 'PHP')}</td></tr>`).join('')}</tbody></table></div>`;
+      <td class="num" data-l="Ordered">${o2cQty(l.ordered)}</td>${q(l.purchased, l.ordered, 'Purchased')}${q(l.shipped, l.ordered, 'Shipped')}${q(l.received, l.ordered, 'Received')}${q(l.delivered, l.ordered, 'Delivered')}${q(l.invoiced, l.ordered, 'Invoiced')}
+      <td class="num" data-l="Collected">${flowMoney(l.collected, 'PHP')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 const O2C_RATE_FROM = { typed: 'entered at receiving', PO: 'the PO rate', PHP: '' };
@@ -194,7 +212,7 @@ function o2cDeliveriesHtml(dels, o) {
     <div id="o2cDelForm">${O2C.form ? o2cDeliveryFormHtml(o) : ''}</div>
     <div id="o2cDelMsg" class="flow-msg" style="display:none;"></div>`;
   if (!dels.length) return head + '<p class="flow-empty">No deliveries yet. Record one when goods leave for the client; its signed receipt is attached before it is invoiced.</p>';
-  return head + `<div style="overflow-x:auto;"><table class="flow-table"><thead><tr><th>Delivery receipt</th><th>Date</th><th>Received by</th>
+  return head + `<div style="overflow-x:auto;"><table class="flow-table o2c-stack"><thead><tr><th>Delivery receipt</th><th>Date</th><th>Received by</th>
       <th>What went</th><th class="num">Delivery cost</th><th>Signed receipt</th><th>Invoiced on</th><th></th></tr></thead>
     <tbody>${dels.map((d, i) => {
       const live = d.status !== 'Void', billed = (d.invoices || []).length > 0;
@@ -203,11 +221,11 @@ function o2cDeliveriesHtml(dels, o) {
         : `<button type="button" class="link-btn" onclick="o2cAttach(${i})">Documents</button>`;
       return `<tr data-i="${i}"${live ? '' : ' style="opacity:.6;"'}>
         <td><strong>${flowEsc(d.drNo)}</strong>${live ? '' : ` <span class="flow-badge" title="${flowEsc(d.voidReason || '')}">Void</span><div style="font-size:11.5px;color:var(--hx-ink-3);">${flowEsc(d.voidReason || '')}</div>`}</td>
-        <td>${flowEsc(flowDate(d.date))}</td><td>${flowEsc(d.receivedBy || '—')}</td>
-        <td>${(d.items || []).map(it => `${o2cQty(it.qty)} × ${flowEsc(it.itemName || it.itemNo)}`).join('<br>') || '—'}</td>
-        <td class="num">${flowNum(d.deliveryCost) ? flowMoney(d.deliveryCost, 'PHP') : '—'}</td>
-        <td style="white-space:nowrap;">${d.signedOnFile ? '<span class="flow-badge b-paid">On file</span>' : '<span class="flow-badge b-pending">Missing</span>'} ${docBtn}</td>
-        <td>${billed ? flowEsc(d.invoices.join(', ')) : '<span style="color:var(--hx-ink-3);">Not yet</span>'}</td>
+        <td data-l="Date">${flowEsc(flowDate(d.date))}</td><td data-l="Received by">${flowEsc(d.receivedBy || '—')}</td>
+        <td data-l="What went">${(d.items || []).map(it => `${o2cQty(it.qty)} × ${flowEsc(it.itemName || it.itemNo)}`).join('<br>') || '—'}</td>
+        <td class="num" data-l="Delivery cost">${flowNum(d.deliveryCost) ? flowMoney(d.deliveryCost, 'PHP') : '—'}</td>
+        <td style="white-space:nowrap;" data-l="Signed receipt">${d.signedOnFile ? '<span class="flow-badge b-paid">On file</span>' : '<span class="flow-badge b-pending">Missing</span>'} ${docBtn}</td>
+        <td data-l="Invoiced on">${billed ? flowEsc(d.invoices.join(', ')) : '<span style="color:var(--hx-ink-3);">Not yet</span>'}</td>
         <td>${canVoid && live && !billed ? `<button type="button" class="link-btn del-btn" onclick="o2cVoidDelivery(${i})">Void</button>` : ''}</td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
@@ -231,9 +249,12 @@ function o2cDeliveryFormHtml(o) {
     <div class="flow-form" style="margin-bottom:.25rem;">
       <div><label for="o2cDrNo">Delivery receipt no. <span style="font-weight:400;color:var(--hx-ink-3);">(blank: numbered DR-…)</span></label><input type="text" id="o2cDrNo" maxlength="40"></div>
       <div><label for="o2cDrDate">Delivered on *</label><input type="date" id="o2cDrDate" value="${flowToday()}"></div>
-      <div><label for="o2cDrBy">Received by *</label><input type="text" id="o2cDrBy" maxlength="120" placeholder="who signed for it at the client"></div>
+      <div><label for="o2cDrBy">Received by *</label><input type="text" id="o2cDrBy" maxlength="120" placeholder="who signed for it at the client" list="o2cDrByList" autocomplete="off">
+        <datalist id="o2cDrByList">${(O2C.receivers || []).map(n => `<option value="${flowEsc(n)}"></option>`).join('')}</datalist></div>
       <div><label for="o2cDrCost">Delivery cost (₱)</label><input type="number" id="o2cDrCost" min="0" step="any" placeholder="0.00"></div>
       <div class="full"><label for="o2cDrNotes">Notes</label><input type="text" id="o2cDrNotes" maxlength="300"></div>
+      <div class="full"><label for="o2cDrFile">Signed receipt <span style="font-weight:400;color:var(--hx-ink-3);">(optional: attach it now, or later)</span></label>
+        <input type="file" id="o2cDrFile" accept="application/pdf,image/*" style="font:inherit;font-size:13px;max-width:100%;"></div>
     </div>
     <div class="flow-actions" style="margin:.25rem 0 0;justify-content:flex-end;">
       <button type="button" class="btn btn-sm btn-secondary" onclick="o2cDeliveryForm(false)">Cancel</button>
@@ -270,15 +291,21 @@ async function o2cSaveDelivery() {
               notes: o2cVal('o2cDrNotes'), qty: Array.from(document.querySelectorAll('#o2cDelForm .o2cDq')).map(e => e.value) };
   const built = o2cDeliveryPayload(O2C.so.soNo, f, (O2C.order && O2C.order.lines) || [], O2C.ref || (O2C.ref = flowClientRef()));
   if (built.error) { flowMsg('o2cDelMsg', built.error, false); return; }
+  const fileEl = document.getElementById('o2cDrFile'), file = fileEl && fileEl.files && fileEl.files[0] ? fileEl.files[0] : null;
   if (btn) { btn.disabled = true; btn.textContent = 'Recording…'; }
   try {
     const res = await o2cSave('createDelivery', built.payload);
     if (!res.success) throw new Error(res.message);
+    let up = null;
+    if (file && res.drNo) {                          // A428 — the signed receipt with the delivery: one step fewer
+      if (btn && document.body.contains(btn)) btn.textContent = 'Attaching the signed receipt…';
+      up = await flowAttachFile('Delivery', res.drNo, 'delivered_client', file);
+    }
     O2C.form = false; O2C.ref = '';
     await o2cOrderLoad(O2C.seq);                     // postFlow cleared the cache: this reads the delivery back
-    flowMsg('o2cDelMsg', res.message, true);
+    flowMsg('o2cDelMsg', up ? flowReceiptSaid(res.message, up) : res.message, true, up && !up.ok ? { stay: true } : undefined);
     const at = () => O2C.dels.findIndex(d => d.drNo === res.drNo);   // looked up on the click: the list may have moved
-    if (at() >= 0 && typeof hxSnackbar === 'function') hxSnackbar('Delivery ' + res.drNo + ' recorded.', { action: 'Attach signed receipt', sticky: true, onAction: () => { if (at() >= 0) o2cAttach(at()); } });   // A427 E4 — the next step stays
+    if (!(up && up.ok) && at() >= 0 && typeof hxSnackbar === 'function') hxSnackbar('Delivery ' + res.drNo + ' recorded.', { action: 'Attach signed receipt', sticky: true, onAction: () => { if (at() >= 0) o2cAttach(at()); } });   // A427 E4 — the next step stays
     if (typeof loadSOs === 'function') loadSOs();    // its status in the list moves with it
   } catch (e) {
     flowMsg('o2cDelMsg', e.message, false);
@@ -347,8 +374,11 @@ async function o2cMove(mode) {
   try {
     const res = await postFlow('setOrderMode', { soNo, mode, note: o2cVal('o2cMoveNote') });
     if (!res.success) throw new Error(res.message);
-    if (typeof loadSOs === 'function') await loadSOs();
-    if (typeof soViewItems === 'function') soViewItems(soNo);   // the sheet changes shape with the way
+    if (typeof O2C.onMoved === 'function') await O2C.onMoved(soNo, res);   // A428 — the Order recording page
+    else {
+      if (typeof loadSOs === 'function') await loadSOs();
+      if (typeof soViewItems === 'function') soViewItems(soNo);   // the sheet changes shape with the way
+    }
     flowMsg('o2cMoveMsg', res.message, true);
   } catch (e) {
     flowMsg('o2cMoveMsg', e.message, false);

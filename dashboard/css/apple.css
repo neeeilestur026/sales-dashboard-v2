@@ -349,4 +349,20 @@ html[data-skin="ledger"][data-look="apple"] .em-hero .btn { color: var(--a-ink-o
 }
 html[data-skin="ledger"][data-look="apple"][data-motion="off"] .a-side { transition: none; }
 
+  /* A428 — the order pages (POs, Receiving, Invoices, Receivables, Shipments): on a computer, where the left menu already
+     says where you are, the six-step strip goes and the four figure cards become one quiet line, so the form and the list
+     sit at the top. Phones and the Classic look keep them as they were. */
+  @media (min-width: 900px) {
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen:has(.kpi-row.o2c-top) .stepper { display: none; }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 0; margin: 0 0 14px; }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi { display: flex; align-items: baseline; gap: 6px; padding: 0 16px; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; grid-column: auto; }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi:first-child { padding-left: 0; }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi + .kpi { border-left: 1px solid var(--hx-hair); }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi::before,
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .chip,
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .d { display: none; }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .top { display: contents; }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .l { order: 2; font-size: 12px; font-weight: 500; color: var(--hx-ink-3); }
+    html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .v { order: 1; margin: 0; font-size: 15px; line-height: 1.3; color: var(--hx-ink); }
+  }
 }

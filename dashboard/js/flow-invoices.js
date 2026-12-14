@@ -62,6 +62,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   await Promise.all([loadSOOptions(), loadInventory()]);
   await loadInvoices(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   hxDeepLink(() => flowOpenNew('loadSO'));   // A378 — the phone app's + button
+  flowKeepFresh(loadInvoices);                     // A428 — read again on coming back after a minute
+  if (!ivViewer) flowOrderLink(soNo => {           // A428 — "Invoice" on the order sheet
+    const sel = document.getElementById('loadSO');
+    flowOpenNew('loadSO');
+    sel.value = soNo;
+    if (sel.value !== soNo) return soNo + ' is not in the list of orders to invoice.';
+    loadFromSO();
+    return '';
+  });
 });
 
 async function loadSOOptions() {
@@ -265,6 +274,8 @@ const IV_COST_SRC = { order: 'this order’s receiving', stock: 'stock on the sh
 function ivCostLine(i, qty) {
   if (!ivIsNew(ivCurrent) || !ivCostPv || ivCostPv.failed || ivCostPv.soNo !== ivCurrent.soNo) return null;
   if (ivCostPv.waiting) return { cost: qty * landedFor(ivCurrent.items[i]), unit: 0, label: '', pending: true };   // the first answer is on its way
+  const local = typeof ivCostLocal === 'function' ? ivCostLocal() : null;   // A428 — FlowAPI 207: worked out here, at once
+  if (local && local[i]) return { cost: flowNum(local[i].cost), unit: flowNum(local[i].unit), label: IV_COST_SRC[local[i].source] || '', pending: false };
   const l = (ivCostPv.lines || [])[i];
   if (!l) return null;
   if (Math.abs(flowNum(l.qty) - qty) > 1e-9) return { cost: qty * flowNum(l.unit), unit: flowNum(l.unit), label: '', pending: true };
@@ -304,7 +315,7 @@ async function saveInvoice() {
   // A145: warn before issuing lines with no landed cost — they book COGS 0 (100% gross profit).
   const noCostLines = items.filter(it => flowNum(it.qty) > 0 && !(landedFor(it) > 0)).length;
   if (noCostLines > 0 &&
-      !confirm(`${noCostLines} item(s) have no landed cost — their COGS will be ₱0 (full gross profit). This usually means the goods aren't received yet. Issue the invoice anyway?`)) {
+      !await flowConfirm(`${noCostLines} item(s) have no landed cost — their COGS will be ₱0 (full gross profit). This usually means the goods aren't received yet.`, { title: 'Issue the invoice anyway?', ok: 'Issue it' })) {
     return;
   }
   const btn = document.getElementById('saveBtn');
@@ -331,11 +342,11 @@ async function saveInvoice() {
     for (let ask = 0; ask < 6 && !res.success; ask++) {
       if (res.needsConfirm === 'shortStock') {
         // A158: issuing more than is on hand — stock clamps at zero and the shortfall is untracked.
-        if (!confirm(res.message)) { flowMsg('formMsg', 'Invoice cancelled — check the stock first.', false); return; }
+        if (!await flowConfirm(res.message, { title: 'More than is in stock', ok: 'Issue it' })) { flowMsg('formMsg', 'Invoice cancelled — check the stock first.', false); return; }
         extra.confirmShort = true;
       } else if (res.needsConfirm === 'alreadyInvoiced') {
         // A158: the sales order already carries an invoice — a second one bills the customer twice.
-        if (!confirm(res.message)) { flowMsg('formMsg', 'Invoice cancelled.', false); return; }
+        if (!await flowConfirm(res.message, { title: 'This order is already invoiced', ok: 'Invoice again' })) { flowMsg('formMsg', 'Invoice cancelled.', false); return; }
         extra.confirmReinvoice = true;
       } else if (res.needsItem && res.needsItem.length && typeof ipPick === 'function') {
         /* A387 — the server would not guess which stock row a line is, and saved nothing. Ask, then send the
@@ -420,10 +431,9 @@ async function loadInvoices() {
    number already in use (case-insensitively) and refuses outright while a commission claim is in
    flight — so this asks, then reports exactly what moved. */
 async function renameInvoiceAction(invNo) {
-  const next = prompt(
-    `Invoice number for this record?\n\nCurrently: ${invNo}\n\n`
-    + 'Everything that points at this invoice moves with it — the receivable, its collections, the\n'
-    + 'line items, filed documents and the journal entry.', invNo);
+  const next = await flowPrompt(`Currently: ${invNo}\n\n`
+    + 'Everything that points at this invoice moves with it: the receivable, its collections, the '
+    + 'line items, filed documents and the journal entry.', { title: 'Invoice number for this record', value: invNo, ok: 'Rename', required: 'An invoice number is required.' });
   if (next === null) return;
   const newInvNo = String(next).trim();
   if (!newInvNo) { alert('An invoice number is required.'); return; }
@@ -433,7 +443,7 @@ async function renameInvoiceAction(invNo) {
     /* Documents filed against the invoice get their own confirm from the server, so the person
        renaming is told what follows the number before it moves. */
     if (res && !res.success && res.needsConfirm === 'renameDocs') {
-      if (!confirm(res.message)) return;
+      if (!await flowConfirm(res.message, { title: 'Rename its documents too', ok: 'Rename' })) return;
       res = await postFlow('renameInvoice', { invNo, newInvNo, confirmDocs: 'true' });
     }
     if (!res || !res.success) throw new Error((res && res.message) || 'Could not rename this invoice.');
@@ -446,7 +456,8 @@ async function renameInvoiceAction(invNo) {
    because that payment has to be dealt with first. Puts the stock back, removes the receivable it
    raised and clears its journal, so the sale stops counting in revenue and COGS. */
 async function voidInvoiceAction(invNo) {
-  const reason = prompt(`Void invoice ${invNo}?\n\nStock is restored, the receivable is removed and the journal is cleared. The invoice is kept, marked voided.\n\nReason:`, '');
+  const reason = await flowPrompt('Stock is restored, the receivable is removed and the journal is cleared. The invoice is kept, marked voided.',
+    { title: `Void invoice ${invNo}?`, ok: 'Void', danger: true, placeholder: 'Reason (required)', required: 'A reason is required to void an invoice.' });
   if (reason === null) return;
   if (!reason.trim()) { alert('A reason is required to void an invoice.'); return; }
   try {
@@ -529,7 +540,7 @@ async function vatRepairApply() {
   if (!picked.length) { flowMsg('vrMsg', 'Tick the invoices to repair.', false); return; }
   const amb = picked.filter(r => r.ambiguous);
   const total = picked.reduce((s, r) => s + flowNum(r.imputedVat), 0);
-  if (!confirm(`Repair ${picked.length} invoice(s)?\n\nTheir receivables rise by ${flowMoney(total, 'PHP')} in total, the VAT is stamped on each invoice, and each journal entry is corrected.\n\nThis IMPUTES the rate — these invoices never recorded one.${
+  if (!await flowConfirm(`Repair ${picked.length} invoice(s)?\n\nTheir receivables rise by ${flowMoney(total, 'PHP')} in total, the VAT is stamped on each invoice, and each journal entry is corrected.\n\nThis IMPUTES the rate — these invoices never recorded one.${
       amb.length ? `\n\n${amb.length} of them need confirming: ${amb.map(r => r.invNo).join(', ')}.` : ''}`)) return;
   const btn = document.getElementById('vrApplyBtn');
   btn.disabled = true; btn.textContent = 'Repairing…';

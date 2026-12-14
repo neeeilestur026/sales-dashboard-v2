@@ -1,6 +1,8 @@
 /* flow-receiving-o2c.js — A427 · receiving in one save (FlowAPI 206).
 
-   Fetched by flow-receiving.js only once the backend says 206, so an older backend keeps the page exactly as it was.
+   A428: loaded with the page (flow-receiving.html). It was fetched once the backend said 206, so a Receive pressed
+   before that read came back got the old pop-ups. The save still asks for the checklist only on 206 or later
+   (rcO2cReady), so an older backend keeps the page exactly as it was.
    It uses the page's own state (rcCurrent, rcO2c) and helpers (flowEsc, flowNum, flowMsg).
 
    E1. ONE CHECKLIST. The save is sent with `collect`, and the server answers every question it has at once (asks):
@@ -11,6 +13,9 @@
    E2. DELIVERED THE SAME DAY. On a new-way order, a switch under the date records the delivery to the client in the
        same save (delivery receipt no., blank = numbered, and who received it). The signed receipt is still attached
        to the delivery before invoicing. */
+
+/** FlowAPI 206 or later (the version read is shared with the rest of the page, so this is one read at most). */
+function rcO2cReady() { return typeof flowVersionAtLeast === 'function' ? flowVersionAtLeast(206).catch(() => false) : Promise.resolve(false); }
 
 /** Injected once, on the A344 tokens. The switch answers on press; motion is a 200 ms ease-out, none when reduced. */
 function rcO2cStyle() {
@@ -27,6 +32,7 @@ function rcO2cStyle() {
     '.rc-sw:focus-visible{outline:2px solid var(--hx-navy-line);outline-offset:4px;border-radius:8px}' +
     '.rc-same-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem .75rem}' +
     '.rc-same[hidden],.rc-same-f[hidden]{display:none}' +   /* display:grid would beat the hidden attribute (the A416 trap) */
+    '.rc-opt{font-weight:400;color:var(--hx-ink-3)}.rc-same-f input[type=file]{font:inherit;font-size:13px;max-width:100%}' +   /* A428 */
     '.rc-ck{display:grid;gap:10px;margin:.6rem 0 .2rem;max-height:min(60vh,520px);overflow:auto}' +
     '.rc-ck-item{border:1px solid var(--hx-hair-2);border-radius:var(--hx-r-md,10px);padding:.65rem .75rem}' +
     '.rc-ck-item>b{display:block;font-size:13.5px;margin-bottom:.2rem}.rc-ck-item p{margin:0 0 .45rem;font-size:12.5px;color:var(--hx-ink-2,var(--hx-ink-3))}' +
@@ -51,20 +57,38 @@ function rcSameDayShow(p) {
         <span><b>Delivered to the client the same day</b><small>Records the delivery with this receiving, in one save.</small></span><span class="t" aria-hidden="true"></span></button>
       <div class="rc-same-f" id="rcSameFields" hidden>
         <div><label for="rcSameDr">Delivery receipt no.</label><input type="text" id="rcSameDr" maxlength="40" placeholder="Blank = numbered for you"></div>
-        <div><label for="rcSameBy">Received by</label><input type="text" id="rcSameBy" maxlength="120" placeholder="Name at the client's site"></div>
+        <div><label for="rcSameBy">Received by</label><input type="text" id="rcSameBy" maxlength="120" placeholder="Name at the client's site" list="rcSameByList" autocomplete="off"><datalist id="rcSameByList"></datalist></div>
+        <div><label for="rcSameFile">Signed receipt <span class="rc-opt">(optional)</span></label><input type="file" id="rcSameFile" accept="application/pdf,image/*"></div>
       </div>`;
     const date = document.getElementById('date'), cell = date && typeof date.closest === 'function' ? date.closest('div') : null;
     if (cell && cell.parentNode) cell.parentNode.insertBefore(box, cell.nextSibling);
   }
   box.hidden = !on;
   rcSameDaySet(false);
+  if (on && p.soNo) rcSameDayReceivers(String(p.soNo));
+}
+/** A428 — who usually signs for this client (FlowAPI 207 sends it with the order's deliveries): offered, never forced. */
+async function rcSameDayReceivers(soNo) {
+  const list = document.getElementById('rcSameByList');
+  if (!list) return;
+  list.innerHTML = '';
+  let r = null;
+  try { r = await fetchFlow('getDeliveries', { soNo }); } catch (e) { return; }
+  if (!rcCurrent || String(rcCurrent.soNo || '') !== soNo) return;   // another PO was picked meanwhile
+  list.innerHTML = ((r && r.receivers) || []).map(n => `<option value="${flowEsc(n)}"></option>`).join('');
+}
+/** A428 — the signed receipt picked with the same-day delivery, if any (it goes up once the save has its DR No). */
+function rcSameDayFile() {
+  const box = document.getElementById('rcSameBlock'), sw = document.getElementById('rcSameDay'), f = document.getElementById('rcSameFile');
+  if (!box || box.hidden || !sw || sw.getAttribute('aria-checked') !== 'true' || !f || !f.files || !f.files.length) return null;
+  return f.files[0];
 }
 function rcSameDaySet(v) {
   const sw = document.getElementById('rcSameDay'), f = document.getElementById('rcSameFields');
   if (!sw) return;
   sw.setAttribute('aria-checked', v ? 'true' : 'false');
   if (f) f.hidden = !v;
-  if (!v) ['rcSameDr', 'rcSameBy'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  if (!v) ['rcSameDr', 'rcSameBy', 'rcSameFile'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
 }
 function rcSameDayToggle() {
   const sw = document.getElementById('rcSameDay');
@@ -90,8 +114,9 @@ function rcChecklist(asks, prev) {
   return new Promise(resolve => {
     const before = document.activeElement;
     const item = (a, i) => {
-      const head = (t) => `<div class="rc-ck-item todo" data-k="${esc(a.kind)}"><b>${esc(t)}</b><p>${esc(a.message || '')}</p>`;
-      if (a.kind === 'docs') return head((a.docs || []).length === 1 ? 'A document is missing' : (a.docs || []).length + ' documents are missing') +
+      // A428 — the documents are named once, in the list under the title (the sentence named them a second time)
+      const head = (t, quiet) => `<div class="rc-ck-item todo" data-k="${esc(a.kind)}"><b>${esc(t)}</b>${quiet ? '' : `<p>${esc(a.message || '')}</p>`}`;
+      if (a.kind === 'docs') return head((a.docs || []).length === 1 ? 'A document is missing' : (a.docs || []).length + ' documents are missing', true) +
         `<small>${(a.docs || []).map(esc).join(' · ')}</small>
          <label><input type="radio" name="rcck-docs" value="attach"> Attach ${(a.docs || []).length === 1 ? 'it' : 'them'} now (nothing is received yet)</label>
          <label><input type="radio" name="rcck-docs" value="without"${was.confirmNoDocs ? ' checked' : ''}> Receive without ${(a.docs || []).length === 1 ? 'it' : 'them'}</label></div>`;

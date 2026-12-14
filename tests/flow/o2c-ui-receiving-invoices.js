@@ -30,7 +30,8 @@ const path = require('path');
 const { page } = require('./pageload');
 
 const D = path.join(__dirname, '..', '..', 'dashboard') + '/';
-const RC = fs.readFileSync(D + 'js/flow-receiving.js', 'utf8');
+// A428 — flow-receiving.html loads flow-receiving-o2c.js itself, right after flow-receiving.js (it was fetched lazily)
+const RC = fs.readFileSync(D + 'js/flow-receiving.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-receiving-o2c.js', 'utf8');
 const IV = fs.readFileSync(D + 'js/flow-invoices.js', 'utf8');
 
 let FAIL = 0, N = 0;
@@ -140,7 +141,7 @@ function boot(html, src, session, srv) {
     await t.run('saveReceiving()');
     const sent = t.posts('createReceiving');
     ok('saving sends what it sent before: the rate, no shipment, no reason', sent.length === 1 && sent[0].receiptRate === 56.2 && !('shipmentId' in sent[0]) && !('overrideReason' in sent[0]), sent);
-    ok('  and flow-reason.js was never fetched', t.ctx.__libs.filter(u => u !== 'js/flow-receiving-o2c.js').length === 0, t.ctx.__libs);   // A427: 206 brings its own module
+    ok('  and flow-reason.js was never fetched', t.ctx.__libs.length === 0, t.ctx.__libs);   // A428: the module is on the page
   }
 
   sec('R2 · receiving, switch on: the rate of a new order\'s foreign PO');
@@ -218,7 +219,7 @@ function boot(html, src, session, srv) {
     const t = await rcSave([NEEDS_SHIP, NEEDS_REASON]);
     t.choose('shp:SHP-0007'); await t.saving;
     const sent = t.posts('createReceiving');
-    ok('flow-reason.js is fetched on first need', t.ctx.__libs.filter(u => u !== 'js/flow-receiving-o2c.js').join() === 'js/flow-reason.js', t.ctx.__libs);
+    ok('flow-reason.js is fetched on first need', t.ctx.__libs.join() === 'js/flow-reason.js', t.ctx.__libs);
     ok('  the shared reason dialog is asked with the server\'s problems', t.ctx.__asked.length === 1 && t.ctx.__asked[0].problems[0].rule === 'unapprovedPO');
     ok('  and the same receiving goes again with the reason, keeping the shipment and the clientRef', sent.length === 3 &&
        sent[2].overrideReason === 'PO approval is on its way from Neil' && sent[2].shipmentId === 'SHP-0007' && sent[2].clientRef === sent[0].clientRef, sent);
@@ -251,7 +252,7 @@ function boot(html, src, session, srv) {
   {
     const t = await rcCk({ confirmNoDocs: true, additional: true, shipmentId: 'SHP-0008', overrideReason: 'Director approved by phone' });
     const sent = t.posts('createReceiving');
-    ok('the module is fetched once the backend says 206', t.ctx.__libs.includes('js/flow-receiving-o2c.js'), t.ctx.__libs);
+    ok('the module is on the page, not fetched (A428: the checklist never waits for it)', !t.ctx.__libs.includes('js/flow-receiving-o2c.js') && t.run('typeof rcChecklist') === 'function', t.ctx.__libs);
     ok('the first save asks everything at once (collect)', sent[0] && sent[0].collect === true, sent[0]);
     ok('  all four questions reach ONE window', t.ctx.__ckSeen.length === 1 && t.ctx.__ckSeen[0].map(a => a.kind).join() === 'docs,alreadyReceived,shipment,reason', t.ctx.__ckSeen);
     ok('  and ONE more save carries every answer, same clientRef', sent.length === 2 && sent[1].confirmNoDocs === true && sent[1].additional === true &&

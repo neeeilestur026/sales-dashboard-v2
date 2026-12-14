@@ -53,6 +53,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadQuotationOptions();
   addRow();
   await loadSOs();
+  flowKeepFresh(loadSOs);
+  setTimeout(soInvLoad, 1500);                             // A428 — the item list for the lines, after the page draws                                  // A428 — read again on coming back after a minute
 });
 
 /* A331 — the VAT picker, the client suggestions, and the default from the client's record. */
@@ -255,8 +257,8 @@ function addRow(item) {
     if (flowNum(item.duration) > 0) tr.dataset.duration = flowNum(item.duration);
   }
   tr.innerHTML = `
-    <td><input type="text" class="itemNo" value="${item ? flowEsc(item.itemNo) : ''}" placeholder="Item No" style="width:38%;display:inline-block;">
-        <input type="text" class="itemName" value="${item ? flowEsc(item.itemName) : ''}" placeholder="Description" style="width:60%;display:inline-block;"></td>
+    <td><input type="text" class="itemNo" list="soInvList" value="${item ? flowEsc(item.itemNo) : ''}" placeholder="Item No" style="width:38%;display:inline-block;" onfocus="soInvLoad()" oninput="soFillItem(this)">
+        <input type="text" class="itemName" value="${item ? flowEsc(item.itemName) : ''}" placeholder="Description" style="width:60%;display:inline-block;" oninput="soDescEdited(this)"></td>
     <td class="num"><input type="number" step="any" min="0" class="qty" value="${item ? flowNum(item.qty) : 0}" oninput="recalc()"></td>
     <td class="num"><input type="number" step="any" min="0" class="price" value="${item ? flowNum(item.price) : 0}" oninput="recalc()"></td>
     <td class="num lineTotal">0.00</td>
@@ -483,8 +485,8 @@ async function soRename(oldNo, newNo) {
       }
       return r.soNo || newNo;
     }
-    if (r.needsConfirm === 'renameDocs') { if (!confirm(r.message)) return ''; opts.confirmDocs = true; continue; }
-    if (r.needsConfirm === 'demoRename') { if (!confirm(r.message)) return ''; opts.confirmDemo = true; continue; }
+    if (r.needsConfirm === 'renameDocs') { if (!await flowConfirm(r.message, { title: 'Rename its documents too', ok: 'Rename' })) return ''; opts.confirmDocs = true; continue; }
+    if (r.needsConfirm === 'demoRename') { if (!await flowConfirm(r.message, { title: 'Rename this order', ok: 'Rename' })) return ''; opts.confirmDemo = true; continue; }
     flowMsg('formMsg', r.message, false);
     return '';
   }
@@ -512,6 +514,7 @@ function resetForm() {
   // actually chose; pre-filling it invites accepting today's date without thinking, which is the
   // exact habit this feature exists to break.
   ['clientPoDate', 'poReceivedDate', 'clientPoNo'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  soClientPoShow(false);                                 // A428 — the Client PO No only when it differs
   const cf = document.getElementById('clientPoFile'); if (cf) cf.value = '';
   const cm = document.getElementById('clientPoMsg'); if (cm) cm.style.display = 'none';
   document.getElementById('itemRows').innerHTML = '';
@@ -781,6 +784,7 @@ function editSO(no) {
     if (e) e.value = flowDate(id === 'clientPoDate' ? s.clientPoDate : s.poReceivedDate) || '';
   });
   const cpn = document.getElementById('clientPoNo'); if (cpn) cpn.value = s.clientPoNo || '';   // A193
+  soClientPoShow(!!String(s.clientPoNo || '').trim());   // A428 — shown, ticked, when the order has one
   const cf = document.getElementById('clientPoFile'); if (cf) cf.value = '';
   const cm = document.getElementById('clientPoMsg'); if (cm) cm.style.display = 'none';
   document.getElementById('formTitle').textContent = 'Edit ' + s.soNo;
@@ -791,7 +795,7 @@ function editSO(no) {
 }
 
 async function deleteSO(no) {
-  if (!confirm('Delete sales order ' + no + '?')) return;
+  if (!await flowConfirm('It cannot be undone.', { title: 'Delete sales order ' + no + '?', ok: 'Delete', danger: true })) return;
   try {
     const res = await postFlow('deleteSalesOrder', { soNo: no });
     if (!res.success) throw new Error(res.message);
@@ -842,4 +846,66 @@ function soEditCost(no) {
   const records = soIsNew(s) || !!(cd && cd.readOnly);
   if (soViewer || records) { openSoCostEditor(prefill, null, records ? { readOnly: true, records: true } : { readOnly: true }); return; }
   openSoCostEditor(prefill, () => loadSOs());
+}
+
+
+/* A428 — the line's item picked from the stock list, as on the purchase order (A159): a pick stamps the item's permanent
+   id, so the order's lines meet their PO, receiving and delivery lines by id, not by a typed name. Keyed on a unique label,
+   because 92 items share the number 'N/A'. Typing freely still works: the stamp goes, and the line is matched by its
+   number (when one product uses it) or its name, as before. */
+let soInvByLabel = null, soInvAsked = null;
+function soInvLoad() {
+  if (soInvAsked) return soInvAsked;
+  soInvAsked = fetchFlow('getInventory').then(r => {
+    const inv = (r && r.data) || [], seen = {};
+    soInvByLabel = {};
+    const dl = document.getElementById('soInvList');
+    const html = inv.map(i => {
+      let label = `${i.itemNo} — ${i.description || ''}`.trim();
+      if (seen[label]) { seen[label]++; label += ` (${seen[label]})`; } else seen[label] = 1;
+      soInvByLabel[label] = i;
+      return `<option value="${flowEsc(label)}"></option>`;
+    }).join('');
+    if (dl) dl.innerHTML = html;
+    soInvByLabel.__all = inv;
+  }).catch(() => { soInvAsked = null; });
+  return soInvAsked;
+}
+function soFillItem(input) {
+  const tr = input.closest('tr');
+  if (!tr || !soInvByLabel) return;
+  const nameInput = tr.querySelector('.itemName');
+  const typed = input.value.trim();
+  const picked = soInvByLabel[typed];
+  if (picked && typed !== '__all') {
+    tr.dataset.itemId = picked.itemId || '';
+    tr.dataset.picked = '1';
+    input.value = picked.itemNo || '';
+    if (nameInput) nameInput.value = picked.description || '';
+    return;
+  }
+  delete tr.dataset.itemId; tr.dataset.picked = '1';
+  const hits = (soInvByLabel.__all || []).filter(x => String(x.itemNo).toLowerCase() === typed.toLowerCase());
+  if (hits.length === 1) {                       // a number only ONE product uses is unambiguous
+    tr.dataset.itemId = hits[0].itemId || '';
+    if (nameInput && !nameInput.value.trim()) nameInput.value = hits[0].description || '';
+  }
+}
+/* Editing the description by hand takes off a stamp picked here: it may now be another product. A line that came with
+   its id (from the quotation, or saved before) keeps it, as it always has. */
+function soDescEdited(input) {
+  const tr = input.closest('tr');
+  if (tr && tr.dataset.picked === '1' && tr.dataset.itemId) delete tr.dataset.itemId;
+}
+
+/** A428 — the Client PO No box shows only when ticked: the SO No is normally the client's PO number already (A193).
+ *  on: true/false sets it (form reset, an order opened); no argument follows the tick box. Unticking keeps what was typed
+ *  out of the save. */
+function soClientPoShow(on) {
+  const cb = document.getElementById('clientPoDiffers'), box = document.getElementById('clientPoNoBox');
+  if (!cb || !box) return;
+  if (typeof on === 'boolean') cb.checked = on;
+  box.hidden = !cb.checked;
+  if (!cb.checked) { const i = document.getElementById('clientPoNo'); if (i) i.value = ''; }
+  else if (typeof on !== 'boolean') { const i = document.getElementById('clientPoNo'); if (i) i.focus(); }
 }

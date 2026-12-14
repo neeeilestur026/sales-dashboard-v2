@@ -38,11 +38,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ex = [...document.querySelectorAll('#formCard p')].find(x => /^Purchase\/unit \(PHP\) = AP Paid/.test(x.textContent));
     if (ex) ex.textContent = ex.textContent.replace(/^[^.]*\./, 'Purchase/unit (PHP): what was paid by the day received, at the pesos paid; the rest at the PO price × the rate on the day received.');
   }                                // A426 — in the background; the PO pick re-reads it
-  /* A427 — FlowAPI 206: receiving in one save (one checklist; delivered the same day). An older backend: as before. */
-  flowVersionAtLeast(206).then(v => v && typeof loadLib === 'function' && loadLib('js/flow-receiving-o2c.js')).catch(() => {});
+  /* A427 — receiving in one save (one checklist; delivered the same day). A428: js/flow-receiving-o2c.js now comes
+     with the page. It was fetched after a version read, so a Receive pressed before that read came back still got the
+     old pop-ups one by one, and the same-day switch was missing (the 206 test). The save asks for the checklist only
+     on FlowAPI 206 or later (rcO2cReady below); an older backend gets today's questions. */
   await loadReceiving(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   hxDeepLink(() => flowOpenNew('loadPO'));   // A378 — the phone app's + button
+  if (!rcViewer) flowOrderLink(rcPickForOrder);   // A428 — "Receive" on the order sheet
+  flowKeepFresh(loadReceiving);
 });
+
+/** A428 — the order sheet's "Receive": the order's one PO waiting to be received is picked; with several, they are named. */
+function rcPickForOrder(soNo) {
+  const sel = document.getElementById('loadPO');
+  const mine = rcPOs.filter(p => String(p.soNo || '') === soNo && String(p.status || '') !== 'Rejected');
+  if (!mine.length) return 'No purchase order of ' + soNo + ' to receive.';
+  const open = mine.filter(p => !/already received/.test((Array.from(sel.options).find(o => o.value === p.poNo) || {}).textContent || ''));
+  const pick = open.length === 1 ? open[0] : (mine.length === 1 ? mine[0] : null);
+  flowOpenNew('loadPO');
+  if (!pick) return soNo + ' has ' + mine.length + ' purchase orders (' + mine.map(p => p.poNo).join(', ') + '): pick the one that arrived.';
+  sel.value = pick.poNo;
+  if (sel.value !== pick.poNo) return pick.poNo + ' is not in the list here.';
+  loadFromPO();
+  return '';
+}
 
 async function loadPOOptions() {
   try { const r = await fetchFlow('getPurchaseOrders'); rcPOs = (r && r.data) || []; }
@@ -333,8 +352,9 @@ async function saveReceiving() {
   if (_v('shipRelease')) payload.importReleaseDate = _v('shipRelease');
   if (_v('shipTin')) payload.supplierTin = _v('shipTin');
   if (_v('shipSi')) payload.siNo = _v('shipSi');
-  if (typeof rcChecklist === 'function') payload.collect = true;          // A427 E1 — every question in one answer
+  if (typeof rcChecklist === 'function' && await rcO2cReady()) payload.collect = true;   // A427 E1 — every question in one answer
   if (typeof rcSameDayPayload === 'function') Object.assign(payload, rcSameDayPayload());   // A427 E2
+  const sdFile = typeof rcSameDayFile === 'function' ? rcSameDayFile() : null;            // A428 — its signed receipt, sent after the save
   btn.disabled = true; btn.textContent = 'Saving...';
   try {
     let res = await postFlow('createReceiving', payload);
@@ -443,8 +463,14 @@ async function saveReceiving() {
     // A426 — an unapproved PO or a date rule: the recorded reason, then the same receiving (same clientRef)
     res = await rcWithReason(res, more => postFlow('createReceiving', Object.assign({}, payload, extra, more)));
     if (!res.success) throw new Error(res.message);
+    let said = res.message, stay = !!res.drNo;
+    if (res.drNo && sdFile) {                              // A428 — the signed receipt goes up with the delivery: one step fewer
+      btn.textContent = 'Attaching the signed receipt…';
+      const up = await flowAttachFile('Delivery', res.drNo, 'delivered_client', sdFile);
+      said = flowReceiptSaid(res.message, up); stay = !up.ok;
+    }
     resetForm();                                           // A427 E4 — the reset used to hide the message it followed
-    flowMsg('formMsg', `${res.message} (${res.mrNo})`, true, res.drNo ? { stay: true } : undefined);   // a next step stays
+    flowMsg('formMsg', `${said} (${res.mrNo})`, true, stay ? { stay: true } : undefined);   // a next step stays
     await Promise.all([loadAP(), loadReceiving()]);
   } catch (e) { flowMsg('formMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Receive & Update Inventory'; }

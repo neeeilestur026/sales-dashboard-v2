@@ -95,7 +95,7 @@ console.log('\n5 · the control sends the scope, and the unscoped button is gone
 ok('arBackfillLive exists', /async function arBackfillLive\(/.test(SRC));
 ok('  it sends invNos', /invNos: JSON\.stringify\(rows\.map\(v => String\(v\.invNo\)\)\)/.test(SRC));
 ok('  built from unagedLive, the same set the banner prints', /r\.unagedLive\.slice\(\)/.test(SRC));
-ok('  it confirms before writing', /if \(!confirm\(/.test(SRC));
+ok('  it confirms before writing', /if \(!(await flowConfirm|confirm)\(/.test(SRC));   // A428: the portal's own window
 ok('  the confirm names the total', /money\(r\.unagedLiveValue\)/.test(SRC));
 ok('  the button is limited to admin & accounting',
    /arSession\.role === 'admin' \|\| arSession\.role === 'accounting'/.test(SRC));

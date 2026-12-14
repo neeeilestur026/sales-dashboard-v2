@@ -39,6 +39,40 @@ function _flowCacheSet(key, data) {
   try { sessionStorage.setItem(_FLOW_CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), data })); }
   catch (e) { /* quota/private mode — run uncached */ }
 }
+/* A428 — the last figures read, kept for the tab's session (a save does not clear them, the 60 s cache does not expire
+   them) for the lists that are slow to read: shown greyed and labelled "as of …, updating" while the fresh read runs,
+   never used to fill a form or to save anything. */
+const _FLOW_LAST_PREFIX = 'flowLast:';
+const _FLOW_LAST_ACTIONS = { getARAging: 1, getShipments: 1 };
+function flowLastKnown(action, params) {
+  try {
+    const raw = sessionStorage.getItem(_FLOW_LAST_PREFIX + new URLSearchParams(Object.assign({ action }, params || {})).toString());
+    const obj = raw ? JSON.parse(raw) : null;
+    return obj && obj.data && obj.data.success ? obj : null;
+  } catch (e) { return null; }
+}
+/** Grey a list while it is the last-known copy, with "as of 10:42 · updating…" above it; stale=false puts it back. */
+function flowStale(containerId, t) {
+  const c = document.getElementById(containerId);
+  if (!c) return;
+  let note = document.getElementById(containerId + 'Stale');
+  if (!t) { if (!note) return; c.classList.remove('flow-is-stale'); c.removeAttribute('aria-busy'); note.remove(); return; }
+  if (!note) { note = document.createElement('div'); note.id = containerId + 'Stale'; note.className = 'flow-stale'; note.setAttribute('role', 'status'); c.parentNode.insertBefore(note, c); }
+  note.textContent = 'Last known, as of ' + new Date(t).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) + ' · updating…';
+  c.classList.add('flow-is-stale'); c.setAttribute('aria-busy', 'true');
+}
+/** A428 — a list's Refresh: past the 60 s cache, so it shows what is on the sheet now (it showed the cached copy). */
+function flowRefreshList(load) { _flowCacheClear(); return load(); }
+/** A428 — a list read again when its tab comes back after a minute or more away (the cache has expired by then). */
+function flowKeepFresh(load) {
+  let away = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { away = Date.now(); return; }
+    if (away && Date.now() - away >= 60000) { try { load(); } catch (e) { /* the list says its own error */ } }
+    away = 0;
+  });
+}
+
 function _flowCacheClear() {
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
@@ -81,6 +115,9 @@ async function fetchFlow(action, params = {}, opts = {}) {
            storage for 60s and survive navigation. It stays in memory for the call's lifetime;
            sealing that needs a role-aware projection on the server. */
         if (!opts.noStore) _flowCacheSet(q, data);
+        if (!opts.noStore && _FLOW_LAST_ACTIONS[action] && data && data.success) {   // A428
+          try { sessionStorage.setItem(_FLOW_LAST_PREFIX + q, JSON.stringify({ t: Date.now(), data })); } catch (e) { /* too big: no last-known copy */ }
+        }
         return data;
       } catch (e) {
         clearTimeout(timer);
@@ -692,6 +729,25 @@ function blobToBase64(blob) {
 }
 
 /** Read a File as a data URL (for item images / brochures). */
+/* A428 — one file onto one record, from a form that is not the Documents window (the signed receipt picked on the
+   delivery form). → { ok: true } or { ok: false, message }. Never throws: the record it follows is already saved, so a
+   failed upload only says "attach it again" rather than undoing anything. */
+async function flowAttachFile(module, refNo, docType, file) {
+  if (!file) return { ok: false, message: 'no file' };
+  if (file.size > FLOW_DOC_MAX_MB * 1024 * 1024) return { ok: false, message: `"${file.name}" is larger than ${FLOW_DOC_MAX_MB} MB` };
+  try {
+    const base64 = String(await fileToDataURL(file)).split(',')[1] || '';
+    const res = await postFlow('addDocument', { module, refNo, docType, fileName: file.name, fileBase64: base64, mimeType: file.type || 'application/octet-stream' });
+    return res && res.success ? { ok: true } : { ok: false, message: (res && res.message) || 'the upload was refused' };
+  } catch (e) { return { ok: false, message: e.message || 'the upload failed' }; }
+}
+/** A428 — a delivery's saved message once its signed receipt went up with it (or did not). */
+function flowReceiptSaid(message, up) {
+  const m = String(message || '');
+  if (up && up.ok) return m.replace(/[:.]?\s*attach the signed receipt to it before invoicing\.?/i, ', with its signed receipt.');
+  return m + ' The signed receipt did not upload (' + ((up && up.message) || 'unknown') + '): attach it again on the order sheet.';
+}
+
 function fileToDataURL(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -1729,6 +1785,24 @@ function flowEmpty(text, act) {
 
 /* A378 — ?new=1 (the phone app's + button): this page's entry form, open, in view, the cursor in its first field.
    Nothing happens where the person's role cannot see the form (its card is hidden). */
+/* A428 — ?so=… from the order sheet's next steps (Receive, Invoice, Collect): the page picks that order itself.
+   pick(soNo) does it and returns '' or the reason it could not, said in the page's form message. The parameter is
+   taken off the address, so a reload does not pick it again. */
+function flowOrderLink(pick, msgId) {
+  let so = '';
+  try { so = new URLSearchParams(location.search).get('so') || ''; } catch (e) { so = ''; }
+  if (!so) return;
+  try { const u = new URL(location.href); u.searchParams.delete('so'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) {}
+  let said = '';
+  try { said = pick(so.slice(0, 60)) || ''; } catch (e) { said = e.message; }
+  if (said && document.getElementById(msgId || 'formMsg')) flowMsg(msgId || 'formMsg', said, false);
+}
+
+/* A428 — the portal's own question window (hxConfirm / hxPrompt in hx-feedback.js), with the browser's box when that
+   script is not on the page. Always a promise: await it. */
+function flowConfirm(text, o) { return typeof hxConfirm === 'function' ? hxConfirm(text, o) : Promise.resolve(confirm(text)); }
+function flowPrompt(text, o) { return typeof hxPrompt === 'function' ? hxPrompt(text, o) : Promise.resolve(prompt(text, (o && o.value) || '')); }
+
 function flowOpenNew(focusId) {
   const f = focusId ? document.getElementById(focusId) : null;
   const card = (f && f.closest('.chart-card')) || document.getElementById('formCard');

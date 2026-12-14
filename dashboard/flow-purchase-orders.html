@@ -33,7 +33,7 @@
         </nav>
         <div class="flow-nav" id="flowNav" hidden></div>
 
-      <div class="kpi-row">
+      <div class="kpi-row o2c-top">
         <div class="kpi"><div class="top"><span class="l">Open POs</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span></div><div class="v" id="kpiOpen">—</div><div class="d">not yet closed</div></div>
         <div class="kpi"><div class="top"><span class="l">Pending Approval</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span></div><div class="v" id="kpiPending">—</div><div class="d">awaiting Management</div></div>
         <div class="kpi"><div class="top"><span class="l">Draft</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg></span></div><div class="v" id="kpiDraft">—</div><div class="d">not yet submitted</div></div>
@@ -47,7 +47,7 @@
         <div><label>PO No <span style="font-weight:400;color: var(--text-muted);">(optional — auto if blank, e.g. PO-202607-001)</span></label><input type="text" id="poNoInput" placeholder="auto-generated"></div>
         <div><label>Load Sales Order <span style="font-weight:400;color: var(--text-muted);">(optional)</span></label><select id="loadSO" onchange="loadFromSO()"></select></div>
         <div><label>Source SO No</label><input type="text" id="soNo" readonly placeholder="— Restock (no SO) —"></div>
-        <div><label>Supplier *</label><input type="text" id="supplier" required></div>
+        <div><label for="supplier">Supplier *</label><input type="text" id="supplier" required list="poSupList" autocomplete="off"><datalist id="poSupList"></datalist></div>
         <!-- A224: the list is narrowed by the sales order's supplier type — international orders are
              raised in the supplier's own currency, local ones in pesos. #curNote says which rule is
              in force and why, so a shortened dropdown never reads as a missing option. -->
@@ -83,7 +83,7 @@
     <div class="chart-card">
       <div class="flow-actions" style="justify-content:space-between;">
         <h3 style="font-size:0.95rem;font-weight:600;">Purchase Orders</h3>
-        <button class="btn btn-sm btn-secondary" onclick="loadPOs()">Refresh</button>
+        <button class="btn btn-sm btn-secondary" onclick="flowRefreshList(loadPOs)">Refresh</button>
       </div>
       <div id="listContainer" style="overflow-x:auto;"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>
     </div>

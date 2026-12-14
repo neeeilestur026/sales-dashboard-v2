@@ -59,7 +59,8 @@ const ars = { A: { collected: 0, createdAt: '2026-06-14' }, B: { collected: 3860
 ok('a duplicate keeps the paid copy by default', P.orDupKeep(['A', 'B'], ars) === 'B');
 ok('with nothing paid, the older copy', P.orDupKeep(['A', 'C'], ars) === 'C');
 
-ok('moving one order is the director\'s, and only while the new way is on', /\$\{orIsDir && orOn\('o2c'\) \? `<h2 class="or-h2">Move one order<\/h2>/.test(JS));
+ok('moving one order is the director\'s, and only while the new way is on', /\$\{orIsDir && orOn\('o2c'\) \? `<h2 class="or-h2">One order<\/h2>/.test(JS));   // A428: "One order" — its sheet, or its move
+ok('A428: the director reads an order\'s sheet here, read only, refreshed after a move', /O2C\.readOnly = true;/.test(JS) && /O2C\.onMoved = async/.test(JS) && /loadLib\('js\/flow-o2c-orders\.js'\)/.test(JS) && /get\('so'\)/.test(JS));
 ok('it asks a reason and sends it as the note', /postFlow\('setOrderMode', \{ soNo, mode, note: reason \}\)/.test(JS));
 for (const a of ['previewDueDates', 'previewCleanup', 'getCleanups', 'applyCleanup', 'undoCleanup', 'setPeriodLock', 'retireDuplicateReceivables', 'getMonthCheck', 'setOrderMode']) {
   ok(a + ' goes through postFlow', new RegExp("postFlow\\('" + a + "'").test(JS) && !new RegExp("fetchFlow\\('" + a + "'").test(JS));

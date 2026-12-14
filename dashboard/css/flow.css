@@ -211,3 +211,30 @@ div.flow-empty > p:last-child { margin-bottom: 0; }
 .pr-own-hint { grid-column: 1 / -1; margin: 0; font-size: 12.5px; }
 @media (max-width: 900px) { .pr-own { grid-template-columns: minmax(120px, auto) minmax(0, 1fr) auto; } }
 @media (max-width: 640px) { .pr-own { grid-template-columns: minmax(0, 1fr) auto; } .pr-own > :first-child { grid-column: 1 / -1; } }
+
+/* A428 — the order sheet: its next steps, and its two wide tables on a phone (one card per row, each figure labelled,
+   no sideways scrolling). html:not(#_) lifts these over the Apple look's own .flow-table cell rules. */
+.o2c-next{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.25rem 0 .85rem}
+.o2c-next>span{font-size:12px;font-weight:600;color:var(--hx-ink-3,#6b7280);margin-right:.1rem}
+@media (max-width:640px){
+  html:not(#_) .flow-table.o2c-stack thead{display:none}
+  html:not(#_) .flow-table.o2c-stack,html:not(#_) .flow-table.o2c-stack tbody,html:not(#_) .flow-table.o2c-stack tr{display:block;width:auto;min-width:0}
+  html:not(#_) .flow-table.o2c-stack tr{padding:.6rem 0;border-bottom:1px solid var(--hx-hair,#e5e7eb)}
+  html:not(#_) .flow-table.o2c-stack td{display:block;border:0;padding:.12rem 0;text-align:left;white-space:normal}
+  html:not(#_) .flow-table.o2c-stack td[data-l]{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;text-align:right}
+  html:not(#_) .flow-table.o2c-stack td[data-l]::before{content:attr(data-l);color:var(--hx-ink-3,#6b7280);font-weight:500;text-align:left}
+  html:not(#_) .flow-table.o2c-stack td:empty{display:none}
+}
+
+/* A428 — a list shown from its last-known copy while the fresh read runs: greyed, not clickable, labelled. */
+.flow-stale{font-size:12px;color:var(--hx-ink-3,#6b7280);margin:0 0 .4rem}
+.flow-is-stale{opacity:.55;pointer-events:none;transition:opacity .2s ease-out}
+@media (prefers-reduced-motion:reduce){.flow-is-stale{transition:none}}
+
+/* A428 — the sales order form: the three dates together, and the Client PO No behind a tick. */
+.flow-form .so-dates{border:1px solid var(--hx-hair);border-radius:var(--hx-r-sm,8px);padding:.55rem .75rem .75rem;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end;gap:12px;min-width:0}
+.flow-form .so-dates legend{font:600 12px/1.3 var(--hx-text);color:var(--hx-ink);padding:0 .3rem}
+.flow-form .so-hint{font-weight:400;color:var(--hx-ink-3)}
+.flow-form label.so-check{display:flex;align-items:center;gap:.45rem;font-weight:500;color:var(--hx-ink);cursor:pointer;margin-bottom:.4rem}
+.flow-form label.so-check input{width:auto;margin:0}
+.flow-form #clientPoNoBox[hidden]{display:none}

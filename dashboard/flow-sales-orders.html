@@ -45,17 +45,21 @@
           <div id="soVatNote" style="font-size:12px;color:var(--hx-ink-3);margin-top:.25rem;"></div></div>
         <div id="soZeroBlock" hidden><label for="soZeroRef">Zero-rating reference * <span style="font-weight:400;color: var(--hx-ink-3);">(certificate or ruling)</span></label>
           <input type="text" id="soZeroRef" maxlength="120" placeholder="e.g. PEZA certificate no."></div>
-        <div><label>Date <span style="font-weight:400;color: var(--hx-ink-3);">(can be back-dated, e.g. 2024 / 2025, to record historical orders)</span></label><input type="date" id="date"></div>
         <div><label>Status</label><select id="status"><option>Open</option><option>Delivered</option><option>Invoiced</option><option>Closed</option></select></div>
         <div><label>Supplier Type <span style="font-weight:400;color: var(--hx-ink-3);">(label)</span></label><select id="soSupplierType"><option value="">—</option><option>Local</option><option>International</option></select></div>
-        <!-- A186: the client's PO is dated one day and reaches us on another — routinely days apart.
-             Both are recorded so the gap is on the record instead of in somebody's inbox. -->
-        <div><label>Client PO date <span style="font-weight:400;color: var(--hx-ink-3);">(the date printed on their PO)</span></label><input type="date" id="clientPoDate"></div>
-        <div><label>PO received on <span style="font-weight:400;color: var(--hx-ink-3);">(the day it actually reached us)</span></label><input type="date" id="poReceivedDate"></div>
         <!-- A193: normally blank. The SO No above already IS the client's PO number, and that is what
              names the Drive folder. Fill this in only on the rare order numbered SO-YYYYMM-NNN by the
              system, where the client's PO number is a different string. -->
-        <div><label>Client PO No <span style="font-weight:400;color: var(--hx-ink-3);">(only if it differs from the SO No above)</span></label><input type="text" id="clientPoNo" placeholder="leave blank — the SO No is normally their PO number"></div>
+        <div class="full"><label class="so-check"><input type="checkbox" id="clientPoDiffers" onchange="soClientPoShow()"> The client's PO number differs from the SO No</label>
+          <div id="clientPoNoBox" hidden><label for="clientPoNo">Client PO No</label><input type="text" id="clientPoNo" placeholder="their PO number, as printed"></div></div>
+        <!-- A428 — the order's three dates together, each saying which day it is -->
+        <fieldset class="full so-dates"><legend>Dates</legend>
+          <div><label for="date">Sales order date <span class="so-hint">(can be back-dated to record older orders)</span></label><input type="date" id="date"></div>
+          <!-- A186: the client's PO is dated one day and reaches us on another — routinely days apart.
+               Both are recorded so the gap is on the record instead of in somebody's inbox. -->
+          <div><label for="clientPoDate">Client PO date <span class="so-hint">(printed on their PO)</span></label><input type="date" id="clientPoDate"></div>
+          <div><label for="poReceivedDate">PO received on <span class="so-hint">(the day it reached us)</span></label><input type="date" id="poReceivedDate"></div>
+        </fieldset>
       </div>
 
       <!-- A186 — attach the client's PO and stamp it RECEIVED. The original is filed untouched and
@@ -77,6 +81,7 @@
         <thead><tr><th style="width:34%;">Item</th><th class="num" style="width:14%;">Qty</th><th class="num" style="width:18%;">Price/Unit</th><th class="num" style="width:18%;">Total Price</th><th></th></tr></thead>
         <tbody id="itemRows"></tbody>
       </table>
+      <datalist id="soInvList"></datalist>
       <div class="flow-actions">
         <button type="button" class="btn btn-sm btn-secondary" onclick="addRow()">+ Add line</button>
         <span style="margin-left:auto;font-weight:700;"><span id="grandTotalLbl">Total Sales Order:</span> <span id="grandTotal">0.00</span></span>
@@ -97,7 +102,7 @@
     <div class="chart-card">
       <div class="flow-actions" style="justify-content:space-between;">
         <h3 style="font-size:0.95rem;font-weight:600;">Sales Orders</h3>
-        <button class="btn btn-sm btn-secondary" onclick="loadSOs()">Refresh</button>
+        <button class="btn btn-sm btn-secondary" onclick="flowRefreshList(loadSOs)">Refresh</button>
       </div>
       <div class="flow-actions" style="gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
         <input type="text" id="soSearch" placeholder="Search SO / quotation…" style="padding:0.4rem 0.6rem;border: 1px solid var(--hx-hair);border-radius: 8px;font-size:0.85rem;min-width:180px;">

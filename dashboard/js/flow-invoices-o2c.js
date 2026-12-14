@@ -110,6 +110,7 @@ let ivCostOn = null;                                       // A427 F2 — FlowAP
 flowVersionAtLeast(206).then(v => { ivCostOn = !!v; }, () => { ivCostOn = false; });
 function ivCostRefresh() {
   if (!ivIsNew(ivCurrent)) { ivCostKey = ''; return; }
+  if (ivCostPv && ivCostPv.steps && ivCostPv.soNo === ivCurrent.soNo && ivCostLocal()) return;   // A428 — worked out here from now on
   const items = ivCostItems(), key = ivCurrent.soNo + '|' + items.map(x => x.qty).join(',');
   if (key === ivCostKey) return;
   ivCostKey = key;
@@ -122,9 +123,59 @@ function ivCostRefresh() {
     let r = null;
     try { r = await postFlow('previewInvoiceCost', { soNo: ivCurrent.soNo, items: JSON.stringify(items) }); } catch (e) { r = null; }
     if (key !== ivCostKey || !ivCurrent) return;
-    ivCostPv = r && r.success && r.orderWay === 'new' ? { soNo: r.soNo, lines: r.lines || [] } : { failed: true };
+    ivCostPv = r && r.success && r.orderWay === 'new' ? { soNo: r.soNo, lines: r.lines || [], steps: r.steps || null, qkey: key } : { failed: true };
     recalc();
   }, 350);
+}
+
+/* A428 — the cost at once. FlowAPI 207 sends, with the first answer, the steps the save costs from (this order's
+   receivings, then the shelf, then the PO estimate). From then on every quantity is worked out here, with no second
+   trip and no "…". This is _o2cInvoicePlan of FlowAPI.gs, line for line (tests/flow/o2c-cost-steps.js proves they
+   agree); the save still costs it on the server, and that figure is the one kept. */
+function o2cCostR2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+function o2cCostPlan(steps, qtys) {
+  const lots = {}, usedRow = {};
+  Object.keys(steps.lots || {}).forEach(id => { lots[id] = steps.lots[id].map(l => ({ avail: l.avail, unitP: l.unitP, unitS: l.unitS })); });
+  return (steps.lines || []).map((ln, i) => {
+    const want = Number(qtys[i]) || 0;
+    if (ln.kind !== 'goods' || !(want > 0)) return { line: i + 1, qty: want, unit: 0, cost: 0, source: ln.kind !== 'goods' ? 'notGoods' : 'none' };
+    if (ln.open) return { line: i + 1, qty: want, unit: 0, cost: 0, source: 'askItem' };
+    if (ln.none) return { line: i + 1, qty: want, unit: 0, cost: 0, source: 'notStock' };
+    const row = ln.key ? (steps.rows || {})[ln.key] : null, id = ln.id || '', key = row ? ln.key : '';
+    let have = row ? Math.max(0, row.have - (usedRow[key] || 0)) : 0, left = want;
+    const pl = { fromOrder: 0, fromStock: 0, estimated: 0, pCost: 0, sCost: 0, eCost: 0 };
+    (lots[id] || []).forEach(l => {
+      if (left <= 0 || have <= 0 || l.avail <= 0) return;
+      const q = Math.min(left, l.avail, have);
+      l.avail -= q; left -= q; have -= q; pl.fromOrder += q;
+      pl.pCost += q * l.unitP; pl.sCost += q * l.unitS;
+    });
+    if (left > 0 && have > 0 && row) {
+      const q2 = Math.min(left, have);
+      left -= q2; pl.fromStock = q2;
+      pl.pCost += q2 * row.p; pl.sCost += q2 * row.s;
+    }
+    if (left > 0) {
+      pl.estimated = left;
+      const openLot = (lots[id] || []).filter(l => l.avail > 0)[0];
+      const eUnit = openLot ? openLot.unitP + openLot.unitS : ((steps.est || {})[id] || (row ? row.landed : 0));
+      pl.eCost = left * eUnit;
+    }
+    usedRow[key] = (usedRow[key] || 0) + pl.fromOrder + pl.fromStock;
+    const cost = o2cCostR2(o2cCostR2(pl.pCost) + o2cCostR2(pl.sCost) + o2cCostR2(pl.eCost));
+    return { line: i + 1, qty: want, cost, unit: want > 0 ? Math.round(cost / want * 10000) / 10000 : 0,
+             fromOrder: pl.fromOrder, fromStock: pl.fromStock, estimated: pl.estimated,
+             source: pl.estimated > 0 ? 'estimate' : (pl.fromOrder > 0 && pl.fromStock > 0 ? 'mixed' : pl.fromStock > 0 ? 'stock' : pl.fromOrder > 0 ? 'order' : 'none') };
+  });
+}
+/** The lines for the quantities on the screen now, from the steps (memoised on the quantities). */
+function ivCostLocal() {
+  if (!ivCostPv || !ivCostPv.steps || !ivCurrent || ivCostPv.soNo !== ivCurrent.soNo) return null;
+  const qtys = Array.from(document.querySelectorAll('#itemRows tr')).map(tr => { const q = tr.querySelector('.qty'); return flowNum(q && q.value); });
+  if (qtys.length !== (ivCostPv.steps.lines || []).length) return null;   // the screen's lines are not the ones asked about
+  const k = qtys.join(',');
+  if (ivCostPv.localKey !== k) { ivCostPv.localKey = k; ivCostPv.local = o2cCostPlan(ivCostPv.steps, qtys); }
+  return ivCostPv.local;
 }
 
 /** The signed receipt is filed on the delivery itself (Documents → Delivery, type delivered_client). The list is

@@ -73,11 +73,11 @@
           <div class="dpill"><span class="d" id="hbDay">—</span><span class="m" id="hbMon">&nbsp;</span></div>
           <div><div class="eyebrow">Logistics · Inbound</div><h1>Shipment Monitoring</h1><p>Auto-created per sales order; the 24 stages advance with the flow as the PO, payment and receiving happen.</p></div>
         </div>
-        <div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a class="btn btn-secondary" onclick="loadShipments()">&#8635; Refresh</a></div>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;"><a class="btn btn-secondary" onclick="flowRefreshList(loadShipments)">&#8635; Refresh</a></div>
       </div>
       <div id="flowNav"></div>
 
-      <div class="kpi-row">
+      <div class="kpi-row o2c-top">
         <div class="kpi spot"><div class="top"><span class="l">Active Shipments</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span></div><div class="v" id="shActive">—</div><div class="d">in transit</div></div>
         <div class="kpi"><div class="top"><span class="l">Pending</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span></div><div class="v" id="shPending">—</div><div class="d">not yet moving</div></div>
         <div class="kpi"><div class="top"><span class="l">Arrived / Delivered</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg></span></div><div class="v" id="shArrived">—</div><div class="d">completed</div></div>
@@ -86,7 +86,7 @@
       <div class="chart-card">
         <div class="flow-actions" style="justify-content:space-between;">
           <h3 style="font-size:0.95rem;font-weight:600;">Shipment Monitoring <span style="font-weight:400;color: var(--hx-ink-3);font-size:0.8rem;">— auto-created per sales order; stages auto-advance with the flow</span></h3>
-          <button class="btn btn-sm btn-secondary" onclick="loadShipments()">Refresh</button>
+          <button class="btn btn-sm btn-secondary" onclick="flowRefreshList(loadShipments)">Refresh</button>
         </div>
         <div class="sh-toolbar">
           <input type="text" id="shSearch" placeholder="Search shipment / SO / customer…" style="min-width:200px;">

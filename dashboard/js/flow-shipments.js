@@ -34,11 +34,21 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('shSearch').addEventListener('input', renderShipments);
   document.getElementById('shStatus').addEventListener('change', renderShipments);
   loadShipments();
+  flowKeepFresh(loadShipments);                            // A428
 });
 
 async function loadShipments() {
   const c = document.getElementById('shList');
-  c.innerHTML = '<div class="dr-empty">Loading…</div>';
+  /* A428 — the last list read in this tab, greyed and labelled, while the fresh read runs */
+  const lk = !shList.length ? flowLastKnown('getShipments') : null;
+  if (lk) {
+    try {
+      shList = lk.data.data || [];
+      shO2c = !!lk.data.o2c && await shO2cLoad();
+      shList.sort((a, b) => (flowDate(b.createdAt) || '').localeCompare(flowDate(a.createdAt) || '') || String(b.shipmentId).localeCompare(String(a.shipmentId)));
+      renderShipments(); flowStale('shList', lk.t);
+    } catch (e) { shList = []; flowStale('shList', 0); }
+  } else c.innerHTML = '<div class="dr-empty">Loading…</div>';
   try {
     const r = await fetchFlow('getShipments');
     shList = (r && r.data) || [];
@@ -49,6 +59,7 @@ async function loadShipments() {
       String(b.shipmentId).localeCompare(String(a.shipmentId)));
     renderShipments();
   } catch (e) { c.innerHTML = `<div class="dr-empty" style="color:var(--hx-red);">${flowEsc(e.message)}</div>`; }
+  finally { flowStale('shList', 0); }
 }
 
 function renderShipments() {
@@ -208,7 +219,7 @@ function shRenderTimeline() {
 async function shStage(stageKey, stageStatus) {
   let skippedReason = '';
   if (stageStatus === 'skipped') {
-    skippedReason = prompt('Reason for skipping this stage (optional):', '');
+    skippedReason = await flowPrompt('The reason is kept on the shipment (optional).', { title: 'Skip this stage?', ok: 'Skip', placeholder: 'Reason' });
     if (skippedReason === null) return;   // A325 — Cancel backs out; `|| ''` skipped the stage anyway
   }
   try {
@@ -243,7 +254,7 @@ async function shSaveKind() {
   try {
     let r = await send(false);
     if (!r.success && r.needsConfirm === 'hideStages') {
-      if (!confirm(r.message)) { sel.value = was; msg.textContent = 'Left as ' + (was || 'unclassified') + '.'; return; }
+      if (!await flowConfirm(r.message, { title: 'Hide its shipping stages?', ok: 'Change it' })) { sel.value = was; msg.textContent = 'Left as ' + (was || 'unclassified') + '.'; return; }
       r = await send(true);
     }
     if (!r.success) throw new Error(r.message);
@@ -295,7 +306,7 @@ async function shUpload(stageKey) {
 }
 
 async function shDelDoc(docId) {
-  if (!confirm('Remove this document?')) return;
+  if (!await flowConfirm('It is taken off this shipment.', { title: 'Remove this document?', ok: 'Remove', danger: true })) return;
   try {
     const r = await postFlow('deleteDocument', { docId });
     if (!r.success) throw new Error(r.message);

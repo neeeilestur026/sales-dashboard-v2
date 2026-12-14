@@ -152,7 +152,7 @@ function part1b() {
   const lines = p.run('o2cLinesHtml(__o)');
   const heads = (lines.match(/<th[^>]*>([^<]+)<\/th>/g) || []).map(h => h.replace(/<[^>]+>/g, ''));
   ok('the per-line table has the seven stages', JSON.stringify(heads) === JSON.stringify(['Item', 'Ordered', 'Purchased', 'Shipped', 'Received', 'Delivered', 'Invoiced', 'Collected']), heads);
-  ok('  each count in its column, collected in pesos', /<td class="num">10<\/td>/.test(lines) && />6<\/td>/.test(lines) && />2<\/td>/.test(lines) && /₱1,110\.00/.test(lines));
+  ok('  each count in its column, collected in pesos', /<td class="num"[^>]*>10<\/td>/.test(lines) && />6<\/td>/.test(lines) && />2<\/td>/.test(lines) && /₱1,110\.00/.test(lines));
   ok('  a count above the order is marked, not hidden', /color:var\(--hx-warn\);" title="More than the 10 ordered">12</.test(lines));
   const cost = p.run('o2cCostHtml(__o)');
   ok('the cost read-out: total cost and gross profit from the records', /Total cost[\s\S]*₱575\.00/.test(cost) && /Gross profit[\s\S]*₱1,425\.00/.test(cost));
@@ -377,7 +377,7 @@ async function part5() {
   p.ctx.__o = call(ctx, 'getO2COrder', Object.assign({ soNo: 'SO-A' }, ACC));
   const dh = p.run('o2cDeliveriesHtml(__d, __o)');
   ok('getDeliveries: the list shows it, its receipt missing, not yet invoiced, voidable', dh.indexOf('<strong>' + dr.drNo + '</strong>') >= 0 && /Missing/.test(dh) && /Not yet/.test(dh) && /o2cVoidDelivery\(0\)/.test(dh) && /6 × Hydraulic pump/.test(dh));
-  ok('  the per-line table now says 6 delivered', /<td class="num">6<\/td><td class="num">6<\/td>/.test(p.run('o2cLinesHtml(__o)').replace(/\s+</g, '<')));
+  ok('  the per-line table now says 6 delivered', /<td class="num"[^>]*>6<\/td><td class="num"[^>]*>6<\/td>/.test(p.run('o2cLinesHtml(__o)').replace(/\s+</g, '<')));
   const so = call(ctx, 'getSalesOrders', ACC);
   const rowA = so.data.find(s => s.soNo === 'SO-A'), rowL = so.data.find(s => s.soNo === 'SO-L');
   ok('getSalesOrders: o2c on the read, the order’s way, its status worked out', so.o2c === true && rowA.orderWay === 'new' && rowA.statusComputed === true && rowA.status === 'Partly delivered' && rowL.orderWay === 'legacy', rowA);

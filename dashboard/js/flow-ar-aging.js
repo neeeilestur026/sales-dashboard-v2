@@ -38,7 +38,28 @@ document.addEventListener('DOMContentLoaded', async () => {
   const bk = await book;
   arBook = bk && bk.success ? bk : null;
   if (arSg || arBook) render();   // management becomes view-only: the Collect buttons go; the Details buttons come
+  if (arMayCollect()) flowOrderLink(arPickForOrder, 'msg');   // A428 — "Collect" on the order sheet
+  arGuidesPrefetch();                                                     // A428 — the EWT guides, in the background
+  flowKeepFresh(loadAR);
+  const ewtIn = document.getElementById('collectEwt');
+  if (ewtIn) ['beforeinput', 'paste'].forEach(t => ewtIn.addEventListener(t, () => { ewtIn.dataset.auto = '0'; }));   // typed in: it no longer follows the cash
+  ['collectCheque', 'collectRef'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', arRefCheck); });
 });
+
+/** A428 — the order sheet's "Collect": its one open receivable opens in the collect form; several open the form for one
+ *  payment over several invoices, with the client picked. */
+function arPickForOrder(soNo) {
+  const open = arData.filter(r => String(r.soNo || '') === soNo && arIsOpen(r) && flowNum(r.outstanding) > 0.005);
+  if (!open.length) return 'Nothing of ' + soNo + ' is waiting to be collected.';
+  if (open.length === 1) { openCollect(open[0].arNo); return ''; }
+  if (typeof arBatchOpen === 'function') {
+    arBatchOpen();
+    const c = document.getElementById('arbCust');
+    if (c) { c.value = open[0].customer; if (typeof arBatchFill === 'function') arBatchFill(); }
+    return '';
+  }
+  return soNo + ' has ' + open.length + ' open receivables: ' + open.map(r => r.invNo || r.arNo).join(', ') + '.';
+}
 
 /* ── A248 — WHICH INVOICES NEVER REACHED AR AGING ─────────────────────────────────────────────────
  *
@@ -128,7 +149,16 @@ function arReconcile(arRows, invRows, removedInv) {
 
 async function loadAR() {
   const c = document.getElementById('container');
-  c.innerHTML = '<div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div>';
+  /* A428 — the last figures read in this tab, greyed and labelled, while the fresh read runs (it takes seconds) */
+  const lk = !arData.length ? flowLastKnown('getARAging') : null;
+  if (lk) {
+    try {
+      arData = lk.data.data || []; arRemovedInv = lk.data.removedInvoices || [];
+      arO2C = !!lk.data.o2c && await arO2CLoad();
+      render(); flowStale('container', lk.t);
+    } catch (e) { arData = []; flowStale('container', 0); }
+  }
+  if (!lk) c.innerHTML = '<div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div>';
   try {
     /* Invoices ride along so the page can see what is NOT here. Caught separately: a convenience
        beside the ledger must never stop the ledger drawing. */
@@ -147,6 +177,7 @@ async function loadAR() {
     }
     render();
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }
+  finally { flowStale('container', 0); }
 }
 
 // Newest-created first; fall back to AR No (AR-YYYYMM-NNN) when Created At is missing/equal.
@@ -182,7 +213,7 @@ async function arBackfillLive() {
   const rows = r.unagedLive.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const list = rows.map(v => '  • ' + v.invNo + '   ' + String(v.date).slice(0, 10) + '   '
     + String(v.customer || '').slice(0, 30) + '   ' + money(v.totalDue != null ? v.totalDue : v.totalSales)).join('\n');
-  if (!confirm('Create ' + rows.length + ' receivable(s), ' + money(r.unagedLiveValue) + ' in total?\n\n'
+  if (!await flowConfirm('Create ' + rows.length + ' receivable(s), ' + money(r.unagedLiveValue) + ' in total?\n\n'
       + list + '\n\nThese are invoices dated on or after ' + r.baseline + ', when this ledger begins.\n'
       + 'Pre-baseline history is NOT included, and neither is any invoice whose receivable is\n'
       + 'already attached through its sales order.\n\nThis writes to the ledger.')) return;
@@ -433,8 +464,10 @@ function openCollect(arNo) {
   document.getElementById('collectEwtLbl').textContent = arSg ? 'EWT withheld, per the 2307 (PHP)' : 'EWT / 2307 (PHP)';
   document.getElementById('collectAmount').value = arSg ? '' : (r.outstanding > 0 ? r.outstanding : '');
   document.getElementById('collectEwt').value = '';
+  document.getElementById('collectEwt').dataset.auto = '1';   // A428 — follows the cash until typed in
+  const rh = document.getElementById('collectRefHint'); if (rh) rh.hidden = true;
   const guide = document.getElementById('collectGuide');
-  if (guide) { guide.hidden = !arSg; guide.textContent = arSg ? 'Checking the EWT this customer withholds…' : ''; }
+  if (guide) { guide.hidden = !arSg; guide.textContent = arSg ? (arGuides[arNo] ? '' : 'Checking the EWT this customer withholds…') : ''; }
   if (arSg) collectLoadGuide(arNo);
   document.getElementById('collectDate').value = flowToday();
   document.getElementById('collectRef').value = '';
@@ -491,11 +524,26 @@ function arCdSheet(customer, back) {
 }
 function closeCollect() { document.getElementById('collectModal').classList.remove('open'); }
 
+/* A428 — the EWT guide of the open receivables is read once, in the background after the page draws (60 at a time,
+   the server's limit), so the form has it on opening instead of "Checking…" for six seconds. */
+const arGuides = {};
+let arGuidesAsked = false;
+function arGuidesPrefetch() {
+  if (arGuidesAsked || !arSg || !arMayCollect()) return;
+  arGuidesAsked = true;
+  const open = arData.filter(r => arIsOpen(r) && flowNum(r.outstanding) > 0.005).sort(arNewestFirst).slice(0, 60).map(r => r.arNo);
+  if (!open.length) return;
+  postFlow('getPaymentGuide', { arNos: open.join(',') }).then(g => {
+    if (g && g.success && g.data) open.forEach(no => { if (g.data[no]) arGuides[no] = g.data[no]; });
+  }).catch(() => {});
+}
 async function collectLoadGuide(arNo) {
-  try {
+  if (arGuides[arNo]) collectGuide = arGuides[arNo];
+  else try {
     const g = await postFlow('getPaymentGuide', { arNos: arNo });   // a secured read: through Flask, which says who is asking
     if (document.getElementById('collectArNo').value !== arNo) return;   // the form moved on
     collectGuide = (g && g.success && g.data && g.data[arNo]) || { check: false };
+    if (g && g.success && g.data && g.data[arNo]) arGuides[arNo] = g.data[arNo];
   } catch (e) { collectGuide = { check: false }; }
   // A full settlement is the usual case: offer the cash that, with the expected EWT, clears the balance.
   const cash = document.getElementById('collectAmount');
@@ -536,7 +584,12 @@ function collectUseExpected() {
 
 function collectRecalcNet() {
   const amount = flowNum(document.getElementById('collectAmount').value);
-  const ewt = flowNum(document.getElementById('collectEwt').value);
+  const ewtEl = document.getElementById('collectEwt');
+  if (ewtEl.dataset.auto === '1' && document.activeElement === ewtEl) ewtEl.dataset.auto = '0';   // typing in it: it is theirs now
+  /* A428 — until the EWT box is typed in, it follows the cash: the EWT the server expects for it (E = k·cash / (1 − k)) */
+  const autoEwt = arSg && collectGuide && collectGuide.check && ewtEl.dataset.auto === '1';
+  if (autoEwt) ewtEl.value = amount > 0 ? (Math.round(collectGuide.perPeso * amount / (1 - collectGuide.perPeso) * 100) / 100).toFixed(2) : '';
+  const ewt = flowNum(ewtEl.value);
   if (!arSg) {
     const net = amount - ewt;
     document.getElementById('collectNet').textContent =
@@ -561,6 +614,7 @@ function collectRecalcNet() {
   const off = Math.abs(ewt - exp) > 1 && exp > 1;
   guide.classList.toggle('bad', off);
   guide.innerHTML = `Expected EWT <b>${flowMoney(exp, 'PHP')}</b> — ${flowEsc(collectGuide.basis)}.` +
+    (autoEwt ? ' Filled in for you: change it if the 2307 says otherwise.' : '') +
     (off ? ` What you entered differs, so saving will ask for the reason.` : '') +
     (amount > 0 && Math.abs(ewt - exp) > 0.005 && exp > 0 ? ` <button type="button" class="link-btn" onclick="collectUseExpected()">Use the expected EWT</button>` : '');
 }
@@ -596,7 +650,7 @@ async function submitCollection() {
     // A158: this would collect more than the receivable is due — a real overpayment happens, but it
     // should be a decision rather than a silent entry that only gets flagged afterwards.
     if (!res.success && res.needsConfirm === 'overCollect') {
-      if (!confirm(res.message)) { flowMsg('collectMsg', 'Not recorded — check the amount.', false); return; }
+      if (!await flowConfirm(res.message, { title: 'More than is due', ok: 'Record it' })) { flowMsg('collectMsg', 'Not recorded — check the amount.', false); return; }
       res = await postFlow('recordCollection', Object.assign({}, payload, { confirmOver: true }));
     }
     if (!res.success) throw new Error(res.message);
@@ -616,7 +670,10 @@ function arChequeHint(res, payload) {
   const ar = arData.find(r => String(r.arNo) === String(payload.arNo));
   if (!ar) return undefined;
   return { action: { note: 'Does this cheque pay several invoices of ' + (ar.customer || 'this customer') + '? Record it once over all of them instead.',
-    label: 'One payment, several invoices', run: () => {
+    label: 'One payment, several invoices', run: () => arToBatch(ar, payload) } };
+}
+/** Close the single form and carry what was typed into the form for one payment over several invoices. */
+function arToBatch(ar, payload) {
       closeCollect();
       arBatchOpen();
       const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== '') el.value = v; };
@@ -625,7 +682,40 @@ function arChequeHint(res, payload) {
       set('arbDep', payload.depositedTo); set('arbNotes', payload.notes);
       const tr = document.querySelector(`#arbLines tr[data-ar="${CSS.escape(String(ar.arNo))}"] .arb-pick`);
       if (tr) { tr.checked = true; tr.dispatchEvent(new Event('change', { bubbles: true })); }
-    } } };
+}
+
+/* A428 — a cheque or reference already used for this client is said while it is typed, with the way to record it once
+   over several invoices, instead of a reason asked after the save. Read from the collections list (cached; FlowAPI 207
+   adds each collection's cheque number). The save still checks, as before. */
+let arUsedRefs = null, arRefTimer = 0;
+async function arRefsLoad() {
+  if (arUsedRefs) return arUsedRefs;
+  try { const r = await fetchFlow('getCollections'); arUsedRefs = (r && r.data) || []; } catch (e) { arUsedRefs = []; }
+  return arUsedRefs;
+}
+const arRefKey = v => String(v == null ? '' : v).trim().toLowerCase().replace(/^0+(?=.)/, '');
+function arRefCheck() {
+  clearTimeout(arRefTimer);
+  arRefTimer = setTimeout(async () => {
+    const box = document.getElementById('collectRefHint'), arNo = document.getElementById('collectArNo').value;
+    const ar = arData.find(r => String(r.arNo) === String(arNo));
+    if (!box || !ar) return;
+    const typed = ['collectCheque', 'collectRef'].map(id => (document.getElementById(id) || {}).value || '').map(arRefKey).filter(k => k && /\d/.test(k));
+    if (!typed.length) { box.hidden = true; return; }
+    const cust = String(ar.customer || '').trim().toLowerCase();
+    const used = (await arRefsLoad()).filter(c => String(c.customer || '').trim().toLowerCase() === cust &&   // as the save checks: any receivable of the client
+      typed.some(k => k === arRefKey(c.reference) || k === arRefKey(c.chequeNo)));
+    if (document.getElementById('collectArNo').value !== arNo) return;   // the form moved on
+    if (!used.length) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = 'Already used for ' + flowEsc(ar.customer) + ' on ' + used.slice(0, 4).map(c => flowEsc(c.invNo || c.arNo)).join(', ') +
+      '. If this cheque pays several invoices, record it once over all of them. ' +
+      (typeof arBatchOpen === 'function' ? '<button type="button" class="link-btn" id="collectRefBatch">One payment, several invoices</button>' : '');
+    const b = document.getElementById('collectRefBatch');
+    if (b) b.onclick = () => arToBatch(ar, { date: document.getElementById('collectDate').value, method: document.getElementById('collectMethod').value,
+      ref: document.getElementById('collectRef').value.trim(), chequeNo: (document.getElementById('collectCheque') || {}).value || '',
+      depositedTo: (document.getElementById('collectDepositedTo') || {}).value || '', notes: document.getElementById('collectNotes').value.trim() });
+  }, 300);
 }
 
 /* A426 — the columns, and the script that draws everything new. flow-ar-o2c.js is fetched only once the server says o2c

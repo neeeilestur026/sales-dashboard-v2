@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 206;   // A427 — order-to-collection fixes after the 13 Dec re-test (A327 takes 207+). History: see CHANGELOG.
+var FLOW_VERSION = 207;   // A428 — order to collection, after the test on 206 (A327 takes 208+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -6630,9 +6630,11 @@ function getCollections(p) {
   if (p && p.customer) rows = rows.filter(function (r) { return String(r['Customer']) === String(p.customer); });
   if (p && p.arNo) rows = rows.filter(function (r) { return String(r['AR No']) === String(p.arNo); });
   rows.sort(function (a, b) { return new Date(b['Created At']) - new Date(a['Created At']); });
+  var chq = {};   // A428 — the cheque on each collection, so the collect form can say a cheque was used before typing ends
+  _rows('DocMeta').forEach(function (m) { if (String(m['Source Type']) === 'Collection' && String(m['Cheque No'] || '').trim()) chq[String(m['Source No'])] = String(m['Cheque No']).trim(); });
   return { success: true, data: rows.map(function (r) {
     return {
-      collectionNo: r['Collection No'], arNo: r['AR No'], invNo: String(r['INV No']), soNo: String(r['SO No']),
+      collectionNo: r['Collection No'], arNo: r['AR No'], invNo: String(r['INV No']), soNo: String(r['SO No']), chequeNo: chq[String(r['Collection No'])] || '',
       customer: r['Customer'], date: r['Date'], amount: _num(r['Amount (PHP)']), method: r['Method'],
       reference: r['Reference No'], notes: r['Notes'], createdAt: r['Created At'],
       ewt: _num(r['EWT (PHP)']), netCash: _num(r['Amount (PHP)']) - _num(r['EWT (PHP)']), rowIndex: r.rowIndex,
@@ -24708,13 +24710,27 @@ function previewInvoiceCost(p) {
     return it && kindOf(it) === 'goods' ? { itemId: it.itemId, itemNo: it.itemNo, itemName: it.itemName, qty: it.qty, pick: it.pick, line: i + 1 } : null;
   }), 'invoice');
   var rows = [], open = {};
+  /* A428 — the cost steps behind every line, so the page works the cost out itself for any quantity (no second trip
+     per change): each line's stock row, the order's lots per item (before this plan takes from them), the row's
+     shelf figures and the PO estimate. o2cCostPlan in flow-invoices-o2c.js is this file's _o2cInvoicePlan, line
+     for line; tests/flow/o2c-cost-steps.js proves they agree. */
+  var steps = { lines: [], rows: {}, lots: {}, est: {} }, freshLots = _o2cLots(soNo);
   items.forEach(function (it, i) {
-    if (!it || kindOf(it) !== 'goods' || !(_num(it.qty) > 0)) return;
+    var sl = { kind: it ? kindOf(it) : 'goods', key: '', id: '', open: false, none: false };
+    steps.lines.push(sl);
+    if (!it || sl.kind !== 'goods') return;
     var st = ibIv ? ibIv.steps[i] : null;
-    if (ibIv && !st) { open[i] = true; return; }                     // the save will ask which stock row
-    if (st && st.none) return;
+    if (ibIv && !st) { sl.open = true; if (_num(it.qty) > 0) open[i] = true; return; }   // the save will ask which stock row
+    if (st && st.none) { sl.none = true; return; }
     var row = st ? st.row : _findInventory(_normItemNo(it.itemNo), { itemId: it.itemId, description: it.itemName });
     if (row && row._ambiguous) row = null;
+    if (row) {
+      sl.key = String(row.rowIndex); sl.id = String(row['Item ID'] || '').trim();
+      steps.rows[sl.key] = { have: _num(row['Available Balance']), p: _num(row['Purchase Price/Unit']), s: _num(row['Shipping Cost/Unit']), landed: _num(row['Landed Cost/Unit']) };
+    }
+    if (!steps.lots[sl.id] && freshLots[sl.id]) steps.lots[sl.id] = freshLots[sl.id].map(function (l) { return { avail: l.avail, unitP: l.unitP, unitS: l.unitS }; });
+    if (!(sl.id in steps.est)) steps.est[sl.id] = _o2cPOEstimate(soNo, sl.id);
+    if (!(_num(it.qty) > 0)) return;
     rows.push({ i: i, row: row, qty: _num(it.qty), name: String(it.itemName || it.itemNo || 'item') });
   });
   var plan = _o2cInvoicePlan(soNo, rows), total = 0;
@@ -24727,7 +24743,7 @@ function previewInvoiceCost(p) {
              fromOrder: pl.fromOrder, fromStock: pl.fromStock, estimated: pl.estimated,
              source: pl.estimated > 0 ? 'estimate' : (pl.fromOrder > 0 && pl.fromStock > 0 ? 'mixed' : pl.fromStock > 0 ? 'stock' : pl.fromOrder > 0 ? 'order' : 'none') };
   });
-  return { success: true, soNo: soNo, orderWay: 'new', lines: lines, total: _o2cR2(total) };
+  return { success: true, soNo: soNo, orderWay: 'new', lines: lines, total: _o2cR2(total), steps: steps };
 }
 function _o2cInvoicePre(p, items, so, isNew, ibIv, kindOf) {
   var out = { refuse: '', problems: [], plan: null };
@@ -25337,7 +25353,7 @@ function getDeliveries(p) {
     if (String(doc['Module']) === 'Delivery' && !_isGeneratedDoc(doc) && _docTypeKey(doc['Doc Type']) === _docTypeKey('delivered_client')) signed[_o2cNumKey(doc['Ref No'])] = true;
   });
   var items = _o2cRowsIf('DeliveryItems');
-  return { success: true, data: _o2cRowsIf('Deliveries').filter(function (d) { return !soNo || String(d['SO No']) === soNo; }).map(function (d) {
+  return { success: true, receivers: soNo ? _o2cReceivers(soNo) : undefined, data: _o2cRowsIf('Deliveries').filter(function (d) { return !soNo || String(d['SO No']) === soNo; }).map(function (d) {
     var no = String(d['DR No']);
     return { drNo: no, soNo: String(d['SO No']), date: _dateStr(d['Date']), receivedBy: String(d['Received By'] || ''),
              deliveryCost: _num(d['Delivery Cost (PHP)']), notes: String(d['Notes'] || ''), status: String(d['Status'] || ''),
@@ -25345,6 +25361,21 @@ function getDeliveries(p) {
              items: items.filter(function (r) { return String(r['DR No']) === no; }).map(function (r) {
                return { itemId: String(r['Item ID'] || ''), itemNo: String(r['Item No'] || ''), itemName: String(r['Item Name'] || ''), qty: _num(r['Qty']) }; }) };
   }) };
+}
+
+/** A428 — who usually signs for this client's goods: the names on its earlier deliveries (latest first), then the
+ *  contact person on the client's card. Suggestions only; the form still takes any name. */
+function _o2cReceivers(soNo) {
+  var so = _rows('SalesOrders').filter(function (r) { return String(r['SO No']) === String(soNo); })[0];
+  if (!so) return [];
+  var nm = function (v) { return String(v || '').trim().toLowerCase(); }, cust = nm(so['Customer']), sos = {}, seen = {}, out = [];
+  _rows('SalesOrders').forEach(function (r) { if (nm(r['Customer']) === cust) sos[String(r['SO No'])] = true; });
+  var add = function (n) { n = String(n || '').trim(); var k = n.toLowerCase(); if (n && !seen[k] && out.length < 12) { seen[k] = true; out.push(n); } };
+  _o2cRowsIf('Deliveries').filter(function (d) { return sos[String(d['SO No'])] && _o2cDeliveryLive(d); })
+    .sort(function (a, b) { var x = _dateStr(a['Date']), y = _dateStr(b['Date']); return x < y ? 1 : x > y ? -1 : 0; })
+    .forEach(function (d) { add(d['Received By']); });
+  _rows('Clients').forEach(function (c) { if (nm(c['Customer']) === cust) String(c['Contact Person'] || '').split(/[\/;,]| and /).forEach(add); });
+  return out;
 }
 
 /** createInvoice on a new order: the delivery it bills. Returns {refuse, problems, gaps}. gaps replaces the
@@ -25386,7 +25417,8 @@ function _o2cLineExtras(soNo, lines, idx) {
   _rows('Shipments').forEach(function (r) { if (String(r['SO No']) === String(soNo) && _o2cShipLive(r)) live[String(r['Shipment ID'])] = true; });
   _o2cRowsIf('ShipmentLines').forEach(function (r) { if (live[String(r['Shipment ID'])]) idx.add(shipped, r['Item ID'], '', r['Item Name'], r['Qty']); });
   var del = _o2cDeliveredBy(soNo, '', idx);
-  lines.forEach(function (l, i) { l.shipped = shipped[i] || 0; l.delivered = del[i] || 0; l.collected = 0; });
+  // A428 — goods received were shipped: "Shipped" is never below "Received", even with no shipment lines typed
+  lines.forEach(function (l, i) { l.shipped = Math.max(shipped[i] || 0, _num(l.received)); l.delivered = del[i] || 0; l.collected = 0; });
   var voided = _o2cVoidedInvoices(), invs = {};
   _rows('Invoices').forEach(function (v) { if (String(v['SO No']) === String(soNo) && !voided[String(v['INV No'])]) invs[String(v['INV No'])] = { total: _num(v['Total Sales']), share: 0 }; });
   _rows('ARAging').forEach(function (a) {
@@ -25445,8 +25477,24 @@ function _o2cShipStatusMaps() {
   var paidPO = {}, owed = {}, paid = {};
   _rows('APAging').forEach(function (a) { var k = String(a['PO No'] || ''); owed[k] = (owed[k] || 0) + _num(a['Amount (PHP)']); paid[k] = (paid[k] || 0) + _num(a['Paid (PHP)']); });
   Object.keys(owed).forEach(function (k) { paidPO[k] = owed[k] > 0 && paid[k] >= owed[k] - 0.5; });
-  var arrived = {};
-  _o2cRowsIf('O2CReceipts').forEach(function (r) { if (String(r['Status']) !== 'Reversed' && String(r['Shipment ID'] || '')) arrived[String(r['Shipment ID'])] = true; });
+  var arrived = {}, linked = {}, reversed = {};
+  _o2cRowsIf('O2CReceipts').forEach(function (r) {
+    var mr = String(r['MR No']), id = String(r['Shipment ID'] || '');
+    if (String(r['Status']) === 'Reversed') { reversed[mr] = true; return; }
+    if (id) { linked[mr] = true; arrived[id] = true; }
+  });
+  /* A428 — a receiving with no shipment on it (made while the order was still the old way, or before the switch, then
+     the order moved to the new way) arrived on the order's shipment when there is one answer: the one live shipment
+     of its PO, else the order's only live shipment. Read only: the receiving row is not rewritten. */
+  var liveBySo = {};
+  _rows('Shipments').forEach(function (s) { if (_o2cShipLive(s)) (liveBySo[String(s['SO No'])] = liveBySo[String(s['SO No'])] || []).push(s); });
+  _rows('MaterialsReceiving').forEach(function (m) {
+    var mr = String(m['MR No']), so = String(m['SO No'] || ''), live = liveBySo[so];
+    if (!so || !live || linked[mr] || reversed[mr] || String(m['Received By']) === 'Migrated (legacy)') return;
+    var mine = live.filter(function (x) { return String(x['PO No'] || '') === String(m['PO No'] || ''); });
+    var pick = mine.length === 1 ? mine[0] : (live.length === 1 ? live[0] : null);
+    if (pick) arrived[String(pick['Shipment ID'])] = true;
+  });
   return { paidPO: paidPO, arrived: arrived, facts: null, received: {} };
 }
 function _o2cShipStatus(r, maps) {
@@ -26449,6 +26497,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A428 ORDER TO COLLECTION, AFTER THE TEST ON 206 (207; A327 takes 208 or later). Neil's live test of 14 Dec and plan A428. _o2cShipStatusMaps: a receiving with no shipment link (recorded the old way, then the order moved) counts as arrived on its PO's one live shipment, else the order's only one; nothing is rewritten, two shipments with no PO are never guessed. _o2cLineExtras: shipped is never below received. getDeliveries returns receivers (_o2cReceivers: the names on the customer's live deliveries, then the client's contact persons) for the Received by list. previewInvoiceCost returns steps (each line's lots, shelf and estimate) so the invoice screen works the cost out as quantities change, with no second read. getCollections returns each collection's chequeNo (from DocMeta) so the collect form says a cheque was used before the save. Revert: paste FlowAPI-before-A428 (206) and revert the merge (tag pre-a428); no sheet changes.
 A427 ORDER-TO-COLLECTION FIXES (206; A327 takes 207 or later). The 13 Dec re-test, Neil's plan of 14 Dec. F1 one way to match an order's lines (_o2cLineIndex: Item ID, then item code, then name; an id learned by name is remembered; a repeated item is filled in turn) behind getO2COrder, the delivered/received counts, the delivery and PO checks and the order statuses: a hand-typed order line counted 0 received and every delivery asked "0 received". F2 previewInvoiceCost (a secured read, writes nothing): the invoice screen shows the cost the save will record. F4 a receivable is Paid when the centavos match (_arPaidCents). F5 an impossible yyyy-m-d date is refused on sales orders, POs and payment requests (_o2cBadDays, switch on only). F6 Neil's rule: a peso PO paid above its amount asks a reason (paidAbovePO) and the excess is never cost; a foreign PO paid in pesos counts all its pesos, the difference labelled (_o2cPOPaidSummary, the order's cost.payments). F8 an old-way invoice records what it really took (InvoiceStock) and a void puts back only that. E1 createReceiving collect: every question in one answer (asks), nothing written, one save with every answer. E2 deliverSameDay: the receiving records the delivery in the same save, every check first (_o2cWriteDelivery shared with createDelivery). getPurchaseOrders says orderWay. Revert: paste FlowAPI-before-A427 (205) and revert the merge (tag pre-a427); the only new tab, InvoiceStock, is ignored by 205.
 A426 ORDER TO COLLECTION, THE NEW WAY (205; A327 takes 206 or later). Neil, 12 Dec 2026: the order-to-collection brief, rewritten, with his 8 answers (books rule for FX; an unapproved PO is received with a reason; months close by themselves on the 10th and only the director reopens; due dates count from the day received; the cost sheet is a read-out for new orders; new way from 1 Jan 2027; the books engine stays off; outside payments director/admin). Everything sits behind FlowSettings o2c (only 'on' turns it on; blank = off, every save as 204) and new side tabs only (OrderMode, Deliveries, DeliveryItems, ShipmentLines/Meta, InvoiceLinks, InvoiceCost, CostAdjustments, Periods use, CollectionBatches, CustomerAdvances, O2CCleanups); _o2cRowsIf never creates a tab while it is off. Phase 0 order mode (setOrderMode, legacy by date); A receipt cost at the day's rate and first-in-first-out lots per order, beyond-received refused; B shipments (createShipment/voidShipment/deleteShipment, lines, forwarder), deliveries with the signed receipt (createDelivery/voidDelivery/getDeliveries), invoice from a delivery (drNo), getO2COrder per-line view; C computed statuses for new orders; D date rules, month lock (setPeriodLock/getPeriodLocks), due date from the day received (setInvoiceReceived, previewDueDates); E number rules; F approvals and payments (unapprovedPO reason, recordCashPurchase as an approved+paid PRF, foreign-currency request portions, overpaid shown apart); G collections (recordCollectionBatch, customer advances record/apply/void via 2100 Deposits); H director/admin delete an order whose invoices are all void, Month check checks 12-17, warnings stay until dismissed, memo-until-first-write so new-way saves read 34-37 tabs and old-way saves fewer than 204; section 6 clean-ups (previewCleanup/applyCleanup/undoCleanup/getCleanups: ₱0 receivings, missing and rule due dates, the December test records; stock preview only); o2c* settings are the director's only. Revert: switch o2c off, or paste FlowAPI-before-A426 (204) and revert the merge (tag pre-a426).
 A407 THE SALES CLEAN-UP (204; A327 takes 205 or later). Neil, 25 Nov 2026, on a review of the sales side ("two of everything", three rankings, names typed freely, quotations outside the Client Book, wins not linked to orders, a top 50 holding dead accounts, a 24-link menu): one ranking — CB_TIERS gains Developing (his lists' third tier); the follow-up guide's plan is each rep's live labelled Client Book clients, Major then Minor then Developing (the saved FollowUpPlan only orders clients within a label, then A to Z), so a moved, archived or unlabelled client is never in it, and every rep with a live client has a guide; every open quotation of the rep is followed up, the plan's clients or not, so the daily report reads the same list (FlowSettings followUpPlanFrom 'plan' = A393). The Sales plan's tier is the client's label (Major A, Minor B, Developing C) and is no longer set per account (salesPlanTierFrom 'rank' = A403). Other spellings: new tab ClientBookNames (Name, Name Key, Client No, By, At; the latest row per key wins, blank = removed), saveClientBookNames (owner rep or director, a spelling of another live client refused, each change a ClientBookLog row); getClientBook returns each client's names; the guide, the Sales plan's attribution and the client hub's sales view read a saved spelling first. Orders and quotations: _soQuoteResolver reads an order's Quotation No as the quotation it is, or the start of exactly one number ("2026-374"); createSalesOrder stores the full number and, like updateSalesOrder, marks that quotation Won (Result Note 'Sales order X'; a closed one is restored first; soMarksQuoteWon 'off' = not); the guide, the Sales plan, the client hub and setQuotationResult read orders through it; getOrderQuotationLinks (director, read) lists the year's orders whose quotation is not marked Won and the orders naming none, with the likeliest quotations of the same client (spelling, date, amount); linkOrderQuotations (director, up to 60, or all) writes the order's Quotation No cell and marks the quotation Won. The client named from the book: a sales rep's createPricingRequest, and a createQuotation with no PR, must carry clientNo (a live client of theirs; needClient: true otherwise; a website request is never asked); the quotation is then linked (ClientBookLinks); createQuotationFromPR takes an optional clientNo and puts an unlinked request on it (requireClientPick 'off' = optional). New FlowSettings followUpPlanFrom, salesPlanTierFrom, soMarksQuoteWon, requireClientPick. One new tab, no Script Property.

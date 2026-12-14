@@ -32,7 +32,7 @@
         </nav>
         <div class="flow-nav" id="flowNav" hidden></div>
 
-      <div class="kpi-row">
+      <div class="kpi-row o2c-top">
         <div class="kpi"><div class="top"><span class="l">Issued · Month</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span></div><div class="v" id="invIssued">—</div><div class="d">this month</div></div>
         <div class="kpi spot"><div class="top"><span class="l">Invoiced Value</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span></div><div class="v sm" id="invValue">—</div><div class="d">all time</div></div>
         <div class="kpi"><div class="top"><span class="l">COGS Posted</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span></div><div class="v sm" id="invCogs">—</div><div class="d"><span id="invCogsSub">of sales</span></div></div>
@@ -105,7 +105,7 @@
     <div class="chart-card">
       <div class="flow-actions" style="justify-content:space-between;">
         <h3 style="font-size:0.95rem;font-weight:600;">Invoices</h3>
-        <button class="btn btn-sm btn-secondary" onclick="loadInvoices()">Refresh</button>
+        <button class="btn btn-sm btn-secondary" onclick="flowRefreshList(loadInvoices)">Refresh</button>
       </div>
       <!-- A268: the only scrolling region on this page — see flowFitScroll in flow-api.js. -->
       <div class="flow-scroll" id="listContainer"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>

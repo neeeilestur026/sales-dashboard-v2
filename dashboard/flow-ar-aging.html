@@ -25,7 +25,7 @@
     <div class="flow-nav" id="flowNav"></div>
 
 
-      <div class="kpi-row five">
+      <div class="kpi-row five o2c-top">
         <div class="kpi spot"><div class="top"><span class="l">Outstanding (PHP)</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span></div><div class="v sm" id="kpiOut">—</div><div class="d" style="white-space:nowrap;"><span id="kpiCount">—</span>&nbsp;open receivables</div><div class="d" style="white-space:nowrap;margin-top:2px;">collected&nbsp;<span id="kpiCollected">—</span></div><div class="d" id="arOverWrap" style="display:none;white-space:nowrap;margin-top:2px;color: var(--hx-red);">over-collected&nbsp;<span id="arOver">—</span></div></div>
         <div class="kpi"><div class="top"><span class="l">Current</span></div><div class="v sm" id="arCur">—</div><div class="d">not yet due</div></div>
         <div class="kpi"><div class="top"><span class="l">1–30 Days</span></div><div class="v sm" id="arB30">—</div><div class="d">watch</div></div>
@@ -36,7 +36,7 @@
     <div class="chart-card">
       <div class="flow-actions" style="justify-content:space-between;">
         <h3 style="font-size:0.95rem;font-weight:600;">Receivables</h3>
-        <button class="btn btn-sm btn-secondary" onclick="loadAR()">Refresh</button>
+        <button class="btn btn-sm btn-secondary" onclick="flowRefreshList(loadAR)">Refresh</button>
         <div class="lv-filter" style="margin-left:auto;margin-bottom:0;">
           <label for="arYear">Period</label>
           <select id="arYear" onchange="arApplyFilter()"></select>
@@ -70,6 +70,7 @@
           <option value="">Choose…</option><option value="METRO_ZAB">Metrobank Zabarte</option><option value="METRO_SJDM">Metrobank SJDM</option>
           <option value="AUB">AUB</option><option value="1010">Cash on hand</option><option value="1100">Cheque not yet deposited</option></select></div>
         <div><label>Cheque No.</label><input type="text" id="collectCheque" maxlength="40" placeholder="if paid by cheque"></div>
+        <div class="full flow-guide-line" id="collectRefHint" role="status" hidden></div>
         <div class="full"><label>Notes</label><input type="text" id="collectNotes"></div>
       </div>
       <div class="sub" id="collectNet" style="margin-top:0.4rem;">Net cash = Amount − EWT</div>

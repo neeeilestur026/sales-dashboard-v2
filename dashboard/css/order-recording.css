@@ -65,6 +65,12 @@
 .or-dup-row { display: flex; gap: .55rem; align-items: flex-start; font-size: .8rem; color: var(--hx-ink-2); cursor: pointer; }
 .or-dup-row input { margin-top: .15rem; accent-color: var(--hx-navy); }
 
+/* A428 — the order sheet, read only, under "One order". */
+.or-sheet { margin-top: 1rem; padding: .9rem 1rem; border: 1px solid var(--hx-hair); border-radius: var(--hx-r-md, 10px); background: var(--hx-card); }
+.or-sheet[hidden] { display: none; }
+.or-sheet-title { margin: 0; font-size: 1rem; font-weight: 700; }
+.or-sheet .sub { font-size: .82rem; color: var(--hx-ink-2); margin: .15rem 0 .6rem; }
+
 /* The one confirmation dialog. */
 .or-dlg { max-width: 520px; }
 .or-dlg .sub { font-size: .82rem; color: var(--hx-ink-2); line-height: 1.5; margin: .2rem 0 .8rem; }

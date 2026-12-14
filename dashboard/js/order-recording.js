@@ -132,13 +132,15 @@ function orSwitchPane() {
     ${orIsDir ? '' : '<p class="or-note">Only the director switches these. You can read what each one does.</p>'}
     <ul class="or-switches">${rows}</ul>${dates}
     <p class="or-note">Switching back off is the way back: the records made the new way stay, and every page goes back to how it works today.</p>
-    ${orIsDir && orOn('o2c') ? `<h2 class="or-h2">Move one order</h2>
-    <p class="or-note">An order moves to the new way only before its first invoice, so its cost is never counted twice. Back to the old way always works.</p>
+    ${orIsDir && orOn('o2c') ? `<h2 class="or-h2">One order</h2>
+    <p class="or-note">Open an order's sheet to see where each line is, its cost and its deliveries, or move it between the ways. An order moves to the new way only before its first invoice, so its cost is never counted twice. Back to the old way always works.</p>
     <div class="or-dates">
       <label>Sales order <input id="orMoveSo" list="orSoList" autocomplete="off" placeholder="SO number"></label><datalist id="orSoList"></datalist>
       <label>Move to <select id="orMoveWay"><option value="new">The new way</option><option value="legacy">The old way</option></select></label>
+      <button type="button" class="btn btn-sm btn-secondary" id="orSheetGo">Order sheet</button>
       <button type="button" class="btn btn-sm btn-primary primary" id="orMoveGo">Move</button>
-    </div><p class="or-quiet" id="orMoveNow"></p>` : ''}`;
+    </div><p class="or-quiet" id="orMoveNow"></p>
+    <div class="or-sheet" id="orSheetHost" hidden><h3 class="or-sheet-title" id="soItemsTitle"></h3><div class="sub" id="soItemsSub"></div><div id="soItemsBody"></div></div>` : ''}`;
   document.querySelectorAll('[data-switch]').forEach(b => b.addEventListener('click', () => orFlip(b.dataset.switch)));
   const sd = document.getElementById('orSaveDates');
   if (sd) sd.addEventListener('click', orSaveDates);
@@ -160,6 +162,41 @@ async function orMoveInit() {
     if (so) way.value = so.orderWay === 'new' ? 'legacy' : 'new';
   });
   document.getElementById('orMoveGo').addEventListener('click', orMove);
+  document.getElementById('orSheetGo').addEventListener('click', () => orOpenSheet(inp.value.trim()));
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); orOpenSheet(inp.value.trim()); } });
+  /* A428 — order-recording.html?so=… (the director's Sales orders list links here): that order's sheet, opened */
+  const want = new URLSearchParams(location.search).get('so');
+  if (want && !orSheetAsked) { orSheetAsked = true; inp.value = want; inp.dispatchEvent(new Event('input')); orOpenSheet(want); }
+}
+
+/* A428 — the order sheet, for the director to read (the Sales Orders page, where it lives, is not the director's).
+   Read only: nothing is recorded from here, bar the move between the ways, which is the director's alone. */
+let orSheetAsked = false;
+async function orOpenSheet(soNo) {
+  const host = document.getElementById('orSheetHost');
+  if (!host) return;
+  const so = orSOs.find(x => String(x.soNo) === String(soNo));
+  if (!soNo) { orMsg('Type or pick a sales order number.', false); return; }
+  if (!so) { host.hidden = true; orMsg(soNo + ' is not in the order records.', false); return; }
+  orMsg('');
+  try { await loadLib('js/flow-docs.js'); await loadLib('js/flow-o2c-orders.js'); }
+  catch (e) { orMsg('The order sheet could not load. Refresh and try again.', false); return; }
+  O2C.readOnly = true;
+  O2C.onMoved = async (no) => {
+    const r = await fetchFlow('getSalesOrders', {}, { fresh: true }).catch(() => null);
+    if (r && r.data) orSOs = r.data;
+    await orOpenSheet(no);
+  };
+  host.hidden = false;
+  document.getElementById('soItemsTitle').textContent = so.soNo;
+  document.getElementById('soItemsSub').innerHTML = `${orE(so.customer || '')} · ${orE(flowDate(so.date))} · ${so.orderWay === 'new' ? o2cSOStatus(so.status) : orE(so.status || '')}${o2cWayTag(so.orderWay)}`;
+  const items = so.items || [];
+  document.getElementById('soItemsBody').innerHTML = items.length
+    ? `<table class="flow-table"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price/Unit</th></tr></thead><tbody>${items.map(it =>
+        `<tr><td>${orE(it.itemName || it.itemNo || '—')}</td><td class="num">${flowNum(it.qty)}</td><td class="num">${orM(it.price)}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="or-quiet">This order has no lines recorded.</p>';
+  o2cOrderSheet(so);
+  if (host.scrollIntoView) host.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 async function orMove() {

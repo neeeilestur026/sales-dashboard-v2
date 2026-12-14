@@ -179,7 +179,10 @@
           '<td class="dim">' + esc(o.invoiceNo || '—') + '</td>' +
           '<td class="num tot">' + php(amountOf(o)) + '</td>' +
         '</tr>' +
-        '<tr class="items-row' + (isOpen ? '' : ' hidden') + '" id="items-' + i + '"><td colspan="7"><div class="dx-inner">' + itemsHtml + '</div></td></tr>';
+        '<tr class="items-row' + (isOpen ? '' : ' hidden') + '" id="items-' + i + '"><td colspan="7"><div class="dx-inner">' + itemsHtml +
+        // A428 — where each line is, its cost and deliveries (read only), and the move between the ways
+        (soNo ? '<div class="dx-note"><a href="order-recording.html?so=' + encodeURIComponent(soNo) + '#switch">Open its order sheet</a></div>' : '') +
+        '</div></td></tr>';
     }).join('');
   }
 

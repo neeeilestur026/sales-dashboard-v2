@@ -34,6 +34,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     addRow();
   }
   await loadPOs(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
+  flowKeepFresh(loadPOs);                                  // A428 — read again on coming back after a minute
+  poSupLoad();                                             // A428 — the supplier names to pick from
   hxDeepLink(() => flowOpenNew('supplier'));   // A378 — the phone app's + button
 });
 
@@ -304,7 +306,7 @@ async function savePO() {
     // implied rate; the page used to show the question as an error with no way to say yes
     const CONFIRM = { poHasRequests: 'confirmRepricePaid', poAmount: 'confirmAmount' };
     for (let n = 0; !res.success && CONFIRM[res.needsConfirm] && n < 2; n++) {
-      if (!confirm(res.message + '\n\nSave anyway?')) { flowMsg('formMsg', 'Not saved.', false); return; }
+      if (!await flowConfirm(res.message, { title: 'Save anyway?', ok: 'Save anyway' })) { flowMsg('formMsg', 'Not saved.', false); return; }
       payload[CONFIRM[res.needsConfirm]] = true;
       res = await postFlow(action, payload);
     }
@@ -403,12 +405,12 @@ async function submitPOAction(no) {
       return;
     }
   }
-  if (!confirm('Submit purchase order ' + no + ' for management approval?')) return;
+  if (!await flowConfirm('Management is asked to approve it.', { title: 'Submit ' + no + ' for approval?', ok: 'Submit' })) return;
   _poAction('submitPOApproval', no);
 }
 function approvePOAction(no) { _poAction('approvePO', no); }
-function rejectPOAction(no) {
-  const reason = prompt('Reason for rejecting ' + no + ' (optional):', '');
+async function rejectPOAction(no) {
+  const reason = await flowPrompt('The reason goes on the PO (optional).', { title: 'Reject ' + no + '?', ok: 'Reject', danger: true, placeholder: 'Reason' });
   if (reason === null) return;
   _poAction('rejectPO', no, { reason });
 }
@@ -437,7 +439,7 @@ function editPO(no) {
 }
 
 async function deletePO(no) {
-  if (!confirm('Delete purchase order ' + no + ' and its AP entry?')) return;
+  if (!await flowConfirm('Its AP entry goes with it. It cannot be undone.', { title: 'Delete purchase order ' + no + '?', ok: 'Delete', danger: true })) return;
   try {
     const res = await postFlow('deletePurchaseOrder', { poNo: no });
     if (!res.success) throw new Error(res.message);
@@ -505,4 +507,22 @@ async function submitPdf() {
   } catch (e) {
     flowMsg('pdfModalMsg', e.message, false);
   } finally { btn.disabled = false; btn.textContent = 'Generate & Save'; }
+}
+
+/* A428 — the supplier picked from a list, so one supplier is not spelt three ways across POs, payment requests and AP:
+   the supplier list's names and the names already used on POs, one each (case and spaces ignored). Typing a new name
+   still works. Read with noStore: that read carries bank details, which need not sit in this tab's storage. */
+async function poSupLoad() {
+  const dl = document.getElementById('poSupList');
+  if (!dl) return;
+  let names = [];
+  try { const r = await fetchFlow('getSuppliers', {}, { noStore: true }); names = ((r && r.data) || []).map(x => x.supplier); } catch (e) { /* the POs' names still come */ }
+  names = names.concat(poList.map(p => p.supplier));
+  const seen = {}, out = [];
+  names.forEach(n => {
+    const v = String(n || '').trim(), k = v.toLowerCase().replace(/\s+/g, ' ');
+    if (v && !seen[k]) { seen[k] = 1; out.push(v); }
+  });
+  out.sort((a, b) => a.localeCompare(b));
+  dl.innerHTML = out.map(n => `<option value="${flowEsc(n)}"></option>`).join('');
 }
