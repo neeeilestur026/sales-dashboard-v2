@@ -132,3 +132,8 @@ html[data-motion="off"] .sl2-gb { animation: none; }
 #listContainer tr > td { transition: background-color 1.2s ease; }
 #listContainer tr.pr-new > td { background: var(--hx-navy-soft); }
 @media (prefers-reduced-motion: reduce) { #listContainer tr > td { transition: none; } }
+/* A432 — at most 25 rows on screen, then "Show 25 more" */
+.sl2-more { display: flex; align-items: center; gap: .6rem; margin: .5rem 0 1rem; font: 500 .78rem/1.45 var(--hx-text); color: var(--hx-ink-3); }
+.sl2-more button { min-height: 36px; padding: 0 .9rem; border: 1px solid var(--hx-line); border-radius: 999px; background: var(--hx-card); color: var(--hx-navy-text); font: 600 .8rem/1 var(--hx-text); cursor: pointer; transition: transform 100ms ease-out; }
+.sl2-more button:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) { .sl2-more button { transition: none; } .sl2-more button:active { transform: none; } }

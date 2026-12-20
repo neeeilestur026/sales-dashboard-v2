@@ -171,8 +171,15 @@ function buildYearOptions() {
   if (sel) sel.innerHTML = '<option value="">All years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
 }
 
+/* A432 — 4.9: Open (not fully collected) first; the choice is remembered. */
+const LL_WHICH = [['open', 'Open orders'], ['closed', 'Closed'], ['all', 'All']];
+function llWhichGet() { try { const v = localStorage.getItem('llWhich'); return LL_WHICH.some(x => x[0] === v) ? v : 'open'; } catch (e) { return 'open'; } }
+function llWhichSet(v) { try { localStorage.setItem('llWhich', v); } catch (e) {} if (typeof hxPageReset === 'function') hxPageReset('lifecycle'); render(); }
 function _filtered() {
+  const which = llWhichGet();
   return llModels.filter(m => {
+    if (which === 'open' && m.present.coll) return false;
+    if (which === 'closed' && !m.present.coll) return false;
     if (llFilter.year && _year(m.so.date) !== llFilter.year) return false;
     if (llFilter.status && _S(m.so.status) !== llFilter.status) return false;
     if (llFilter.gaps && !m.gap) return false;
@@ -189,6 +196,7 @@ function llApplyFilters() {
   llFilter.year = document.getElementById('llYear').value;
   llFilter.status = document.getElementById('llStatus').value;
   llFilter.gaps = document.getElementById('llGaps').checked;
+  if (typeof hxPageReset === 'function') hxPageReset('lifecycle');
   render();
 }
 
@@ -202,9 +210,13 @@ function render() {
   const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   set('kSo', total); set('kGaps', gaps); set('kClosed', closed); set('kUninv', uninvoiced);
 
+  const which = llWhichGet(), wb = document.getElementById('llWhich');
+  if (wb) wb.innerHTML = LL_WHICH.map(w => { const n = w[0] === 'all' ? total : w[0] === 'closed' ? closed : total - closed;
+    return `<button type="button" role="tab" class="hx-chip${w[0] === which ? ' on' : ''}" aria-selected="${w[0] === which}" onclick="llWhichSet('${w[0]}')">${w[1]} <span class="n">${n}</span></button>`; }).join('');
   const c = document.getElementById('container');
   if (!models.length) { c.innerHTML = '<p class="acc-muted">No sales orders match.</p>'; return; }
-  c.innerHTML = models.map(llCard).join('');
+  const pg = hxPage('lifecycle', models, 'render');   // A432 — 25 a page
+  c.innerHTML = pg.rows.map(llCard).join('') + pg.pager;
 }
 
 function _chip(m, st) {

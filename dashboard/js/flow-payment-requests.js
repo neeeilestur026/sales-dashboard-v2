@@ -570,7 +570,20 @@ function prIsOpen(r) {
 /* A180: the column count lived as a bare `8` in the footer call while the headers lived here — exactly
    the pair that rots when a column is added. Derive one from the other. Portion sits AFTER Amount, so
    the footer's total stays at index 3 and only the span moves. */
-const PR_COLS = 9;
+const PR_COLS = 6;   // A432: PR No, Payee, Amount, Status, Due, the actions
+/* A432 — 4.7: the approval stages, in queue order. */
+const PR_STAGES = [['pay', 'To pay'], ['dir', 'With the director'], ['mgmt', 'With management'], ['admin', 'With admin'], ['draft', 'Draft or sent back']];
+function prStageOf(r) {
+  const st = String(r.status || 'Draft').toLowerCase();
+  if (st === 'approved') return 'pay';
+  if (st === 'pending director') return 'dir';
+  if (st === 'pending management' || st === 'pending final') return 'mgmt';
+  if (st === 'pending admin' || st === 'pending accounting') return 'admin';
+  return 'draft';
+}
+function prStageGet() { try { const s = localStorage.getItem('prStage'); return s && (s === 'all' || PR_STAGES.some(x => x[0] === s)) ? s : 'all'; } catch (e) { return 'all'; } }
+function prStageSet(s) { try { localStorage.setItem('prStage', s); } catch (e) {} if (typeof hxPageReset === 'function') hxPageReset('prOpen'); renderPRs(); }
+let prShown = {};
 
 /* A421 — Neil, 9 Dec 2026: "PRF-2026-124 should be in USD, not in peso". A foreign request is owed in the supplier's
    currency (A222), but the list printed every amount with ₱: USD 5,776.16 read as ₱5,776.16. Each request now shows in
@@ -590,7 +603,7 @@ function prAmountCell(r) {
 }
 
 function prHead() {
-  return `<thead><tr><th>PR No</th><th>PO</th><th>Payee</th><th class="num">Amount</th><th>Portion</th><th>Status</th><th>Approvals</th><th>PDF</th><th></th></tr></thead>`;
+  return `<thead><tr><th>PR No</th><th>Payee</th><th class="num">Amount</th><th>Status</th><th>Due</th><th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead>`;
 }
 
 /** A180: which slice of the PO this request is. '' on every pre-A180 row — an em-dash, never a guess. */
@@ -617,16 +630,27 @@ function renderPRs() {
   flowLedgerBuildPeriod(prList, 'createdAt', 'prYear', 'prMonth');
   const rows = flowLedgerFilterPeriod(prList, 'createdAt', 'prYear', 'prMonth');
   const { open, history } = flowLedgerSplit(rows, prIsOpen);
+  /* A432 — 4.7: the queue by approval stage first (to pay, with the director, management, admin, then drafts), newest
+     first inside a stage; a chip keeps one stage; 25 a page. The totals row covers every open request the chip keeps. */
+  const stage = prStageGet(), counts = {};
+  open.forEach(r => { const k = prStageOf(r); counts[k] = (counts[k] || 0) + 1; });
+  const kept = open.filter(r => stage === 'all' || prStageOf(r) === stage)
+    .sort((a, b) => PR_STAGES.findIndex(s => s[0] === prStageOf(a)) - PR_STAGES.findIndex(s => s[0] === prStageOf(b))
+      || String(flowDate(b.createdAt) || '').localeCompare(String(flowDate(a.createdAt) || '')) || String(b.prNo).localeCompare(String(a.prNo), undefined, { numeric: true }));
+  const pg = hxPage('prOpen', kept, 'renderPRs'), hp = hxPage('prHist', history, 'renderPRs');
+  prShown = {}; pg.rows.concat(hp.rows).forEach(r => { prShown[String(r.prNo)] = r; });
+  const chips = `<div class="hx-chips pr-stages" role="tablist" aria-label="Approval stage">${[['all', 'All open']].concat(PR_STAGES).map(s =>
+    `<button type="button" class="hx-chip${s[0] === stage ? ' on' : ''}" role="tab" aria-selected="${s[0] === stage}" onclick="prStageSet('${s[0]}')">${s[1]} <span class="n">${s[0] === 'all' ? open.length : (counts[s[0]] || 0)}</span></button>`).join('')}</div>`;
 
-  const openTable = open.length
-    ? `<table class="flow-table">${prHead()}<tbody>${open.map(prRow).join('')}${flowLedgerFootRow([{ at: 3, value: flowMoney(open.reduce((t, r) => t + prPhpValue(r), 0), 'PHP') }], PR_COLS)}</tbody></table>`
-    : '<p class="flow-empty">No open payment requests in this period.</p>';
+  const openTable = kept.length
+    ? `<table class="flow-table hx-l-table">${prHead()}<tbody>${pg.rows.map(prRow).join('')}${flowLedgerFootRow([{ at: 2, value: flowMoney(kept.reduce((t, r) => t + prPhpValue(r), 0), 'PHP') }], PR_COLS, kept.length > HX_LIST_PAGE ? 'Total (all ' + kept.length + ')' : '')}</tbody></table>${pg.pager}`
+    : '<p class="flow-empty">No open payment requests ' + (stage === 'all' ? 'in this period.' : 'at this stage.') + '</p>';
   const histTable = history.length
-    ? `<table class="flow-table">${prHead()}<tbody>${history.map(prRow).join('')}</tbody></table>` : '';
+    ? `<table class="flow-table hx-l-table">${prHead()}<tbody>${hp.rows.map(prRow).join('')}</tbody></table>${hp.pager}` : '';
 
   c.innerHTML =
-    `<div class="lv-sec-title">Open requests <span class="lv-sub">· ${open.length} listed · the totals above cover exactly these</span></div>`
-    + openTable
+    `<div class="lv-sec-title">Open requests <span class="lv-sub">· ${open.length} open · the totals above cover all of them</span></div>`
+    + chips + openTable
     + flowLedgerHistoryBlock({
         title: 'Paid & rejected requests',
         count: history.length,
@@ -660,12 +684,32 @@ function prRow(r) {
     r.mgmtApprovedBy ? 'Mgmt ✓' : '', r.dirApprovedBy ? 'Dir ✓' : '',
     r.paidBy ? 'Paid ✓' : '']
     .filter(Boolean).join(' · ') || '<span style="color:var(--hx-ink-3);">—</span>';
-  return `<tr><td>${flowEsc(r.prNo)}</td><td>${flowEsc(r.poNo)}</td><td>${flowEsc(r.payee)}</td>
-    <td class="num">${prAmountCell(r)}</td><td>${prPortionCell(r)}</td>
-    <td>${flowStatusBadge(st)}${note}</td>
-    <td style="font-size:0.74rem;color:var(--hx-ink-2);">${appr}</td>
-    <td>${r.pdfLink ? `<a href="${flowEsc(r.pdfLink)}" target="_blank" class="link-btn">View</a>` : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
-    <td style="white-space:nowrap;">${prActions(r)}</td></tr>`;
+  /* A432 — five columns and one action (Approve, Mark Paid, Submit, or the PDF); the PO, portion, approvals and every
+     other action are in the details a row click opens. */
+  const id = JSON.stringify(String(r.prNo)).replace(/"/g, '&quot;');
+  const B0 = (fn, label) => fn;
+  const main = prApprovalActions(r, B0) ? ['prApprove', 'Approve'] : prPayActions(r, B0) ? ['prMarkPaid', 'Mark Paid']
+    : (prCanCreate && (st === 'Draft' || st === 'Rejected')) ? ['prSubmit', 'Submit'] : ['prGenPdf', 'PDF'];
+  return `<tr class="hx-l-row" tabindex="0" onclick="prOpenRow(${id})" onkeydown="if(event.key==='Enter'){prOpenRow(${id})}"><td>${flowEsc(r.prNo)}${r.poNo ? `<div class="ar-sub">${flowEsc(r.poNo)}</div>` : ''}</td><td>${flowEsc(r.payee)}</td>
+    <td class="num">${prAmountCell(r)}</td>
+    <td>${flowStatusBadge(st)}${note}<div class="ar-sub">${appr}</div></td>
+    <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
+    <td class="hx-l-act"><button type="button" class="hx-l-main" onclick="event.stopPropagation();${main[0]}(${id})">${main[1]}</button><button type="button" class="hx-l-more" aria-label="More for ${flowEsc(r.prNo)}" onclick="event.stopPropagation();prOpenRow(${id})">•••</button></td></tr>`;
+}
+/** A432 — the request's details and every action it has (the buttons close the window before they open theirs). */
+function prOpenRow(no) {
+  const r = prShown[String(no)] || prList.filter(x => String(x.prNo) === String(no))[0];
+  if (!r) return;
+  const acts = prActions(r).replace(/onclick='/g, "onclick='hxDetailClose();");
+  hxDetail('Payment request ' + r.prNo, hxListDL([
+    ['Purchase order', flowEsc(r.poNo)], ['Payee', flowEsc(r.payee)], ['Amount', prAmountCell(r)], ['Portion', prPortionCell(r)],
+    ['Status', flowStatusBadge(r.status || 'Draft')], ['Method', flowEsc(r.paymentMethod)], ['Due', r.dueDate ? flowDate(r.dueDate) : ''],
+    ['Approvals', [r.adminApprovedBy ? 'Admin: ' + flowEsc(r.adminApprovedBy) : (r.acctApprovedBy ? 'Accounting: ' + flowEsc(r.acctApprovedBy) : ''),
+      r.mgmtApprovedBy ? 'Management: ' + flowEsc(r.mgmtApprovedBy) : '', r.dirApprovedBy ? 'Director: ' + flowEsc(r.dirApprovedBy) : '',
+      r.paidBy ? 'Paid: ' + flowEsc(r.paidBy) : ''].filter(Boolean).join('<br>')],
+    ['PDF', r.pdfLink ? `<a href="${flowEsc(r.pdfLink)}" target="_blank" rel="noopener" class="link-btn">View</a>` : ''],
+    ['Purpose', flowEsc(r.purpose || r.notes)]
+  ]) + `<div class="pr-acts">${acts}</div>`, []);
 }
 
 function prActions(r) {

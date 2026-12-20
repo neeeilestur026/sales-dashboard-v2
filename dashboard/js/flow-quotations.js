@@ -441,7 +441,7 @@ function qRenderOrganized() {
     qOrg = sl2Organizer({ id: 'q-' + (qIsOversight ? 'all' : 'mine'), host: document.getElementById('qOrgHost'), noun: 'quotation',
       chips: [['notsent', 'Not sent yet'], ['client', 'With the client'], ['won', 'Won'], ['closed', 'Lost or closed']], chipOf: qChipOf,
       groups: [['month', 'Month'], ['client', 'Client'], ['stage', 'Stage'], ['follow', 'Last follow-up']].concat(qIsOversight ? [['rep', 'Rep']] : []),
-      defaults: { chip: 'all', group: qIsOversight ? 'rep' : 'month', sort: 'newest' }, stages: Q_ORG_STAGES, today: flowToday(), oldestFirst: true,
+      defaults: { chip: 'client', group: qIsOversight ? 'rep' : 'month', sort: 'newest' }, stages: Q_ORG_STAGES, today: flowToday(), oldestFirst: true,   // A432 — 4.9: "With the client" first
       followGroup: (r) => r.bucket === 'won' ? ['won', 'Won'] : r.bucket === 'closed' ? ['closed', 'Lost or closed'] : r.bucket === 'sent' ? null : ['notsent', 'Not sent yet'],
       followOrder: ['notsent', 'won', 'closed'],
       sorts: [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['biggest', 'Biggest first'], ['client', 'By client']],

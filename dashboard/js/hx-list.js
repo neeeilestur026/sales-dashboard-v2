@@ -162,7 +162,8 @@ function _hxlDraw(id, rowsOnly) {
     return `<tr class="hx-l-row${cfg.rowClass ? ' ' + cfg.rowClass(r) : ''}" tabindex="0" onclick="hxListOpen('${id}',${i})" onkeydown="if(event.key==='Enter'){hxListOpen('${id}',${i})}">${
       cols.map(c => `<td class="${c.num ? 'num' : ''}${c.phone === false ? ' hx-l-nophone' : ''}">${c.v(r)}${c === cols[0] && note ? `<div class="hx-l-note">${note}</div>` : ''}</td>`).join('')
     }<td class="hx-l-act">${m ? `<button type="button" class="hx-l-main" onclick="event.stopPropagation();hxListAct('${id}',${i},-1)">${_hxlEsc(m.label)}</button>` : ''}${
-      more.length ? `<button type="button" class="hx-l-more" aria-label="More actions" aria-haspopup="menu" onclick="event.stopPropagation();hxListMore('${id}',${i},this)">•••</button>` : ''}</td></tr>`;
+      cfg.moreIsDetail ? `<button type="button" class="hx-l-more" aria-label="Details and more actions" onclick="event.stopPropagation();hxListOpen('${id}',${i})">•••</button>`
+      : more.length ? `<button type="button" class="hx-l-more" aria-label="More actions" aria-haspopup="menu" onclick="event.stopPropagation();hxListMore('${id}',${i},this)">•••</button>` : ''}</td></tr>`;
   }).join('');
   const what = n ? `${from + 1} to ${Math.min(from + HX_LIST_PAGE, n)} of ${n}` : 'None';
   const pager = `<div class="hx-l-pager"><span class="hx-l-count" aria-live="polite">${what}</span>${pages > 1 ? `
@@ -269,6 +270,7 @@ function hxDetail(title, body, buttons) {
   d.onclick = e => { if (e.target === d) d.close(); };
   return d;
 }
+function hxDetailClose() { const d = document.getElementById('hxListDetail'); if (d && d.open && d.close) d.close(); }
 function __hxDetailRun(k, el) {
   const b = (window.__hxDetailBtns || [])[k]; if (!b) return;
   if (!b.keepOpen) { const d = document.getElementById('hxListDetail'); if (d && d.close) d.close(); }

@@ -657,9 +657,10 @@ function buildSOFilters() {
   const ySel = document.getElementById('soYear');
   if (ySel && !ySel.dataset.bound) {
     ['soSearch', 'soYear', 'soMonth', 'soCustomer'].forEach(id => {
-      const el = document.getElementById(id); if (el) el.addEventListener('input', renderSOs);
+      const el = document.getElementById(id); if (el) el.addEventListener('input', () => { if (typeof hxPageReset === 'function') hxPageReset('soList'); soFiltersSave(); renderSOs(); });
     });
     ySel.dataset.bound = '1';
+    soFiltersRestore = soFiltersLoad();   // A432 — the last filter, put back once the options exist
   }
   if (ySel) {
     const cur = ySel.value;
@@ -676,7 +677,19 @@ function buildSOFilters() {
       custs.map(c => `<option value="${flowEsc(c)}">${flowEsc(c)}</option>`).join('');
     cSel.value = cur;
   }
+  if (soFiltersRestore) {   // A432
+    const f = soFiltersRestore; soFiltersRestore = null;
+    Object.keys(f).forEach(id => { const el = document.getElementById(id); if (el && f[id] != null) el.value = f[id]; });
+  }
 }
+/* A432 — 4.1: the list's filter is remembered (wrapped: private mode simply forgets). */
+let soFiltersRestore = null;
+const SO_FILTER_IDS = ['soSearch', 'soYear', 'soMonth', 'soCustomer'];
+function soFiltersSave() {
+  const f = {}; SO_FILTER_IDS.forEach(id => { const el = document.getElementById(id); if (el) f[id] = el.value; });
+  try { localStorage.setItem('hxList:salesOrders', JSON.stringify(f)); } catch (e) {}
+}
+function soFiltersLoad() { try { return JSON.parse(localStorage.getItem('hxList:salesOrders') || 'null'); } catch (e) { return null; } }
 
 /* A271 — the lines behind an order, and what each was priced at. Management asked for this: the
    list showed only an item COUNT, and the one place the lines existed was the edit form, which a
@@ -691,7 +704,10 @@ function soViewItems(no, focus) {
     `${flowEsc(s.customer)} · ${flowDate(s.date)} · ${soIsNew(s) ? o2cSOStatus(s.status) : soStatusBadge(s.status)} ` +
     `${soTypeBadge(s.supplierType)}${soO2c ? o2cWayTag(s.orderWay) : ''}` +
     (s.quotationNo ? ` · from quotation ${flowEsc(s.quotationNo)}` : '') +
-    (cd ? ` · recorded COGS ${flowMoney(cd.totalCOGS, 'PHP')}` : '');
+    (cd ? ` · recorded COGS ${flowMoney(cd.totalCOGS, 'PHP')}` : '') +
+    /* A432 — what the list no longer shows, and every action on the order */
+    `<div class="ar-sub">Client PO received: ${soReceivedCell(s)} · COGS: ${soCogsCell(s)}</div>` +
+    `<div class="pr-acts">${soItemActs(s)}</div>`;
   const body = document.getElementById('soItemsBody');
   if (!items.length) {
     body.innerHTML = '<p class="flow-empty">This order has no line items recorded.</p>';
@@ -720,6 +736,13 @@ function soViewItems(no, focus) {
   if (soO2c) o2cOrderSheet(s, { focus: focus || '' });   // A426 — a new order's lines, cost and deliveries (flow-o2c-orders.js)
 }
 
+function soItemActs(s) {
+  const no = flowEsc(s.soNo), B = (fn, label, cls) => `<button type="button" class="link-btn ${cls || ''}" onclick='closeSoItems();${fn}'>${label}</button>`;
+  return B(`soEditCost("${no}")`, soViewer || soIsNew(s) ? 'View costs' : 'Costs') + B(`openDocsModal("Sales Order","${no}")`, 'Docs')
+    + (soIsNew(s) ? `<button type="button" class="link-btn" onclick='soViewItems("${flowEsc(s.soNo)}","deliveries")' title="This order’s deliveries: record one, attach its signed receipt">Deliveries</button>` : '')
+    + (soViewer ? '' : B(`editSO("${no}")`, 'Edit') + `
+    ${hxMayDelete() ? `<button class="link-btn del-btn" onclick='deleteSO("${flowEsc(s.soNo)}")'>Delete</button>` : ''}`);
+}
 function closeSoItems() { document.getElementById('soItemsModal').classList.remove('open'); }
 
 /* A266 — where the order actually is, derived from the chain. Mirrors the audit exactly:
@@ -816,13 +839,15 @@ function renderSOs() {
   setTimeout(soFitList, 0);   // A266: after the rows exist
   if (!soList.length) { c.innerHTML = '<p class="flow-empty">No sales orders yet.</p>'; return; }
   if (!rows.length) { c.innerHTML = '<p class="flow-empty">No sales orders match the filters.</p>'; return; }
-  c.innerHTML = `<table class="flow-table"><thead><tr><th>SO No</th><th>Quotation</th><th>Date</th><th>PO received</th><th>Customer</th><th>Status</th><th>Process</th><th>Supplier</th><th class="num">Total</th><th class="num">COGS</th><th>Items</th><th></th></tr></thead><tbody>${rows.map(s => `
-    <tr><td><button class="link-btn" style="font-weight:600;" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${flowEsc(s.soNo)}</button>${!soHasPO[String(s.soNo)] ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="No purchase order raised for this sales order yet">no PO</span>` : ''}${soO2c ? o2cWayTag(s.orderWay) : ''}</td><td>${flowEsc(s.quotationNo)}</td><td>${flowDate(s.date)}</td><td>${soReceivedCell(s)}</td><td>${flowEsc(s.customer)}</td>
-    <td>${soIsNew(s) ? o2cSOStatus(s.status) : soStatusBadge(s.status)}</td><td>${(p => `<span class="flow-badge ${p.cls}" title="${flowEsc(p.title)}">${p.label}</span>`)(soProcessState(s.soNo))}${soDispatchBadge(s.soNo)}</td><td>${soTypeBadge(s.supplierType)}</td><td class="num">${flowMoney(s.total, 'PHP')}</td><td class="num">${soCogsCell(s)}</td><td><button class="link-btn" title="See the items and each price" onclick='soViewItems("${flowEsc(s.soNo)}")'>${s.items.length}</button></td>
-    <td style="white-space:nowrap;">${`<button class="link-btn" onclick='soEditCost("${flowEsc(s.soNo)}")'>${soViewer || soIsNew(s) ? 'View costs' : 'Costs'}</button>`}
-    <button class="link-btn" onclick='openDocsModal("Sales Order","${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Docs</button>${soIsNew(s) ? `<button class="link-btn" onclick='soViewItems("${flowEsc(s.soNo)}","deliveries")' style="margin-left:0.5rem;" title="This order’s deliveries: record one, attach its signed receipt">Deliveries</button>` : ''}${soViewer ? '' : `
-    <button class="link-btn" onclick='editSO("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Edit</button>
-    ${hxMayDelete() ? `<button class="link-btn del-btn" onclick='deleteSO("${flowEsc(s.soNo)}")' style="margin-left:0.5rem;">Delete</button>` : ''}`}</td></tr>`).join('')}</tbody></table>`;
+  /* A432 — 4.1: 25 a page (newest first, as before), five columns and one action (Costs). The quotation, client PO,
+     supplier type, COGS and items, and every other action (Docs, Deliveries, Edit, Delete), are in the order's window a
+     row click opens. The filters are remembered. */
+  const pg = hxPage('soList', rows, 'renderSOs');
+  const id = s => JSON.stringify(String(s.soNo)).replace(/"/g, '&quot;');
+  c.innerHTML = `<table class="flow-table hx-l-table"><thead><tr><th>SO No</th><th>Date</th><th>Customer</th><th>Status</th><th class="num">Total</th><th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.rows.map(s => `
+    <tr class="hx-l-row" tabindex="0" onclick="soViewItems(${id(s)})" onkeydown="if(event.key==='Enter'){soViewItems(${id(s)})}"><td><b>${flowEsc(s.soNo)}</b>${!soHasPO[String(s.soNo)] ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="No purchase order raised for this sales order yet">no PO</span>` : ''}${soO2c ? o2cWayTag(s.orderWay) : ''}${s.quotationNo ? `<div class="ar-sub">${flowEsc(s.quotationNo)}</div>` : ''}</td><td>${flowDate(s.date)}</td><td>${flowEsc(s.customer)}</td>
+    <td>${soIsNew(s) ? o2cSOStatus(s.status) : soStatusBadge(s.status)} ${(p => `<span class="flow-badge ${p.cls}" title="${flowEsc(p.title)}">${p.label}</span>`)(soProcessState(s.soNo))}${soDispatchBadge(s.soNo)}</td><td class="num">${flowMoney(s.total, 'PHP')}</td>
+    <td class="hx-l-act"><button type="button" class="hx-l-main" onclick='event.stopPropagation();soEditCost("${flowEsc(s.soNo)}")'>${soViewer || soIsNew(s) ? 'View costs' : 'Costs'}</button><button type="button" class="hx-l-more" aria-label="More for ${flowEsc(s.soNo)}" onclick="event.stopPropagation();soViewItems(${id(s)})">•••</button></td></tr>`).join('')}</tbody></table>${pg.pager}`;
 }
 
 function editSO(no) {
@@ -873,6 +898,7 @@ async function deleteSO(no) {
   try {
     const res = await postFlow('deleteSalesOrder', { soNo: no });
     if (!res.success) throw new Error(res.message);
+    if (typeof closeSoItems === 'function') closeSoItems();   // A432 — Delete is in the order's window
     await loadSOs();
   } catch (e) { alert(e.message); }
 }

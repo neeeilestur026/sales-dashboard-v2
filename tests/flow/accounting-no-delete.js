@@ -118,7 +118,7 @@ function browser(role) {
     ['accounting.js', /if \(hxMayDelete\(\)\) html \+= '<button onclick="deleteCollection\(/],
     ['flow-ap-aging.js', /apCanDelete = \(apSession\.role === 'admin' \|\| apSession\.role === 'accounting'\) && hxMayDelete\(\);/],
     ['flow-inventory.js', /invCanDelete = \(invSession\.role === 'admin' \|\| invSession\.role === 'accounting'\) && hxMayDelete\(\);/],
-    ['flow-clients.js', /\$\{hxMayDelete\(\) \? `<button class="link-btn del-btn" onclick='deleteClientRec\(/],
+    ['flow-clients.js', /\.concat\(hxMayDelete\(\) \? \[\{ label: 'Delete', danger: true, run: \(\) => deleteClientRec\(/],   // A432 — in the client's window
     ['flow-suppliers.js', /\$\{hxMayDelete\(\) \? `<button class="link-btn del-btn" onclick='deleteSupplierRec\(/],
     ['flow-sales-orders.js', /\$\{hxMayDelete\(\) \? `<button class="link-btn del-btn" onclick='deleteSO\(/],
     ['flow-expenses.js', /\$\{expViewer \|\| !hxMayDelete\(\) \? '' : `<button class="ex-act" data-del=/],

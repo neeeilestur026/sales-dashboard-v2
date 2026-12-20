@@ -98,10 +98,15 @@ function invIsOrdered(r) { return invOrderedSet.has(String(r.itemNo).toLowerCase
 const _INV_PAGE = 200;
 let invLimits = {}, invLastQ = null;
 function invMore(key) { invLimits[key] = (invLimits[key] || _INV_PAGE) + _INV_PAGE; render(); }
+/* A432 — the three views, the last one remembered. */
+const INV_VIEWS = [['instock', 'In stock'], ['stock', 'All stock items'], ['catalog', 'Quotation catalog']];
+function invViewGet() { try { const v = localStorage.getItem('invView'); return INV_VIEWS.some(x => x[0] === v) ? v : 'instock'; } catch (e) { return 'instock'; } }
+function invViewSet(v) { try { localStorage.setItem('invView', v); } catch (e) {} if (typeof hxPageReset === 'function') hxPageReset('inv:' + v); render(); }
+let invShown = {};
 
 function render() {
   const q = (document.getElementById('search').value || '').toLowerCase();
-  if (q !== invLastQ) { invLimits = {}; invLastQ = q; }
+  if (q !== invLastQ) { invLimits = {}; invLastQ = q; if (typeof hxPageReset === 'function') INV_VIEWS.forEach(v => hxPageReset('inv:' + v[0])); }
   const rows = invData.filter(r => !q || String(r.itemNo).toLowerCase().includes(q) || String(r.description).toLowerCase().includes(q));
   const c = document.getElementById('container');
   const fit = () => setTimeout(() => flowFitScroll('container'), 0);   // A273
@@ -122,44 +127,27 @@ function render() {
   const listCols = `<colgroup><col class="c-item"><col>${actCol}</colgroup>`;
   const listHead = `<th>Item No</th><th>Description</th>${actTh}`;
 
-  const group = (label, list, sub, kind, key) => {
-    const lim = invLimits[key] || _INV_PAGE, shown = list.slice(0, lim);
-    const more = list.length > shown.length ? `<p class="inv-page-more"><button type="button" class="btn btn-sm" onclick="invMore('${key}')">Show ${Math.min(_INV_PAGE, list.length - shown.length)} more of ${list.length}</button></p>` : '';
-    return `
-    <div style="font-size:0.9rem;font-weight:700;margin:0 0 0.5rem;display:flex;align-items:center;gap:0.5rem;">
-      ${label}
-      <span style="font-weight:600;font-size:0.72rem;padding:0.1rem 0.5rem;border-radius:999px;background:var(--hx-inset);color:var(--hx-ink-2);">${list.length}</span>
-      ${sub ? `<span style="font-weight:500;font-size:0.75rem;color:var(--hx-ink-3);">${sub}</span>` : ''}
-    </div>
-    ${list.length
-      /* A273 — do NOT wrap this table in an overflow container. `overflow-x:auto` forces overflow-y
-         to auto as well, which makes the wrapper the sticky header's scroll ancestor; having no
-         height limit it never scrolls, so the header stops pinning. #container already scrolls. */
-      ? `<table class="flow-table inv-table">${kind === 'stock' ? stockCols : listCols}
-           <thead><tr>${kind === 'stock' ? stockHead : listHead}</tr></thead>
-           <tbody>${shown.map(kind === 'stock' ? invStockRow : invListRow).join('')}</tbody></table>${more}`
-      : '<p style="color:var(--hx-ink-3);font-size:0.85rem;margin:0 0 0.5rem;">None.</p>'}`;
-  };
+
+  /* A432 — 4.1 / 4.6.7: one list at a time, "In stock" first (the stock with a balance), 25 a page. A search that finds
+     nothing here says how many it finds in the other views, with a button to look there. */
   const typed = rows.some(r => r.type === 'Stock' || r.type === 'Catalog');
-  if (typed) {
-    // Authoritative split: Stocks (real inventory — migrated old-system stocks, received goods,
-    // anything that reached a Purchase Order) vs Catalog (quotation/PR items not yet purchased).
-    const stock = rows.filter(r => r.type === 'Stock');
-    const catalog = rows.filter(r => r.type !== 'Stock');
-    const units = stock.reduce((s, r) => s + flowNum(r.balance), 0);
-    c.innerHTML =
-      group('Stocks — on hand / purchased', stock, `${units.toLocaleString()} unit(s) on hand`, invSlim ? 'list' : 'stock', 'stock') +
-      `<div style="height:1.1rem;"></div>` +
-      group('Quotation Catalog — not yet purchased', catalog, 'items added while quoting; moved to Stocks once they reach a purchase order', 'list', 'catalog');
-  } else {
-    // Pre-classification fallback (backend not yet on v79): keep the ordered/not-ordered split.
-    const notOrdered = rows.filter(r => !invIsOrdered(r));
-    const ordered = rows.filter(invIsOrdered);
-    c.innerHTML =
-      group('Not yet ordered', notOrdered, '', 'list', 'notOrdered') +
-      `<div style="height:1.1rem;"></div>` +
-      group('Ordered · has a purchase order', ordered, '', invSlim ? 'list' : 'stock', 'ordered');
-  }
+  const inView = (v, r) => !typed ? (v !== 'catalog') : v === 'catalog' ? r.type !== 'Stock' : v === 'instock' ? (r.type === 'Stock' && flowNum(r.balance) > 0) : r.type === 'Stock';
+  const view = invViewGet();
+  const list = rows.filter(r => inView(view, r));
+  const counts = {}; INV_VIEWS.forEach(v => { counts[v[0]] = rows.filter(r => inView(v[0], r)).length; });
+  const chips = `<div class="hx-chips inv-views" role="tablist" aria-label="Which items">${INV_VIEWS.map(v =>
+    `<button type="button" class="hx-chip${v[0] === view ? ' on' : ''}" role="tab" aria-selected="${v[0] === view}" onclick="invViewSet('${v[0]}')">${v[1]} <span class="n">${counts[v[0]]}</span></button>`).join('')}</div>`;
+  const units = list.reduce((t, r) => t + flowNum(r.balance), 0);
+  const sub = view === 'catalog' ? 'items added while quoting; moved to Stocks once they reach a purchase order' : `${units.toLocaleString()} unit(s) on hand`;
+  const pg = hxPage('inv:' + view, list, 'render');
+  invShown = {}; pg.rows.forEach(r => { invShown[String(r.rowIndex)] = r; });
+  const kind = view === 'catalog' || invSlim ? 'list' : 'stock';
+  const elsewhere = !list.length && q ? INV_VIEWS.filter(v => v[0] !== view && counts[v[0]]) : [];
+  c.innerHTML = chips + `<div class="inv-sub">${sub}</div>` + (list.length
+    ? `<table class="flow-table inv-table">${kind === 'stock' ? stockCols : listCols}
+         <thead><tr>${kind === 'stock' ? stockHead : listHead}</tr></thead>
+         <tbody>${pg.rows.map(kind === 'stock' ? invStockRow : invListRow).join('')}</tbody></table>${pg.pager}`
+    : `<p class="flow-empty">None here${q ? ' for this search' : ''}.${elsewhere.map(v => ` <button type="button" class="link-btn" onclick="invViewSet('${v[0]}')">${counts[v[0]]} in ${v[1].toLowerCase()}</button>`).join('')}</p>`);
   fit();          // A273 — both branches above land here
 }
 
@@ -183,14 +171,28 @@ function invDescCell(r) {
     (invItemBook && r.itemId ? `<a class="inv-card" href="${flowItemCardHref(r.itemId)}">Open card</a>` : '') + '</td>';   // A387
 }
 
+/* A432 — the row: Edit, and ••• for the rest (Delete, Label, Track pieces, the item card) in the item's window. */
 function invActionsCell(r) {
   if (invReadOnly) return '';
-  return `<td style="white-space:nowrap;">
-      <button class="link-btn" onclick='editItem(${r.rowIndex})'>Edit</button>
-      ${invCanDelete ? `<button class="link-btn del-btn" onclick='deleteItem(${r.rowIndex}, ${JSON.stringify(String(r.itemNo || ''))})' style="margin-left:0.5rem;">Delete</button>` : ''}
-      ${invCanDelete && r.itemId ? `<a class="link-btn" href="labels.html?items=${encodeURIComponent(String(r.itemId))}:1" style="margin-left:0.5rem;" title="Print the scanner label">Label</a>` : ''}
-      ${invCanDelete && r.itemId && invTracked ? `<button type="button" class="link-btn inv-track${invTracked[r.itemId] ? ' on' : ''}" data-track="${flowEsc(String(r.itemId))}" title="Give every piece its own label">${invTracked[r.itemId] ? 'Tracked by piece' : 'Track pieces'}</button>` : ''}
-    </td>`;
+  return `<td class="hx-l-act"><button type="button" class="hx-l-main" onclick='editItem(${r.rowIndex})'>Edit</button><button type="button" class="hx-l-more" aria-label="More for this item" onclick="invOpen(${r.rowIndex})">•••</button></td>`;
+}
+function invOpen(rowIndex) {
+  const r = invShown[String(rowIndex)] || invData.filter(x => String(x.rowIndex) === String(rowIndex))[0];
+  if (!r) return;
+  const cur = String(r.currency || 'PHP').trim();
+  hxDetail(String(r.itemNo || '').trim() && String(r.itemNo).toUpperCase() !== 'N/A' ? r.itemNo : 'Item', hxListDL([
+    ['Item ID', flowEsc(r.itemId)], ['Description', flowEsc(r.description)], ['Type', flowEsc(r.type)],
+    ['On hand', flowNum(r.balance) ? flowNum(r.balance).toLocaleString() : ''], ['Landed cost', flowNum(r.landedCost) ? flowMoney(r.landedCost, cur) : ''],
+    ['Purchase price', flowNum(r.purchasePrice) ? flowMoney(r.purchasePrice, cur) : ''], ['Shipping', flowNum(r.shippingCost) ? flowMoney(r.shippingCost, cur) : ''],
+    ['Total landed', flowNum(r.totalLanded) ? flowMoney(r.totalLanded, cur) : '']
+  ]) + `<div class="pr-acts">${invActionsAll(r)}</div>`, []);
+}
+function invActionsAll(r) {
+  return `${invItemBook && r.itemId ? `<a class="link-btn" href="${flowItemCardHref(r.itemId)}">Open card</a>` : ''}
+      <button class="link-btn" onclick='hxDetailClose();editItem(${r.rowIndex})'>Edit</button>
+      ${invCanDelete ? `<button class="link-btn del-btn" onclick='hxDetailClose();deleteItem(${r.rowIndex}, ${JSON.stringify(String(r.itemNo || ''))})'>Delete</button>` : ''}
+      ${invCanDelete && r.itemId ? `<a class="link-btn" href="labels.html?items=${encodeURIComponent(String(r.itemId))}:1" title="Print the scanner label">Label</a>` : ''}
+      ${invCanDelete && r.itemId && invTracked ? `<button type="button" class="link-btn inv-track${invTracked[r.itemId] ? ' on' : ''}" data-track="${flowEsc(String(r.itemId))}" title="Give every piece its own label">${invTracked[r.itemId] ? 'Tracked by piece' : 'Track pieces'}</button>` : ''}`;
 }
 
 /** Catalog + the sales slim view: identity only. No row here has a balance, cost or total. */

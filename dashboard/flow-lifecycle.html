@@ -101,6 +101,8 @@
     </div>
 
     <div class="chart-card">
+      <!-- A432 — 4.9: open orders first (not fully collected), 25 a page -->
+      <div class="hx-chips" id="llWhich" role="tablist" aria-label="Which orders" style="margin-bottom:0.6rem;"></div>
       <div class="ll-filters" style="margin-bottom:0.7rem;">
         <input type="text" id="llSearch" placeholder="Search SO no., customer, quotation, PO…" oninput="llApplyFiltersDebounced()" style="flex:1;min-width:200px;">
         <select id="llYear" onchange="llApplyFilters()"><option value="">All years</option></select>
@@ -118,6 +120,7 @@
   <script src="js/ledger-nav.js"></script>
   <script src="js/flow-api.js"></script>
   <script src="js/stage-meta.js"></script>
+  <script src="js/hx-list.js"></script>
   <script src="js/flow-lifecycle.js"></script>
   <script>
     (function () {

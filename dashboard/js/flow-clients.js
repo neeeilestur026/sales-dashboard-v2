@@ -21,11 +21,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   cliViewer = isFlowViewerRole(cliSession);
   flowSetViewerOnly(cliViewer);
   /* Hide the whole add/edit card — see flow-suppliers.js for why the Save button alone is not enough. */
-  if (cliViewer) { const fc = document.getElementById('formCard'); if (fc) fc.style.display = 'none'; }
+  if (cliViewer) { const fc = document.getElementById('formCard'); if (fc) fc.style.display = 'none'; const nb = document.getElementById('cliNewBtn'); if (nb) nb.hidden = true; }
   renderNavbar('flow-clients');
   renderFlowNav('flow-clients.html');
   const s = document.getElementById('cSearch');
-  if (s) s.addEventListener('input', render);
+  if (s) s.addEventListener('input', () => { if (typeof hxPageReset === 'function') hxPageReset('clients'); render(); });
   try { cliSg = (typeof flowVersionAtLeast === 'function') ? await flowVersionAtLeast(169) : false; }
   catch (e) { cliSg = false; }
   if (cliSg) {
@@ -201,18 +201,39 @@ function render() {
   if (cliReview && cliView !== 'all') { cliRenderReview(c); return; }
   const q = (document.getElementById('cSearch').value || '').toLowerCase();
   const rows = cliData.filter(x => !q || String(x.customer).toLowerCase().includes(q) || String(x.contactPerson).toLowerCase().includes(q));
-  if (!rows.length) { c.innerHTML = `<p class="flow-empty">No clients yet.${cliViewer ? '' : ' Add one above (or it fills in when you save a purchase request).'}</p>`; return; }
-  c.innerHTML = `<table class="flow-table" style="min-width:820px;"><thead><tr>
-    <th>Customer</th><th>Contact</th><th>Email</th><th>Phone</th><th>Terms</th>${cliSg ? '<th>VAT</th><th>EWT</th>' : ''}<th></th></tr></thead><tbody>${rows.map(x => `
-    <tr>
-      <td>${flowEsc(x.customer)}${x.mergedInto ? `<div class="cli-sub">reads as ${flowEsc(x.mergedInto)}</div>` : ''}</td><td>${flowEsc(x.contactPerson)}${x.designation ? ' · ' + flowEsc(x.designation) : ''}</td>
-      <td>${flowEsc(x.email)}</td><td>${flowEsc(x.phone)}</td><td>${flowEsc(x.paymentTerms)}</td>
-      ${cliSg ? `<td>${flowEsc(CLI_VAT_LABEL[x.vatType] || '—')}</td><td>${flowEsc(CLI_EWT_LABEL[x.ewtRate || ''] || x.ewtRate)}</td>` : ''}
-      <td style="white-space:nowrap;">${cliViewer ? '' : `
-        <button class="link-btn" onclick='editClient(${JSON.stringify(x.customer)})'>Edit</button>
-        ${hxMayDelete() ? `<button class="link-btn del-btn" onclick='deleteClientRec(${JSON.stringify(x.customer)})' style="margin-left:0.4rem;">Delete</button>` : ''}`}
-      </td></tr>`).join('')}</tbody></table>`;
+  if (!rows.length) { c.innerHTML = `<p class="flow-empty">${q ? 'No client matches this search.' : 'No clients yet.'}${cliViewer ? '' : ' Press New client (or it fills in when you save a purchase request).'}</p>`; return; }
+  /* A432 — 4.1: 25 a page, five columns; email, address, notes and Delete are in the client's window a row click opens. */
+  const pg = hxPage('clients', rows, 'render');
+  const key = x => JSON.stringify(String(x.customer)).replace(/"/g, '&quot;');
+  c.innerHTML = `<table class="flow-table hx-l-table"><thead><tr>
+    <th>Customer</th><th class="hx-l-nophone">Phone</th><th>Terms</th>${cliSg ? '<th class="hx-l-nophone">VAT</th>' : ''}<th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.rows.map(x => `
+    <tr class="hx-l-row" tabindex="0" onclick="cliOpen(${key(x)})" onkeydown="if(event.key==='Enter'){cliOpen(${key(x)})}">
+      <td><b>${flowEsc(x.customer)}</b>${x.mergedInto ? `<div class="cli-sub">reads as ${flowEsc(x.mergedInto)}</div>` : ''}${x.contactPerson ? `<div class="ar-sub">${flowEsc(x.contactPerson)}${x.designation ? ' · ' + flowEsc(x.designation) : ''}</div>` : ''}</td>
+      <td class="hx-l-nophone">${flowEsc(x.phone)}</td><td>${flowEsc(x.paymentTerms)}</td>
+      ${cliSg ? `<td class="hx-l-nophone">${flowEsc(CLI_VAT_LABEL[x.vatType] || '—')}</td>` : ''}
+      <td class="hx-l-act">${cliViewer ? '' : `<button type="button" class="hx-l-main" onclick='event.stopPropagation();editClient(${JSON.stringify(x.customer)})'>Edit</button>`}<button type="button" class="hx-l-more" aria-label="More for ${flowEsc(x.customer)}" onclick="event.stopPropagation();cliOpen(${key(x)})">•••</button></td></tr>`).join('')}</tbody></table>${pg.pager}`;
 }
+function cliOpen(name) {
+  const x = cliData.find(c => String(c.customer) === String(name));
+  if (!x) return;
+  const btns = cliViewer ? [] : [{ label: 'Edit', primary: true, run: () => editClient(x.customer) }]
+    .concat(hxMayDelete() ? [{ label: 'Delete', danger: true, run: () => deleteClientRec(x.customer) }] : []);
+  hxDetail(x.customer, hxListDL([
+    ['Reads as', x.mergedInto ? flowEsc(x.mergedInto) : ''], ['Contact', flowEsc(x.contactPerson) + (x.designation ? ' · ' + flowEsc(x.designation) : '')],
+    ['Email', flowEsc(x.email)], ['Phone', flowEsc(x.phone)], ['Payment terms', flowEsc(x.paymentTerms)], ['RFQ ref', flowEsc(x.rfqRef)],
+    ['Address', flowEsc(x.address)], ['Notes', flowEsc(x.notes)],
+    ['VAT', cliSg ? flowEsc(CLI_VAT_LABEL[x.vatType] || '') : ''], ['Zero-rating ref', cliSg ? flowEsc(x.zeroRatingRef) : ''],
+    ['EWT', cliSg && x.ewtRate ? flowEsc(CLI_EWT_LABEL[x.ewtRate] || x.ewtRate) : ''], ['TIN', cliSg ? flowEsc(x.tin) : '']
+  ]), btns);
+}
+/* A432 — 4.3: one New button; the form shows only while adding or editing. */
+function cliShowForm(on) {
+  const fc = document.getElementById('formCard'); if (!fc || cliViewer) return;
+  fc.hidden = !on;
+  if (on) { try { fc.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} const n = document.getElementById('cName'); if (n) n.focus(); }
+}
+function cliNew() { resetForm(); cliShowForm(true); }
+function cliCloseForm() { resetForm(); cliShowForm(false); }
 
 function editClient(name) {
   const x = cliData.find(c => String(c.customer) === String(name));
@@ -234,7 +255,7 @@ function editClient(name) {
     cliTaxChanged();
   }
   document.getElementById('formTitle').textContent = 'Edit ' + x.customer;
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  cliShowForm(true);   // A432 — the form opens where it is
 }
 
 function resetForm() {
@@ -276,8 +297,8 @@ async function saveClientRec() {
       notes: document.getElementById('cNotes').value.trim()
     }));
     if (!res.success) throw new Error(res.message);
-    flowMsg('formMsg', 'Client saved.', true);
-    resetForm();
+    cliCloseForm();                                  // A432 — the form closes; the message shows above the list
+    flowMsg('msg', 'Client saved.', true);
     await loadClients();
   } catch (e) { flowMsg('formMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = 'Save Client'; }

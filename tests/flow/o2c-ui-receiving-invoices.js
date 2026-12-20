@@ -31,7 +31,7 @@ const { page } = require('./pageload');
 
 const D = path.join(__dirname, '..', '..', 'dashboard') + '/';
 // A428 — flow-receiving.html loads flow-receiving-o2c.js itself, right after flow-receiving.js (it was fetched lazily)
-const RC = fs.readFileSync(D + 'js/flow-receiving.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-receiving-o2c.js', 'utf8');
+const RC = fs.readFileSync(D + 'js/hx-list.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-receiving.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-receiving-o2c.js', 'utf8');
 const IV = fs.readFileSync(D + 'js/hx-list.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-invoices.js', 'utf8');   // A432 — the shared list kit is on the page
 
 let FAIL = 0, N = 0;

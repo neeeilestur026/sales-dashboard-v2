@@ -383,20 +383,37 @@ async function loadPOs() {
     const poReceived = {};
     ((rcRes && rcRes.data) || []).forEach(m => { if (m.poNo) poReceived[String(m.poNo)] = true; });
     if (!poList.length) { c.innerHTML = flowEmpty('No purchase orders yet.', ['New purchase order', 'supplier']); return; }
-    c.innerHTML = `<table class="flow-table"><thead><tr><th>PO No</th><th>SO</th><th>Date</th><th>Supplier</th><th>Cur</th><th class="num">Total (FC)</th><th>Status</th><th>Items</th><th>PDF</th><th></th></tr></thead><tbody>${poList.map(p => {
-      const st = p.status || 'Draft';
-      const noteTip = (st === 'Rejected' && p.approvalNote) ? ` title="Reason: ${flowEsc(p.approvalNote)}"` : '';
-      const noteLine = (st === 'Rejected' && p.approvalNote) ? `<div style="font-size:0.72rem;color:var(--hx-red);margin-top:0.2rem;">✕ ${flowEsc(p.approvalNote)}</div>` : '';
-      const soCell = p.soNo ? flowEsc(p.soNo) : '<span class="flow-badge b-pending" title="Purchase order without a sales order — for restocking stock">Restock</span>';
-      // A145: an approved/sent PO with no receiving yet — nudge to receive the goods.
-      const rcBadge = (!poReceived[String(p.poNo)] && (st === 'Approved' || st === 'Sent'))
-        ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="Approved but no materials receiving recorded yet">not received</span>` : '';
-      return `<tr><td>${flowEsc(p.poNo)}${rcBadge}</td><td>${soCell}</td><td>${flowDate(p.date)}</td><td>${flowEsc(p.supplier)}</td>
-      <td>${flowEsc(p.currency)}</td><td class="num">${flowMoney(p.total, p.currency)}</td>
-      <td${noteTip}>${flowStatusBadge(st)}${noteLine}</td><td>${p.items.length}</td>
-      <td>${p.pdfLink ? `<a href="${flowEsc(p.pdfLink)}" target="_blank" class="link-btn">View</a>` : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
-      <td style="white-space:nowrap;">${poActions(p)}</td></tr>`;
-    }).join('')}</tbody></table>`;
+    /* A432 — 4.1: the shared list. Open ones first (not yet received, or still in approval); 25 a page; the order, items,
+       PDF and every action are in the details. The row's action: Approve, Submit or the PDF. */
+    const stOf = p => p.status || 'Draft';
+    const rcBadge = p => (!poReceived[String(p.poNo)] && (stOf(p) === 'Approved' || stOf(p) === 'Sent'))
+      ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="Approved but no materials receiving recorded yet">not received</span>` : '';
+    const soCell = p => p.soNo ? flowEsc(p.soNo) : '<span class="flow-badge b-pending" title="Purchase order without a sales order — for restocking stock">Restock</span>';
+    const noteLine = p => (stOf(p) === 'Rejected' && p.approvalNote) ? `<div style="font-size:0.72rem;color:var(--hx-red);margin-top:0.2rem;">✕ ${flowEsc(p.approvalNote)}</div>` : '';
+    const isMgmt = ['management', 'director'].indexOf(poSession.role) >= 0;
+    hxList('listContainer', {
+      key: 'purchaseOrders', rows: poList, ref: p => p.poNo, date: p => p.date, party: p => p.supplier, partyLabel: 'Supplier',
+      status: stOf, open: p => !/^(closed|cancel)/i.test(stOf(p)) && !(poReceived[String(p.poNo)] && (stOf(p) === 'Approved' || stOf(p) === 'Sent')),
+      cols: [
+        { h: 'PO No', v: p => flowEsc(p.poNo) + rcBadge(p) },
+        { h: 'Date', v: p => flowDate(p.date) },
+        { h: 'Supplier', v: p => flowEsc(p.supplier) },
+        { h: 'SO', v: soCell, phone: false },
+        { h: 'Total', v: p => flowMoney(p.total, p.currency), num: true },
+        { h: 'Status', v: p => flowStatusBadge(stOf(p)) + noteLine(p) }
+      ],
+      title: p => 'Purchase order ' + p.poNo,
+      detail: p => hxListDL([
+        ['Sales order', soCell(p)], ['Date', flowDate(p.date)], ['Supplier', flowEsc(p.supplier)], ['Currency', flowEsc(p.currency)],
+        ['Total', flowMoney(p.total, p.currency)], ['Status', flowStatusBadge(stOf(p)) + noteLine(p)],
+        ['Items', (p.items || []).map(it => flowEsc((it.qty != null ? it.qty + ' × ' : '') + (it.itemName || it.itemNo || ''))).join('<br>')],
+        ['PDF', p.pdfLink ? `<a href="${flowEsc(p.pdfLink)}" target="_blank" rel="noopener" class="link-btn">View</a>` : '']
+      ]) + `<div class="pr-acts">${poActions(p).replace(/onclick='/g, "onclick='hxDetailClose();")}</div>`,
+      main: p => (isMgmt && stOf(p) === 'Pending Management') ? { label: 'Approve', run: () => approvePOAction(String(p.poNo)) }
+        : (poCanCreate && (stOf(p) === 'Draft' || stOf(p) === 'Rejected')) ? { label: 'Submit', run: () => submitPOAction(String(p.poNo)) }
+        : { label: 'PDF', run: () => openPdfModal(String(p.poNo)) },
+      moreIsDetail: true
+    });
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }
 }
 

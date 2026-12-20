@@ -31,8 +31,8 @@ document.addEventListener('DOMContentLoaded', () => {
   flowSetViewerOnly(shViewer);
   renderNavbar('flow-shipments');
   if (typeof renderFlowNav === 'function') renderFlowNav('flow-shipments.html');
-  document.getElementById('shSearch').addEventListener('input', renderShipments);
-  document.getElementById('shStatus').addEventListener('change', renderShipments);
+  document.getElementById('shSearch').addEventListener('input', () => { if (typeof hxPageReset === 'function') hxPageReset('shipments'); renderShipments(); });
+  document.getElementById('shStatus').addEventListener('change', () => { if (typeof hxPageReset === 'function') hxPageReset('shipments'); renderShipments(); });
   loadShipments();
   flowKeepFresh(loadShipments);                            // A428
 });
@@ -74,22 +74,24 @@ function renderShipments() {
   document.getElementById('shMeta').textContent = `${rows.length} of ${shList.length} shipment${shList.length === 1 ? '' : 's'}`;
   if (!shList.length) { c.innerHTML = '<div class="dr-empty">No shipments yet. Create a Sales Order to start one.</div>'; return; }
   if (!rows.length) { c.innerHTML = '<div class="dr-empty">No shipments match the filters.</div>'; return; }
-  c.innerHTML = `<table class="flow-table"><thead><tr><th>Shipment</th><th>SO</th><th>Customer</th><th>Type</th><th>Status</th><th>Progress</th><th></th></tr></thead><tbody>${rows.map(s => {
+  /* A432 — 4.1: 25 a page; the type moves under the shipment number; a row click opens the timeline. */
+  const pg = hxPage('shipments', rows, 'renderShipments');
+  c.innerHTML = `<table class="flow-table hx-l-table"><thead><tr><th>Shipment</th><th>SO</th><th>Customer</th><th>Status</th><th class="hx-l-nophone">Progress</th><th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.rows.map(s => {
     // A220: the progress total is now the stages this ORDER actually has — 13 for a local purchase,
     // 25 for an international one. It used to be 25 for everything, so every local shipment read as
     // permanently half-finished against steps it could never complete.
     const p = s.progress || { done: 0, total: 0 };
     const pct = p.total ? Math.round((p.done + (p.skipped || 0)) / p.total * 100) : 0;
-    return `<tr>
-      <td>${flowEsc(s.shipmentId)}${shO2c && s.orderWay === 'new' ? o2cShipSummary(s) : ''}</td>
+    const id = JSON.stringify(String(s.shipmentId)).replace(/"/g, '&quot;');
+    return `<tr class="hx-l-row" tabindex="0" onclick="shOpen(${id})" onkeydown="if(event.key==='Enter'){shOpen(${id})}">
+      <td><b>${flowEsc(s.shipmentId)}</b> ${shKindBadge(s.supplierKind)}${shO2c && s.orderWay === 'new' ? o2cShipSummary(s) : ''}</td>
       <td>${flowEsc(s.soNo || '—')}${shO2c && s.orderWay === 'new' ? o2cWayTag('new') : ''}</td>
       <td>${flowEsc(s.customer || '—')}</td>
-      <td>${shKindBadge(s.supplierKind)}</td>
       <td>${shO2c && s.statusComputed ? o2cShipStatus(s) : `<span class="flow-badge b-open">${flowEsc(s.status || 'Pending')}</span>`}</td>
-      <td><span class="sh-prog"><span class="sh-bar"><span style="width:${pct}%;"></span></span><span style="font-size:0.74rem;color:var(--hx-ink-3);">${p.done}/${p.total}</span></span></td>
-      <td><button class="link-btn" onclick='shOpen("${flowEsc(s.shipmentId)}")'>Timeline</button></td>
+      <td class="hx-l-nophone"><span class="sh-prog"><span class="sh-bar"><span style="width:${pct}%;"></span></span><span style="font-size:0.74rem;color:var(--hx-ink-3);">${p.done}/${p.total}</span></span></td>
+      <td class="hx-l-act"><button type="button" class="hx-l-main" onclick='event.stopPropagation();shOpen("${flowEsc(s.shipmentId)}")'>Timeline</button></td>
     </tr>`;
-  }).join('')}</tbody></table>`;
+  }).join('')}</tbody></table>${pg.pager}`;
 }
 
 // ─── Timeline modal ───────────────────────────────

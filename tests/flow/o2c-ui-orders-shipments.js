@@ -86,7 +86,7 @@ const NEWROW = { soNo: 'SO-N', quotationNo: 'Q-9', date: '2027-01-05', customer:
 const LIST_IDS = ['listContainer', 'soSearch', 'soYear', 'soMonth', 'soCustomer', 'soFilterMeta'];
 
 function soPage(o2c, rows, session) {
-  const files = ['js/flow-sales-orders.js'].concat(o2c ? ['js/flow-o2c-orders.js'] : []);
+  const files = ['js/hx-list.js', 'js/flow-sales-orders.js'].concat(o2c ? ['js/flow-o2c-orders.js'] : []);
   const p = sandbox(files, { ids: LIST_IDS, session });
   p.ctx.__rows = rows;
   p.run(`soList = __rows; soViewer = ${session && session.role === 'management'}; soO2c = ${!!o2c}; renderSOs();`);
@@ -108,7 +108,7 @@ function part0() {
 
 /** loadSOs as the page runs it; the stub head "serves" a script by running it, as the browser would (part 5). */
 async function runLoad(o2c) {
-  const p = sandbox(['js/flow-sales-orders.js'], { ids: LIST_IDS, serveScripts: true });
+  const p = sandbox(['js/hx-list.js', 'js/flow-sales-orders.js'], { ids: LIST_IDS, serveScripts: true });
   p.ctx.__data.getSalesOrders = Object.assign({ success: true, data: LEGACY.map(s => Object.assign({}, s, o2c ? { orderWay: 'legacy' } : {})) }, o2c ? { o2c: true } : {});
   await p.run('loadSOs()');
   return { scripts: p.scripts, o2c: p.run('soO2c'), html: p.els.listContainer.innerHTML };
@@ -117,11 +117,13 @@ async function runLoad(o2c) {
 function part1() {
   sec('1 · a new order in the list and the edit form');
   const html = soPage(true, [Object.assign({ orderWay: 'legacy' }, LEGACY[0]), NEWROW]);
-  const rowN = html.split('<tr>').find(r => /SO-N/.test(r)) || '';
-  const rowL = html.split('<tr>').find(r => /SO-L1/.test(r)) || '';
+  const rowN = html.split('<tr').find(r => /SO-N/.test(r)) || '';   // A432 — rows carry a class now
+  const rowL = html.split('<tr').find(r => /SO-L1/.test(r)) || '';
+  const ACTS = (read('js/flow-sales-orders.js').match(/function soItemActs\(s\) \{[\s\S]*?\n\}/) || [''])[0];   // A432 — the order window's actions
   ok('the new order shows its worked-out status, not the saved one', /o2c-st[^"]*" title="Worked out[^"]*">Partly delivered</.test(rowN) && !/>Open</.test(rowN), rowN.slice(0, 600));
   ok('  a "New way" tag', />New way</.test(rowN));
-  ok('  "View costs" (its cost sheet is a read-out) and a Deliveries link', />View costs</.test(rowN) && />Deliveries</.test(rowN));
+  ok('  "View costs" (its cost sheet is a read-out); a Deliveries link in its window, for a new-way order only', />View costs</.test(rowN) &&
+     /soIsNew\(s\) \? `<button[^`]*>Deliveries<\/button>` : ''/.test(ACTS));
   ok('the old-way order keeps "Costs", its own status badge and no Deliveries link', />Costs</.test(rowL) && /b-status-delivered/.test(rowL) && !/>Deliveries</.test(rowL));
 
   // the edit form: the status picker gives way to the status as worked out, and comes back for any other order
@@ -270,7 +272,7 @@ function part3() {
 
   // the list on the page: off unchanged; on, an old-way list differs in nothing
   const shPage = (o2c, rows, extra) => {
-    const t = sandbox(['js/flow-shipments.js'].concat(o2c ? ['js/flow-o2c-orders.js'] : []), { ids: ['shList', 'shSearch', 'shStatus', 'shMeta'] });
+    const t = sandbox(['js/hx-list.js', 'js/flow-shipments.js'].concat(o2c ? ['js/flow-o2c-orders.js'] : []), { ids: ['shList', 'shSearch', 'shStatus', 'shMeta'] });
     t.els.shStatus.value = (extra && extra.filter) || '';
     t.ctx.__rows = rows;
     t.run(`shList = __rows; shO2c = ${!!o2c}; renderShipments();`);

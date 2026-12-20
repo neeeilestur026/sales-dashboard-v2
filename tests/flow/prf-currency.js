@@ -62,10 +62,10 @@ console.log('\n== the totals add pesos ==');
 eq('peso value: PHP as is, foreign at the estimate, paid foreign at what settled', [local, prf124, paidUsd, blankCur, legacy94].map(r => run('prPhpValue(r)', r)), [12447.24, 363719.02, 364000, 500, 502773.5]);
 eq('flowPrAmountCur: the real currency of the amount', [prf124, local, blankCur, legacy94, { currency: 'jpy', amount: 100000, amountPHPEst: 38000 }].map(r => run('flowPrAmountCur(r)', r)), ['USD', 'PHP', 'PHP', 'PHP', 'JPY']);
 ok('the open footer, the KPI tile and the paid subtotal add prPhpValue, never r.amount',
-   /flowLedgerFootRow\(\[\{ at: 3, value: flowMoney\(open\.reduce\(\(t, r\) => t \+ prPhpValue\(r\), 0\), 'PHP'\) \}\], PR_COLS\)/.test(PRJ) &&
+   /flowLedgerFootRow\(\[\{ at: 2, value: flowMoney\(kept\.reduce\(\(t, r\) => t \+ prPhpValue\(r\), 0\), 'PHP'\) \}\], PR_COLS/.test(PRJ) &&   // A432 — the stage's open requests
    /set\('kpiOpenVal', flowMoney\(\(open \|\| \[\]\)\.reduce\(\(t, r\) => t \+ prPhpValue\(r\), 0\), 'PHP'\)\)/.test(PRJ) &&
    /subtotal: history\.filter\(r => String\(r\.status\) === 'Paid'\)\.reduce\(\(t, r\) => t \+ prPhpValue\(r\), 0\)/.test(PRJ));
-ok('the row uses the cell', /<td class="num">\$\{prAmountCell\(r\)\}<\/td><td>\$\{prPortionCell\(r\)\}<\/td>/.test(PRJ));
+ok('the row uses the cell (A432: the portion is in the details)', /<td class="num">\$\{prAmountCell\(r\)\}<\/td>/.test(PRJ) && /\['Portion', prPortionCell\(r\)\]/.test(PRJ));
 ok('no payment request amount is printed with a fixed peso sign any more', !/flowMoney\(r\.amount, 'PHP'\)/.test(PRJ.replace(lift(PRJ, 'prAmountCell'), '')));
 ok('the peso line is styled in flow.css (no inline style on the list)', /\.pr-amt-php \{ font-size: \.72rem; color: var\(--hx-ink-3\);/.test(CSS));
 

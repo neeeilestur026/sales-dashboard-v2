@@ -203,25 +203,25 @@ function render() {
   const c = document.getElementById('container');
   if (!rows.length) { c.innerHTML = '<div class="dr-empty">No expenses match the current filters.</div>'; return; }
 
-  const list = rows.slice().sort(byVoucherDesc);   // A322 — newest voucher first, not grouped by category
+  const all = rows.slice().sort(byVoucherDesc);   // A322 — newest voucher first, not grouped by category
+  const pg = hxPage('exp', all, 'render'), list = pg.rows;   // A432 — 25 a page; the totals above still cover every row
   const catBar = cats.sort((a, b) => catMap[b] - catMap[a])
     .map(cat => `<span>${flowEsc(cat)} <b>${flowMoney(catMap[cat], 'PHP')}</b></span>`).join('');
 
   const html = `<div class="ex-group">
       <div class="ex-group-head" style="cursor:default;">
         <span class="gt">Operating Expenses (OpEx)</span>
-        <span class="gc">${list.length} record(s) · ${cats.length} categor${cats.length === 1 ? 'y' : 'ies'}</span>
+        <span class="gc">${all.length} record(s) · ${cats.length} categor${cats.length === 1 ? 'y' : 'ies'}</span>
         <span class="gsub">${flowMoney(total, 'PHP')}</span>
       </div>
       <div class="ex-group-body">
         <div class="ex-catbar">${catBar}</div>
         <div class="ex-scroll"><table class="ex-table"><thead><tr>
           <th class="c-vou">Voucher</th><th class="c-date">Date</th><th class="c-cat">Category</th>
-          <th class="c-client">Client</th><th class="c-desc">Description</th>
-          <th class="c-break">Breakdown</th>
+          <th class="c-desc">Description</th>
           <th class="num c-amt">Amount</th><th class="c-act"></th></tr></thead><tbody>
           ${list.map(rowHtml).join('')}
-        </tbody></table></div>
+        </tbody></table></div>${pg.pager}
       </div></div>
     <div class="ex-grand"><span class="gl">Total Operating Expenses</span><span class="gv">${flowMoney(total, 'PHP')}</span></div>`;
   c.innerHTML = html;
@@ -258,9 +258,7 @@ function rowHtml(r) {
     <td class="c-vou">${flowEsc(r.voucherNo || '—')}</td>
     <td class="c-date">${flowEsc(flowDate(r.date) || r.date || '—')}</td>
     <td class="c-cat">${clip(r.category)}</td>
-    <td class="c-client">${clip(r.client)}</td>
-    <td class="c-desc">${clip(r.description)}</td>
-    <td class="c-break">${exBreakdownCell(r)}</td>
+    <td class="c-desc">${clip(r.description)}${String(r.client || '').trim() ? `<div class="ar-sub">${flowEsc(r.client)}</div>` : ''}${EX_PARTS.some(([k]) => flowNum(r[k]) > 0) ? `<div class="ar-sub">${exBreakdownCell(r)}</div>` : ''}</td>
     <td class="num amt c-amt">${flowMoney(r.amount, 'PHP')}</td>
     <td class="c-act">
       ${expViewer ? '' : `<button class="ex-act" data-edit="${r.rowIndex}">Edit</button>`}

@@ -23,7 +23,21 @@
     </div>
     <div class="flow-nav" id="flowNav"></div>
 
-    <div class="chart-card" id="formCard">
+    <!-- A432 — 4.9: search first, then the list (25 a page); the form opens on New client or Edit. -->
+    <div class="chart-card" id="listCard">
+      <div class="cli-top">
+        <label class="cli-search"><span class="sr-only">Search clients</span><input type="search" id="cSearch" placeholder="Search a client or contact" autocomplete="off"></label>
+        <button type="button" class="btn btn-primary" id="cliNewBtn" onclick="cliNew()">New client</button>
+      </div>
+      <!-- A432 — the client master review: what is missing, names on the books that are not on the list, two rows of one
+           client, and the merges decided so far. Accounting, admin, management and the director (FlowAPI 210). -->
+      <div class="hx-chips cli-views" id="cliViews" role="tablist" aria-label="Show" hidden></div>
+      <p class="cli-why" id="cliWhy" hidden></p>
+      <div id="container"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>
+      <div id="msg" class="flow-msg" style="display:none;"></div>
+    </div>
+
+    <div class="chart-card" id="formCard" hidden>
       <h3 id="formTitle" style="font-size:0.95rem;font-weight:600;margin-bottom:0.6rem;">New Client</h3>
       <div class="flow-form">
         <div><label>Customer *</label><input type="text" id="cName" placeholder="e.g. Aboitiz Power Corporation"></div>
@@ -53,28 +67,18 @@
       <div class="flow-actions">
         <button class="btn btn-primary" id="saveBtn" onclick="saveClientRec()">Save Client</button>
         <button class="btn btn-secondary" onclick="resetForm()">Reset</button>
+        <button class="btn btn-secondary" onclick="cliCloseForm()">Close</button>
       </div>
       <div id="formMsg" class="flow-msg" style="display:none;"></div>
     </div>
 
-    <div class="chart-card">
-      <div class="flow-actions" style="justify-content:space-between;">
-        <h3 style="font-size:0.95rem;font-weight:600;">Clients</h3>
-        <input type="text" id="cSearch" placeholder="Search…" style="max-width:220px;">
-      </div>
-      <!-- A432 — the client master review: what is missing, names on the books that are not on the list, two rows of one
-           client, and the merges decided so far. Accounting, admin, management and the director (FlowAPI 210). -->
-      <div class="hx-chips cli-views" id="cliViews" role="tablist" aria-label="Show" hidden></div>
-      <p class="cli-why" id="cliWhy" hidden></p>
-      <div id="container" style="overflow-x:auto;"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>
-      <div id="msg" class="flow-msg" style="display:none;"></div>
-    </div>
   </main>
 
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/ledger-nav.js"></script>
   <script src="js/flow-api.js"></script>
+  <script src="js/hx-list.js"></script>
   <script src="js/flow-clients.js"></script>
   <script>
     (function () {

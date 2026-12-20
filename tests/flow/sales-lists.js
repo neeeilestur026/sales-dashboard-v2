@@ -164,13 +164,16 @@ async function prPage(session, settings) {
   qp.els.qOrgHost = fakeHost();
   qp.run('flowToday = function () { return "' + T + '"; };');
   await qp.boot(); await new Promise(r => setImmediate(r));
-  const qh = qp.els.qOrgHost, qc = qh.parts['.sl2-chips'].innerHTML, qg = qh.parts['.sl2-groups'].innerHTML;
+  const qh = qp.els.qOrgHost, qc = qh.parts['.sl2-chips'].innerHTML;
+  qp.run('qOrg.pick("all")');   // A432 — the rows below span every chip
+  const qg = qh.parts['.sl2-groups'].innerHTML;
   ok('chips: Not sent yet, With the client, Lost or closed, adding up to All', /All <span class="n">4<\/span>/.test(qc) && /Not sent yet <span class="n">1<\/span>/.test(qc) &&
      /With the client <span class="n">2<\/span>/.test(qc) && /Lost or closed <span class="n">1<\/span>/.test(qc), qc);
   ok('a row: the request it came from, its subject and its last follow-up with how', /from <a class="sl2-link" href="flow-pricing-request\.html\?pr=PR-READY">PR-READY<\/a>/.test(qg) &&
      /<span class="sl2-item" title="Wrenches">Wrenches<\/span>/.test(qg) && /2026-10-28<span class="sl2-sub">2 days ago · Call<\/span>/.test(qg), qg.slice(0, 900));
   ok('  Update (Won / Pending / Lost on My quotations) and Park on a sent quotation', /href="quotation-status\.html\?q=Q-SENT-OLD">Update<\/a>/.test(qg) && /qPark\("Q-SENT-OLD"\)/.test(qg));
-  qp.run('qOrg.state.group = "follow"; qOrg.draw()');
+  ok('A432 — the list opens on "With the client" (4.9)', /data-chip="client" aria-pressed="true"/.test(qc), qc);
+  qp.run('qOrg.state.group = "follow"; qOrg.pick("all")');
   const fg = qh.parts['.sl2-groups'].innerHTML;
   ok('by last follow-up: the one chased longest ago first, then not sent, then lost', fg.indexOf('2–4 weeks ago') >= 0 && fg.indexOf('2–4 weeks ago') < fg.indexOf('This week') && fg.indexOf('This week') < fg.indexOf('Not sent yet') && fg.indexOf('Not sent yet') < fg.indexOf('Lost or closed'), fg.slice(0, 400));
   const QH = read('flow-quotations.html'), QJ = read('js/flow-quotations.js');

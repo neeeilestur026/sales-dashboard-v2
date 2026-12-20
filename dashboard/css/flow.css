@@ -346,3 +346,10 @@ th.hx-l-act,td.hx-l-act{width:1%;text-align:right;white-space:nowrap}
 .ar-sub{font:500 11.5px/1.3 var(--hx-text);color:var(--hx-ink-3);margin-top:.1rem}
 .hx-l-detail .hx-ask-f{margin:0;max-width:16rem}
 .col-tabs{margin:0 0 .75rem}
+.pr-stages{margin:0 0 .6rem}.pr-acts{display:flex;flex-wrap:wrap;gap:.25rem .5rem;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--hx-hair)}.pr-acts .link-btn{margin-left:0!important}
+.inv-views{margin:0 0 .4rem}.inv-sub{font:500 12px/1.4 var(--hx-text);color:var(--hx-ink-3);margin:0 0 .5rem}
+/* A432 — the client list: search first, one New button */
+.cli-top{display:flex;gap:.6rem;align-items:center;margin:0 0 .7rem}
+.cli-search{flex:1;min-width:0}
+.cli-search input{width:100%;min-height:44px;padding:0 .9rem;border:1px solid var(--hx-line);border-radius:12px;background:var(--hx-card);color:var(--hx-ink);font:500 15px/1.3 var(--hx-text)}
+.cli-search input:focus-visible{outline:2px solid var(--hx-navy);outline-offset:1px}

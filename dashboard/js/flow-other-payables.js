@@ -91,7 +91,7 @@ function prIsOpen(r) {
   return st !== 'Paid' && st !== 'Rejected';
 }
 function prHead() {
-  return `<thead><tr><th>PR No</th><th>Payee</th><th>Purpose</th><th class="num">Amount</th><th>Status</th><th>Approvals</th><th>PDF</th><th></th></tr></thead>`;
+  return `<thead><tr><th>PR No</th><th>Payee</th><th class="num">Amount</th><th>Status</th><th>Due</th><th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead>`;
 }
 function prApplyFilter() { renderPRs(); }
 
@@ -108,11 +108,16 @@ function renderPRs() {
   const rows = flowLedgerFilterPeriod(prList, 'createdAt', 'opYear', 'opMonth');
   const { open, history } = flowLedgerSplit(rows, prIsOpen);
 
+  /* A432 — newest first, 25 a page; the totals row covers every open payable of the period. */
+  const newest = (a, b) => String(flowDate(b.createdAt) || '').localeCompare(String(flowDate(a.createdAt) || '')) || String(b.prNo).localeCompare(String(a.prNo), undefined, { numeric: true });
+  open.sort(newest); history.sort(newest);
+  const pg = hxPage('opOpen', open, 'renderPRs'), hp = hxPage('opHist', history, 'renderPRs');
+  opShown = {}; pg.rows.concat(hp.rows).forEach(r => { opShown[String(r.prNo)] = r; });
   const openTable = open.length
-    ? `<table class="flow-table">${prHead()}<tbody>${open.map(prRow).join('')}${flowLedgerFootRow([{ at: 3, value: flowMoney(open.reduce((t, r) => t + flowNum(r.amount), 0), 'PHP') }], 8)}</tbody></table>`
+    ? `<table class="flow-table hx-l-table">${prHead()}<tbody>${pg.rows.map(prRow).join('')}${flowLedgerFootRow([{ at: 2, value: flowMoney(open.reduce((t, r) => t + flowNum(r.amount), 0), 'PHP') }], 6, open.length > HX_LIST_PAGE ? 'Total (all ' + open.length + ' open)' : '')}</tbody></table>${pg.pager}`
     : '<p class="flow-empty">No open payables in this period.</p>';
   const histTable = history.length
-    ? `<table class="flow-table">${prHead()}<tbody>${history.map(prRow).join('')}</tbody></table>` : '';
+    ? `<table class="flow-table hx-l-table">${prHead()}<tbody>${hp.rows.map(prRow).join('')}</tbody></table>${hp.pager}` : '';
 
   c.innerHTML =
     `<div class="lv-sec-title">Open payables <span class="lv-sub">· ${open.length} listed · the totals above cover exactly these</span></div>`
@@ -141,17 +146,35 @@ function prUpdateKpis(open) {
 }
 
 function prRow(r) {
+  /* A432 — five columns and one action; the purpose, approvals, PDF and every other action are in the details. */
   const st = r.status || 'Draft';
   const note = (st === 'Rejected' && r.approvalNote) ? `<div style="font-size:0.72rem;color:var(--hx-red);margin-top:0.2rem;">✕ ${flowEsc(r.approvalNote)}</div>` : '';
   const appr = [r.adminApprovedBy ? 'Admin ✓' : (r.acctApprovedBy ? 'Acct ✓' : ''),
     r.mgmtApprovedBy ? 'Mgmt ✓' : '', r.dirApprovedBy ? 'Dir ✓' : '',
     r.paidBy ? 'Paid ✓' : '']
     .filter(Boolean).join(' · ') || '<span style="color:var(--hx-ink-3);">—</span>';
-  return `<tr><td>${flowEsc(r.prNo)}</td><td>${flowEsc(r.payee)}</td><td>${flowEsc(r.purpose)}</td>
-    <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${flowStatusBadge(st)}${note}</td>
-    <td style="font-size:0.74rem;color:var(--hx-ink-2);">${appr}</td>
-    <td>${prPdfCell(r)}</td>
-    <td style="white-space:nowrap;">${prActions(r)}</td></tr>`;
+  const id = JSON.stringify(String(r.prNo)).replace(/"/g, '&quot;');
+  const B0 = (fn) => fn;
+  const main = prApprovalActions(r, B0) ? ['prApprove', 'Approve'] : prPayActions(r, B0) ? ['prMarkPaid', 'Mark Paid']
+    : (prCanCreate && (st === 'Draft' || st === 'Rejected')) ? ['prSubmit', 'Submit'] : ['prGenPdf', 'PDF'];
+  return `<tr class="hx-l-row" tabindex="0" onclick="opOpenRow(${id})" onkeydown="if(event.key==='Enter'){opOpenRow(${id})}"><td>${flowEsc(r.prNo)}</td><td>${flowEsc(r.payee)}<div class="ar-sub">${flowEsc(r.purpose)}</div></td>
+    <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${flowStatusBadge(st)}${note}<div class="ar-sub">${appr}</div></td>
+    <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
+    <td class="hx-l-act"><button type="button" class="hx-l-main" onclick="event.stopPropagation();${main[0]}(${id})">${main[1]}</button><button type="button" class="hx-l-more" aria-label="More for ${flowEsc(r.prNo)}" onclick="event.stopPropagation();opOpenRow(${id})">•••</button></td></tr>`;
+}
+let opShown = {};
+function opOpenRow(no) {
+  const r = opShown[String(no)] || prList.filter(x => String(x.prNo) === String(no))[0];
+  if (!r) return;
+  const acts = prActions(r).replace(/onclick='/g, "onclick='hxDetailClose();");
+  hxDetail('Payment request ' + r.prNo, hxListDL([
+    ['Payee', flowEsc(r.payee)], ['Purpose', flowEsc(r.purpose)], ['Amount', flowMoney(r.amount, 'PHP')],
+    ['Status', flowStatusBadge(r.status || 'Draft')], ['Method', flowEsc(r.paymentMethod)], ['Due', r.dueDate ? flowDate(r.dueDate) : ''],
+    ['Approvals', [r.adminApprovedBy ? 'Admin: ' + flowEsc(r.adminApprovedBy) : (r.acctApprovedBy ? 'Accounting: ' + flowEsc(r.acctApprovedBy) : ''),
+      r.mgmtApprovedBy ? 'Management: ' + flowEsc(r.mgmtApprovedBy) : '', r.dirApprovedBy ? 'Director: ' + flowEsc(r.dirApprovedBy) : '',
+      r.paidBy ? 'Paid: ' + flowEsc(r.paidBy) : ''].filter(Boolean).join('<br>')],
+    ['PDF', prPdfCell(r)]
+  ]) + `<div class="pr-acts">${acts}</div>`, []);
 }
 
 /** The stored PDF is a file on Drive — it only changes when it is regenerated. Saving auto-refreshes

@@ -49,13 +49,17 @@ function sl2Organizer(o) {
     '<div class="sl2-groups"></div></div>';
   const $ = (sel) => host.querySelector(sel);
   $('.sl2-sort').value = st.sort;
-  $('.sl2-q').addEventListener('input', (e) => { st.q = e.target.value; api.draw(); });
+  $('.sl2-q').addEventListener('input', (e) => { st.q = e.target.value; st.limit = PAGE; api.draw(); });
   $('.sl2-sort').addEventListener('change', (e) => { st.sort = e.target.value; _sl2Save(o.id, st); api.draw(); });
   $('.sl2-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (b) api.pick(b.getAttribute('data-chip')); });
   $('.sl2-groups').addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-chip-go]'); if (b) api.pick(b.getAttribute('data-chip-go')); });   // A408
+  /* A432 — 4.1: at most 25 rows on screen; "Show 25 more" adds the next ones. A new chip, search or grouping starts over. */
+  const PAGE = o.pageSize || 25;
+  st.limit = PAGE;
+  $('.sl2-groups').addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-sl2-more]'); if (b) { st.limit += PAGE; api.draw(); } });   // A408
   const seg = $('.sl2-seg');
   const setGroup = (g, focus) => {
-    st.group = g; _sl2Save(o.id, st); api.draw();
+    st.group = g; st.limit = PAGE; _sl2Save(o.id, st); api.draw();
     if (focus) { const b = seg.querySelector('[data-group="' + g + '"]'); if (b) b.focus(); }
   };
   seg.addEventListener('click', (e) => { const b = e.target.closest('[data-group]'); if (b) setGroup(b.getAttribute('data-group'), false); });
@@ -74,7 +78,7 @@ function sl2Organizer(o) {
     _sl2Save(o.id, st);
   }, true);
 
-  api.pick = (chip) => { st.chip = chip; api.draw(); };   // A408: for this visit only
+  api.pick = (chip) => { st.chip = chip; st.limit = PAGE; api.draw(); };   // A408: for this visit only
   api.set = (rows) => { api.rows = rows || []; api.draw(); };
   api.draw = () => {
     const counts = slmChipCounts(api.rows, o.chipOf);
@@ -106,16 +110,22 @@ function sl2Organizer(o) {
         ' under ' + _sl2E(goName) + '. <button type="button" data-chip-go="' + goTo + '">Show</button></p>' : '';
     const groups = slmGroup(shown, st.group, { today: o.today, sort: st.sort, stages: o.stages, followGroup: o.followGroup, followOrder: o.followOrder, oldestFirst: !!o.oldestFirst });
     const value = shown.reduce((t, r) => t + (Number(r.value) || 0), 0);
+    // A432 — cut the groups at the limit (in the order they are drawn); the rest wait for "Show more".
+    let left = st.limit;
+    const cut = [];
+    groups.forEach(g => { if (left <= 0) return; const rows = g.rows.slice(0, left); left -= rows.length; cut.push(Object.assign({}, g, { rows, more: g.rows.length - rows.length })); });
+    const hidden = shown.length - Math.min(shown.length, st.limit);
+    const moreBtn = hidden > 0 ? '<p class="sl2-more"><button type="button" data-sl2-more="1">Show ' + Math.min(PAGE, hidden) + ' more</button> <span>' + Math.min(shown.length, st.limit) + ' of ' + shown.length + ' shown</span></p>' : '';
     $('.sl2-count').textContent = shown.length ? slmCountLine(shown.length, inChip.length, value, o.noun) : '';
     const money = (v) => v ? ' · ₱' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
     $('.sl2-groups').innerHTML = !shown.length
       ? '<p class="sl2-empty">' + _sl2E(st.q ? 'Nothing ' + (elseLine ? 'here ' : '') + 'matches “' + st.q + '”.' : (o.empty ? o.empty(st.chip) : 'Nothing here.')) + '</p>' + elseLine
-      : elseLine + groups.map((g, i) => {
+      : elseLine + cut.map((g, i) => {
           const folded = st.folded[st.group + '|' + g.key] || (st.folded[st.group + '|' + g.key] === undefined && i >= 6 && groups.length > 8);
           return '<details class="sl2-group" data-g="' + _sl2E(g.key) + '"' + (folded ? '' : ' open') + '><summary class="sl2-gh"><span class="sl2-gl">' + _sl2E(g.label) +
             '</span><span class="sl2-gm">' + g.count + ' ' + _sl2E(o.noun || 'record') + (g.count === 1 ? '' : 's') + money(g.value) + '</span></summary>' +
             '<div class="sl2-gb">' + o.table(g.rows.map(r => r.raw)) + '</div></details>';
-        }).join('');
+        }).join('') + moreBtn;
     if (o.onDraw) o.onDraw(host);
   };
   return api;

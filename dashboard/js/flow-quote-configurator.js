@@ -2113,6 +2113,7 @@ async function qcFinalize() {
 async function qcAfterSave(no) {
   try {
     if (typeof loadQuotations === 'function') await loadQuotations();
+    if (typeof qOrg !== 'undefined' && qOrg && qOrg.pick && qOrg.state && qOrg.state.chip !== 'all') qOrg.pick('all');   // A432 — the list opens on "With the client"; the one just saved is never hidden
     if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   } catch (e) { /* the list has its own error state */ }
   qcResetForm();

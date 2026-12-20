@@ -509,10 +509,25 @@ async function loadReceiving() {
     rcMRs = list;
     if (!list.length) { c.innerHTML = flowEmpty('No receiving records yet.', ['Receive goods', 'loadPO']); return; }
     const shown = rcNewestFirst(list);   // A429 — the one just received is at the top (the sheet's order is oldest first)
-    c.innerHTML = `<table class="flow-table"><thead><tr><th>MR No</th><th>PO</th><th>Date</th><th>Supplier</th><th class="num">VAT (PHP)</th><th class="num">Shipping (PHP)</th><th>Items</th><th></th></tr></thead><tbody>${shown.map(m => `
-      <tr><td>${flowEsc(m.mrNo)}</td><td>${flowEsc(m.poNo)}</td><td>${flowDate(m.date)}</td><td>${flowEsc(m.supplier)}</td>
-      <td class="num">${flowMoney(m.vat, 'PHP')}</td><td class="num">${flowMoney(m.totalShipping, 'PHP')}</td><td>${m.items.length}</td>
-      <td style="white-space:nowrap;"><button class="link-btn" onclick='openDocsModal("Receiving","${flowEsc(m.mrNo)}")'>Docs</button></td></tr>`).join('')}</tbody></table>`;
+    /* A432 — 4.1: the shared list (this month first, 25 a page); VAT, shipping and the items are in the details. */
+    hxList('listContainer', {
+      key: 'receiving', rows: shown, ref: m => m.mrNo, date: m => m.date, party: m => m.supplier, partyLabel: 'Supplier',
+      cols: [
+        { h: 'MR No', v: m => flowEsc(m.mrNo) },
+        { h: 'PO', v: m => m.poNo ? flowEsc(m.poNo) : '<span style="color:var(--hx-ink-3);">no PO</span>' },
+        { h: 'Date', v: m => flowDate(m.date) },
+        { h: 'Supplier', v: m => flowEsc(m.supplier) },
+        { h: 'Items', v: m => String((m.items || []).length), num: true, phone: false }
+      ],
+      title: m => 'Receiving ' + m.mrNo,
+      detail: m => hxListDL([
+        ['Purchase order', flowEsc(m.poNo)], ['Date', flowDate(m.date)], ['Supplier', flowEsc(m.supplier)],
+        ['VAT', flowMoney(m.vat, 'PHP')], ['Shipping', flowMoney(m.totalShipping, 'PHP')],
+        ['Items', (m.items || []).map(it => flowEsc((it.qty != null ? it.qty + ' × ' : '') + (it.itemName || it.itemNo || ''))).join('<br>')]
+      ]),
+      main: m => ({ label: 'Docs', run: () => openDocsModal('Receiving', String(m.mrNo)) }),
+      moreIsDetail: true
+    });
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }
   finally { setTimeout(() => flowFitScroll('listContainer'), 0); }   // A268: size the list to the window
 }
