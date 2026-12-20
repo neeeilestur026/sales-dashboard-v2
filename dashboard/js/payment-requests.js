@@ -326,6 +326,15 @@ function openPreview(idx) {
   var mgmtCls = mgmtA === 'Approved' ? 'st-approved' : mgmtA === 'Rejected' ? 'st-rejected' : 'st-pending';
   var statusCls = status.toLowerCase() === 'paid' ? 'st-paid' : status.toLowerCase() === 'approved' ? 'st-approved' : status.toLowerCase() === 'rejected' ? 'st-rejected' : 'st-pending';
 
+  /* A432 — the list carries only the last 4 digits of the account (Code.gs 12). Accounting, admin and the
+     director see the whole number of the one request they open; management keeps the last 4. */
+  if (String(r.accountNumber || '').indexOf('\u2022') !== -1 && prSession && ['accounting', 'admin', 'director'].indexOf(prSession.role) !== -1) {
+    fetchFromAPI({ action: 'getBillingDetail', prNumber: r.prNumber }).then(res => {
+      const cell = document.getElementById('prAcctCell');
+      if (res && res.success && res.data && res.data.accountNumber && cell && cell.dataset.pr === String(r.prNumber))
+        cell.textContent = (r.accountName || '') + ' — ' + res.data.accountNumber;
+    }).catch(() => { /* the last 4 stay */ });
+  }
   document.getElementById('previewDetails').innerHTML =
     '<div class="dl"><span class="dl-label">PR Number</span><span class="dl-value">' + esc(r.prNumber) + '</span></div>' +
     '<div class="dl"><span class="dl-label">Request Date</span><span class="dl-value">' + esc(r.requestDate) + '</span></div>' +
@@ -341,7 +350,7 @@ function openPreview(idx) {
     '<div class="dl"><span class="dl-label">Payment Method</span><span class="dl-value">' + esc(r.paymentMethod) + '</span></div>' +
     '<div class="dl"><span class="dl-label">Due Date</span><span class="dl-value">' + esc(r.dueDate) + '</span></div>' +
     '<div class="dl"><span class="dl-label">Bank</span><span class="dl-value">' + esc((r.bankName || '') + ' ' + (r.bankBranch || '')).trim() + '</span></div>' +
-    '<div class="dl"><span class="dl-label">Account</span><span class="dl-value">' + esc(r.accountName) + ' — ' + esc(r.accountNumber) + '</span></div>' +
+    '<div class="dl"><span class="dl-label">Account</span><span class="dl-value" id="prAcctCell" data-pr="' + esc(r.prNumber) + '">' + esc(r.accountName) + ' — ' + esc(r.accountNumber) + '</span></div>' +
     '<div class="dl"><span class="dl-label">Remarks</span><span class="dl-value">' + esc(r.remarks || '—') + '</span></div>' +
     (function() {
       // Supporting docs now shown in the PDF panel below the iframe — omit here

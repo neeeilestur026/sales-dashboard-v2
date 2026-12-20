@@ -7,7 +7,9 @@ services:
     # A300: one process (the tools keep per-user state in process memory, and two sync workers split a
     # user's requests between two processes that could not see each other). A357: eight threads, not four —
     # nearly every request waits on Apps Script or the mailbox, and the director's dashboard opens a dozen at once.
-    startCommand: gunicorn app:app --workers 1 --threads 8 --worker-class gthread --timeout 120
+    # A432: 24 — every FlowAPI read now passes through /flow/read too (the page used to call Google directly), and a
+    # thread only waits on Google, so more of them cost little memory and stop one busy page queueing everyone else.
+    startCommand: gunicorn app:app --workers 1 --threads 24 --worker-class gthread --timeout 120
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"

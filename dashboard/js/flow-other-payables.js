@@ -213,6 +213,7 @@ function prEdit(no) {
   document.getElementById('bankName').value = r.bankName || '';
   document.getElementById('accountName').value = r.accountName || '';
   document.getElementById('accountNumber').value = r.accountNumber || '';
+  flowFillFullAccount('accountNumber', { prNo: r.prNo });   // A432 — the list has only the last 4
   document.getElementById('paymentMethod').value = r.paymentMethod || 'Bank Transfer';
   document.getElementById('department').value = r.department || '';
   document.getElementById('dueDate').value = flowDate(r.dueDate) || '';

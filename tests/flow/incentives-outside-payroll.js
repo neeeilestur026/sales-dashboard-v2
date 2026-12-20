@@ -56,8 +56,8 @@ const get = (c, params) => JSON.parse(c.doGet({ parameter: params }).getContent(
 
 {
   const c = boot();
-  ok('CODE_VERSION is 11 (A431; A417 needed 8)', /var CODE_VERSION = 11;/.test(GS));
-  eq('getCodeVersion answers 11', get(c, { action: 'getCodeVersion' }).version, 11);
+  ok('CODE_VERSION is 12 (A432 carries A431)', /var CODE_VERSION = 12;/.test(GS));
+  eq('getCodeVersion answers 12', get(c, { action: 'getCodeVersion' }).version, 12);
   ok('the cutover is 2026-11-B', /var INCENTIVES_OUT_OF_PAYROLL_FROM = '2026-11-B';/.test(GS));
 
   // the register save

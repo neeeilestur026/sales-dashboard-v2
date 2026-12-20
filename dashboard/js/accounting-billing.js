@@ -160,6 +160,17 @@ async function openDetailOverlay(prNumber) {
 
   // Info tab
   _populateInfoTab(record);
+  /* A432 — the list carries only the last 4 digits of the account (Code.gs 12). The payment slip and the cash
+     voucher need the whole number, so it is read for this one record (getBillingDetail: accounting, admin, the
+     director; never cached). On Code.gs 11 the list still has the whole number and nothing is asked. */
+  if (String(record.accountNumber || '').indexOf('\u2022') !== -1) {
+    fetchFromAPI({ action: 'getBillingDetail', prNumber: record.prNumber }).then(res => {
+      if (res && res.success && res.data && res.data.accountNumber && _currentRecord === record) {
+        record.accountNumber = res.data.accountNumber;
+        _populateInfoTab(record);
+      }
+    }).catch(() => { /* the last 4 stay; the slip is made once the number has been read */ });
+  }
 
   // Documents tab
   _refreshDocumentsTab(record);

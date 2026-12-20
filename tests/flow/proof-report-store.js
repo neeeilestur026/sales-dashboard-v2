@@ -26,7 +26,7 @@ const PORTAL = JSON.stringify({ followDue: '3', openQuotes: '₱3.8M' });
 sec('1 · the version');
 {
   const c = load(GS, {});
-  ok('getVersion = 209', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 209);
+  ok('getVersion = 210', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 210);
 }
 
 sec('2 · the director saves and reads back');

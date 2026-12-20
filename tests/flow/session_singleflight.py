@@ -124,7 +124,7 @@ ok("  and once it lands, the new names are used", sa.display_name_for("neil") ==
 
 print("\n== 5 · the server has room for a dashboard's burst ==")
 yaml = open(os.path.join(os.path.dirname(__file__), "..", "..", "render.yaml")).read()
-ok("gunicorn runs eight threads in its one process (and keeps the 120 s timeout)", "--workers 1 --threads 8 --worker-class gthread --timeout 120" in yaml)
+ok("gunicorn runs 24 threads in its one process (A432: reads pass through too) and keeps the 120 s timeout", "--workers 1 --threads 24 --worker-class gthread --timeout 120" in yaml)
 
 print(f"\n{'FAIL — ' + str(FAIL) + ' of ' + str(N) if FAIL else 'all ' + str(N) + ' passed'}\n")
 sys.exit(1 if FAIL else 0)

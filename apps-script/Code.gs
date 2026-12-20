@@ -63,8 +63,12 @@
  *       counts approved cutoffs only and names the rest; save13thMonthFromPayroll turns the finished year
  *       into the slips to release. A cutoff sent for approval now carries its register rows (Payroll
  *       Approvals column 15, Pay Rows JSON): approving is refused when the register changed after it was
- *       sent, and the approved rows are what the 13th month counts. */
-var CODE_VERSION = 11;
+ *       sent, and the approved rows are what the 13th month counts.
+ *  12 — A432 the portal clean-up of 20 Dec 2026 (carries 11): bank account numbers leave the backend as
+ *       '•••• 1234' in the payment request and billing lists; the whole number only in getBillingDetail
+ *       (one record, accounting / admin / director). getPaymentRequests is limited to the roles of its
+ *       page (admin, accounting, management, director); it answered every signed-in login before. */
+var CODE_VERSION = 12;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -155,6 +159,8 @@ var ACTION_ROLES = {                                   // the pages behind these
   getBankAccounts: ['director', 'accounting', 'admin', 'management'],
   // billing — payment-requests.html (admin, accounting, management, director) and accounting-billing.html
   getBillingRecords: ['accounting', 'admin', 'director'], markBillPaid: ['director', 'accounting', 'admin'],
+  getBillingDetail: ['accounting', 'admin', 'director'],                         // A432 — the whole account number
+  getPaymentRequests: ['admin', 'accounting', 'management', 'director'],         // A432 — was open to every login
   updatePaymentRequestStatus: ['admin', 'accounting', 'management', 'director'],
   // outbound mail sent as the company — po-approvals (admin, management), accounting (accounting, admin)
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
@@ -5255,7 +5261,7 @@ function handleGetPaymentRequests(params) {
         bankName: data[i][8] || '',
         bankBranch: data[i][9] || '',
         accountName: data[i][10] || '',
-        accountNumber: data[i][11] || '',
+        accountNumber: _cgMaskAcct(data[i][11]), accountLast4: _cgLast4(data[i][11]),   // A432 — the last 4 only
         paymentMethod: data[i][12] || '',
         currency: data[i][13] || '',
         amount: data[i][14] || '',
@@ -5341,7 +5347,14 @@ function handleUpdatePaymentRequestStatus(params) {
 
 // ─── BILLING ──────────────────────────────────────────────────────────
 
-function _billingRowToObj(row, rowIndex) {
+/* A432 — a bank account number in a list is '•••• 1234'. The whole number only from getBillingDetail. */
+function _cgLast4(v) { var d = String(v == null ? '' : v).replace(/\s+/g, ''); return d.length > 4 ? d.slice(-4) : ''; }
+function _cgMaskAcct(v) {
+  var d = String(v == null ? '' : v).replace(/\s+/g, '');
+  if (!d) return '';
+  return d.length > 4 ? '\u2022\u2022\u2022\u2022 ' + d.slice(-4) : '\u2022\u2022\u2022\u2022';
+}
+function _billingRowToObj(row, rowIndex, whole) {
   var adminApproval = String(row[21] || '').trim() || 'Pending';
   var mgmtApproval  = String(row[22] || '').trim() || 'Pending';
   var billingStatus = String(row.length > 24 ? row[24] || '' : '').trim() || 'Unpaid';
@@ -5358,7 +5371,8 @@ function _billingRowToObj(row, rowIndex) {
     bankName:        String(row[8]  || '').trim(),
     bankBranch:      String(row[9]  || '').trim(),
     accountName:     String(row[10] || '').trim(),
-    accountNumber:   String(row[11] || '').trim(),
+    accountNumber:   whole ? String(row[11] || '').trim() : _cgMaskAcct(row[11]),   // A432 — lists: the last 4
+    accountLast4:    _cgLast4(row[11]),
     paymentMethod:   String(row[12] || '').trim(),
     currency:        String(row[13] || '').trim(),
     amount:          row[14] || '',
@@ -5494,7 +5508,7 @@ function handleGetBillingDetail(params) {
     var data = sheet.getDataRange().getValues();
     for (var i = 1; i < data.length; i++) {
       if (String(data[i][1] || '').trim() === prNumber) {
-        return { success: true, data: _billingRowToObj(data[i], i + 1) };
+        return { success: true, data: _billingRowToObj(data[i], i + 1, true) };   // A432 — one record: the whole number
       }
     }
     return { success: false, message: 'Record not found.' };

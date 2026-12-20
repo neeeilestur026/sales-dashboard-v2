@@ -45,7 +45,7 @@ sec('1 · the version, and what getPricingRequests now says about each request')
 {
   const st = store({ Quotations: [{ 'Quotation No': 'Q-QUOTED', 'Date': ago(2), 'Created At': ago(2), 'Customer': 'Philcement Corporation', 'Status': 'Sent', 'PR No': 'PR-QUOTED' }] });
   const c = load(GS, st);
-  ok('getVersion = 209', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 209);
+  ok('getVersion = 210', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 210);
   const r = call(c, 'getPricingRequests', KIM), m = byNo(r);
   ok('every request still comes back (history and lookups are untouched)', r.success && Object.keys(m).length === 7 && r.archiveDays === 30, Object.keys(m));
   ok('no update for 60 days: archived', m['PR-OLD'].archived === true && /T/.test(m['PR-OLD'].updatedAt), m['PR-OLD']);
@@ -119,9 +119,9 @@ sec('6 · the next quotation number');
 {
   const y = String(new Date().getFullYear());
   const c = load(GS, store({ Quotations: [{ 'Quotation No': y + '-603-ADM-ECC-TOOL STORAGE SET' }, { 'Quotation No': y + '-598-AL-ACCELLERON-rev1' }, { 'Quotation No': '2025-999-OLD' }, { 'Quotation No': 'QTN-202610-001' }] }));
-  const r = JSON.parse(c._dispatch({ action: 'suggestQuotationNo' }).getContent());
+  const r = JSON.parse(c._dispatch({ action: 'suggestQuotationNo', flowSecret: 'test-secret' }).getContent());
   ok('this year\'s highest + 1, last year and other shapes ignored', r.success && r.seq === 604 && r.prefix === y + '-604', r);
-  const e = JSON.parse(load(GS, store())._dispatch({ action: 'suggestQuotationNo' }).getContent());
+  const e = JSON.parse(load(GS, store())._dispatch({ action: 'suggestQuotationNo', flowSecret: 'test-secret' }).getContent());
   ok('  an empty year starts at 1', e.seq === 1 && e.prefix === y + '-1', e);
 }
 

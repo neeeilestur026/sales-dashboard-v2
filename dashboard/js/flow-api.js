@@ -5,8 +5,10 @@
    ═══════════════════════════════════════════════ */
 
 // ─── Configuration ───────────────────────────────
-// Paste the FlowAPI.gs web-app /exec URL here after deploying it.
-const FLOW_API_URL = 'https://script.google.com/macros/s/AKfycbyOnYzt0M7HePi4VTEHINDaMxNi_ppvjGUyT4cSaExG-oPtjUYWZ6mcjxx9uVNgyyXY/exec';
+/* A432 — the browser no longer holds the backend's /exec address. Every read goes to the portal's own /flow/read,
+   which checks the login session and asks FlowAPI with the server's secret; every write goes to /flow/secure. The
+   address used to sit here, in every page, and the backend answered any read made with it. */
+const FLOW_API_URL = '/flow/read';
 
 function _flowConfigured() {
   return FLOW_API_URL && FLOW_API_URL.indexOf('REPLACE_WITH') !== 0;
@@ -142,20 +144,31 @@ async function fetchFlow(action, params = {}, opts = {}) {
     if (_flowInflight[q]) return _flowInflight[q];
   }
   const run = (async () => {
-    const attempts = 4, t0 = Date.now();
+    const attempts = 2, t0 = Date.now();   // A432 — the portal already asks Google twice; a third and fourth only queue
     let lastErr;
     for (let i = 0; i < attempts; i++) {
       const ctrl = new AbortController();
       /* A270 — was 30s while postFlow already allowed 60s, and this path retries FOUR times: a read
          that takes 36s (getShipments did, before the server-side fix) was aborted and retried for two
          minutes before the page gave up, instead of simply succeeding once. Matched to postFlow. */
-      const timer = setTimeout(() => ctrl.abort(), 60000);
+      const timer = setTimeout(() => ctrl.abort(), 62000);
       try {
-        const res = await fetch(`${FLOW_API_URL}?${q}`, { method: 'GET', redirect: 'follow', signal: ctrl.signal });
+        /* A432 — through the portal, as the signed-in person (Flask already asks Google once more on an error page).
+           POST, so a long list of parameters never meets a URL length limit; the cache key is still the query string. */
+        const res = await fetch(FLOW_API_URL, { method: 'POST', signal: ctrl.signal,
+          headers: { 'Content-Type': 'application/json', 'X-Session-Token': _flowSessionToken() },
+          body: JSON.stringify({ action, params: Object.fromEntries(new URLSearchParams(Object.assign({}, params))) }) });   // the same strings a query string carried
         clearTimeout(timer);
         if (!res.ok) {
-          if (_flowTransient(res.status) && i < attempts - 1) { lastErr = new Error(`Server responded with status ${res.status}`); await _flowSleep(400 * (i + 1)); continue; }
-          throw new Error(`Server responded with status ${res.status}`);
+          let said = null;
+          try { said = await res.json(); } catch (e) { /* not JSON: an outage page */ }
+          if (res.status === 401 || (said && said.authError)) {
+            if (typeof _handleAuthError === 'function') _handleAuthError();
+            throw Object.assign(new Error((said && said.message) || 'Your session has expired — sign in again.'), { noRetry: true });
+          }
+          if (res.status === 400 || res.status === 403 || res.status === 504) throw Object.assign(new Error((said && said.message) || `Server responded with status ${res.status}`), { noRetry: true });
+          if (_flowTransient(res.status) && i < attempts - 1) { lastErr = new Error((said && said.message) || `Server responded with status ${res.status}`); await _flowSleep(600 * (i + 1)); continue; }
+          throw new Error((said && said.message) || `Server responded with status ${res.status}`);
         }
         const data = await res.json();
         /* A191: opts.noStore skips the sessionStorage write. Used where a caller needs a payload
@@ -171,8 +184,9 @@ async function fetchFlow(action, params = {}, opts = {}) {
         return data;
       } catch (e) {
         clearTimeout(timer);
+        if (e && e.noRetry) throw e;
         lastErr = (e.name === 'AbortError') ? new Error('Request timed out.') : new Error(e.message || 'Unable to reach the flow backend.');
-        if (i < attempts - 1) { await _flowSleep(400 * (i + 1)); continue; }
+        if (i < attempts - 1 && e.name !== 'AbortError') { await _flowSleep(600 * (i + 1)); continue; }
         throw lastErr;
       }
     }
@@ -265,6 +279,7 @@ const FLOW_SECURED_ACTIONS = [
   'setOrderMode', 'setPeriodLock',   // A426 — the director: an order's way, the month lock
   'createShipment', 'voidShipment', 'deleteShipment', 'createDelivery', 'voidDelivery',   // A426 B
   'setInvoiceReceived', 'previewDueDates',   // A426 D4
+  'getBankDetails',   // A432 — whole account numbers, paying roles only
   'previewInvoiceCost',   // A427 F2 — a read, secured
   'recordCashPurchase',   // A426 F3
   'recordCollectionBatch', 'recordCustomerAdvance', 'applyCustomerAdvance', 'voidCustomerAdvance',   // A426 G
@@ -394,6 +409,23 @@ async function _postFlowSecured(action, params) {
  * loudly here instead of quietly creating a global that nothing reads. `var` (not `let`) so it is a
  * window property and stays inspectable from the console during verification.
  */
+/* A432 — lists carry only the last 4 digits of a bank account ('•••• 1234'). When accounting, admin or the director
+   open ONE record to edit it, this swaps the box's masked value for the whole number (getBankDetails, secured, never
+   cached). Anyone else keeps the last 4, and saving it back unchanged leaves the number on file as it was. */
+const FLOW_BANK_FULL_ROLES = ['accounting', 'admin', 'director'];
+async function flowFillFullAccount(inputId, query) {
+  const el = document.getElementById(inputId);
+  if (!el || String(el.value).indexOf('\u2022') === -1) return;
+  let role = '';
+  try { role = (JSON.parse(localStorage.getItem('session') || '{}') || {}).role || ''; } catch (e) { role = ''; }
+  if (FLOW_BANK_FULL_ROLES.indexOf(role) === -1) { el.title = 'Only the last 4 digits are shown. Leave it as it is to keep the number on file.'; return; }
+  const masked = el.value;
+  try {
+    const r = await postFlow('getBankDetails', query);
+    if (r && r.success && r.accountNumber && el.value === masked) el.value = r.accountNumber;   // not if they started typing
+  } catch (e) { /* keep the last 4: saving it unchanged keeps the number on file */ }
+}
+
 var _flowViewerOnly = false;
 function flowSetViewerOnly(on) { _flowViewerOnly = !!on; }
 function flowIsViewerOnly() { return _flowViewerOnly; }
@@ -413,45 +445,14 @@ async function postFlow(action, params = {}) {
   const refusedDel = (typeof hxDeleteRefusal === 'function') ? hxDeleteRefusal(action) : null;
   if (refusedDel) return refusedDel;
   if (_flowIsSecured(action)) return _postFlowSecured(action, params);
-  const body = Object.assign({ actorName: _flowActor(), actorRole: _flowActorRole() }, params, { action });
-  const payload = JSON.stringify(body);
-  // A retried POST can double-write when the first attempt actually committed (post-commit response
-  // loss, client timeout, or Google's HTML-error-page-with-200) — proven live by the A78 PR merger.
-  // So: auto-retry only mutations that are idempotent by nature, or that carry a clientRef token
-  // the backend dedupes on. Unprotected creates get ONE attempt and surface the error instead.
-  const retriable = !!body.clientRef || _flowIdempotentAction(action);
-  const attempts = retriable ? 4 : 1, t0 = Date.now();
-  let lastErr;
-  for (let i = 0; i < attempts; i++) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 60000);
-    try {
-      const res = await fetch(FLOW_API_URL, {
-        method: 'POST', redirect: 'follow', signal: ctrl.signal,
-        headers: { 'Content-Type': 'text/plain' }, body: payload
-      });
-      clearTimeout(timer);
-      if (!res.ok) {
-        if (_flowTransient(res.status) && i < attempts - 1) { lastErr = new Error(`Server responded with status ${res.status}`); await _flowSleep(500 * (i + 1)); continue; }
-        throw new Error(`Server responded with status ${res.status}`);
-      }
-      const data = await res.json();
-      _flowCacheClear();   // any mutation may invalidate any cached read
-      _flowTime(action, t0, data, i + 1);   // A430 P4
-      if (i > 0 && data && data.success && body.clientRef) {   // A430 S4 — answered on a retry: said, never hidden
-        data._slow = true; data.message = (data.message ? String(data.message).replace(/\s*$/, '') + ' ' : 'Recorded. ') + 'The first answer was slow.';
-      }
-      return data;
-    } catch (e) {
-      clearTimeout(timer);
-      lastErr = (e.name === 'AbortError')
-        ? new Error('Request timed out — refresh and check the list before retrying.')
-        : new Error(e.message || 'Unable to reach the flow backend.');
-      if (i < attempts - 1) { await _flowSleep(500 * (i + 1)); continue; }
-      throw lastErr;
-    }
+  /* A432 — every FlowAPI write is secured, so what is left here is a plain read sent as a POST: it goes through the
+     portal's read door like any other read (never cached, as before). Nothing reaches /exec from the browser. */
+  if (/^(get|preview|find|suggest|verify)[A-Z]/.test(action)) {
+    const flat = {};
+    Object.keys(params || {}).forEach(k => { const v = params[k]; flat[k] = (v !== null && typeof v === 'object') ? JSON.stringify(v) : v; });
+    return fetchFlow(action, flat, { fresh: true, noStore: true });
   }
-  throw lastErr || new Error('Unable to reach the flow backend.');
+  throw new Error(action + ' is not a known action. Refresh the page; if it keeps happening, tell the admin.');
 }
 
 // ─── Shared UI helpers ───────────────────────────

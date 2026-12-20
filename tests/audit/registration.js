@@ -180,7 +180,8 @@ const EXCEPTIONS = {
     collectWebsiteRequestsNow:     'A338 — fetches from the website first, then takes its own short tryLock to file; holding the 20 s mutation lock across a network call would stall every user action',
     peGetTables:                   'A340 — a secured READ (the director\'s pricing tables)',
     peListRecords:                 'A340 — a secured READ (the director\'s priced quotations)',
-    peGetRecord:                   'A340 — a secured READ (one priced quotation)'
+    peGetRecord:                   'A340 — a secured READ (one priced quotation)',
+    getBankDetails:                'A432 — a secured READ (one whole bank account number, paying roles only)'
   }
 };
 
@@ -245,6 +246,28 @@ console.log('\n== the three _SECURED copies agree ==');
      'only in .gs: [' + diff(SECURED, P) + ']  only in .py: [' + diff(P, SECURED) + ']');
   ok('FlowAPI.gs vs dashboard/js/flow-api.js', diff(SECURED, J).length === 0 && diff(J, SECURED).length === 0,
      'only in .gs: [' + diff(SECURED, J) + ']  only in .js: [' + diff(J, SECURED) + ']');
+}
+
+/* ── A432 · the read door ────────────────────────────────────────────────────────────────
+   FlowAPI 210 refuses a plain read that does not carry the secret, and Flask's /flow/read is the only thing that adds
+   it for a read. So its READ_ACTIONS must be exactly FlowAPI's plain reads: one missing and that page's list stops
+   loading; a mutation on it would be a write through a door that never asks the role-based questions /flow/secure does. */
+console.log('\n== the read door (/flow/read) ==');
+{
+  const py = fs.readFileSync(path.join(ROOT, 'blueprints/flow.py'), 'utf8');
+  const block = (py.match(/READ_ACTIONS\s*=\s*frozenset\(\[([\s\S]*?)\n\]\)/) || [])[1];
+  ok('READ_ACTIONS was found in blueprints/flow.py', !!block);
+  const R = new Set(((block || '').replace(/#.*$/mg, '').match(/"([A-Za-z_$][\w$]*)"/g) || []).map(x => x.slice(1, -1)));
+  const plain = new Set([...HANDLERS].filter(a => !MUTATIONS.has(a) && !SECURED.has(a)));
+  const diff = (a, b) => [...a].filter(x => !b.has(x));
+  ok('READ_ACTIONS is exactly FlowAPI\'s plain reads (HANDLERS − MUTATIONS − _SECURED)', diff(plain, R).length === 0 && diff(R, plain).length === 0,
+     'missing from flow.py: [' + diff(plain, R) + ']  not a plain read: [' + diff(R, plain) + ']');
+  ok('no mutation can pass the read door', [...R].every(a => !MUTATIONS.has(a)));
+  const pub = keysOf('_PUBLIC_READS');
+  ok('_PUBLIC_READS is only getVersion', pub.size === 1 && pub.has('getVersion'), '[' + [...pub] + ']');
+  ok('FlowAPI asks _readBlocked in _dispatch', /_securedBlocked\(action, params\) \|\| _readBlocked\(action, params\)/.test(GAS));
+  const js = fs.readFileSync(path.join(ROOT, 'dashboard/js/flow-api.js'), 'utf8');
+  ok('the browser holds no /exec address', !/script\.google\.com\/macros/.test(js) && /const FLOW_API_URL = '\/flow\/read'/.test(js));
 }
 
 /* ── AS-2 · no mutation goes over GET ─────────────────────────────────────────────────────────

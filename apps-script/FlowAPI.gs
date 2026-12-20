@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 209;   // A430 — order to collection, after the round 5 test on 208 (A327 takes 210+). History: see CHANGELOG.
+var FLOW_VERSION = 210;   // A432 — portal clean-up after the 20 Dec review; carries A430's 209 (A327 takes 211+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -989,6 +989,7 @@ var _SECURED = {
   createShipment: 1, voidShipment: 1, deleteShipment: 1, createDelivery: 1, voidDelivery: 1,   // A426 B — role-checked writes
   setInvoiceReceived: 1, previewDueDates: 1,                            // A426 D4 — previewDueDates reads by role
   previewInvoiceCost: 1,                                                // A427 F2 — a read, secured (POST)
+  getBankDetails: 1,                                                    // A432 — whole account numbers, paying roles only
   previewCleanup: 1, applyCleanup: 1, undoCleanup: 1, getCleanups: 1,   // A426 section 6 — the director applies; reads by role
   recordCashPurchase: 1,                                                // A426 F3 — the director only
   recordCollectionBatch: 1, recordCustomerAdvance: 1, applyCustomerAdvance: 1, voidCustomerAdvance: 1,   // A426 G
@@ -1067,6 +1068,36 @@ function _featureBlocked(action, params) {
     message: 'Commission requests are not available yet — this feature is still being built.' };
 }
 
+/* A432 — READS NEED THE APP TOO. Until 209 every get* that was not in _SECURED answered anyone holding the /exec
+   address, and that address is in every page's script: payment requests with full bank account numbers, suppliers,
+   clients, invoices, receivables, the journal and the daily reports were one URL away from anyone. From 210 a read
+   carries the same secret a write does, stamped by Flask's /flow/read after it checks the login session, so the
+   role in params is real for reads as well. _PUBLIC_READS answers without it: getVersion only (the version check
+   runs before anything is signed in and says nothing about the data).
+   The switch is FlowSettings flowReadsSecured: anything but 'off' keeps reads closed; 'off' reopens them exactly as
+   in 209 (the way back if a reader outside the portal turns up). Cached for a minute so a read costs no sheet trip. */
+var _PUBLIC_READS = { getVersion: 1 };
+function _readsOpen() {
+  var cache = null, hit = null;
+  try { cache = CacheService.getScriptCache(); hit = cache.get('a432_reads'); } catch (e) { cache = null; }
+  if (hit === 'open' || hit === 'closed') return hit === 'open';
+  var open = false;
+  try {
+    _rows('FlowSettings').forEach(function (r) {
+      if (String(r['Key'] || '').trim() === 'flowReadsSecured') open = String(r['Value'] || '').trim().toLowerCase() === 'off';
+    });
+  } catch (e) { open = false; }   // an unreadable settings tab keeps the door shut
+  try { if (cache) cache.put('a432_reads', open ? 'open' : 'closed', 60); } catch (e) { /* no cache: read each time */ }
+  return open;
+}
+function _readBlocked(action, params) {
+  if (MUTATIONS[action] || _SECURED[action] || _PUBLIC_READS[action]) return null;   // writes and secured reads: _securedBlocked
+  var want = _fprop('FLOW_MUTATION_SECRET');
+  if (want && _fctEq(String(params.flowSecret || ''), String(want))) return null;
+  if (_readsOpen()) return null;
+  return { success: false, signIn: true, message: 'This must be read through the app (signed in).' };
+}
+
 function _securedBlocked(action, params) {
   if (!_SECURED[action]) return null;
   var want = _fprop('FLOW_MUTATION_SECRET');
@@ -1100,7 +1131,7 @@ function _dispatch(params) {
     if (!handler) return _json({ success: false, message: 'Unknown action: ' + action });
     var closed = _featureBlocked(action, params);  // A209/A211 — feature not open to this role yet
     if (closed) return _json(closed);
-    var blocked = _securedBlocked(action, params);
+    var blocked = _securedBlocked(action, params) || _readBlocked(action, params);   // A432 — reads too
     if (blocked) return _json(blocked);
     // Serialize mutations to keep numbering + inventory math consistent.
     if (MUTATIONS[action]) {
@@ -10694,7 +10725,7 @@ function _prSet(no, obj) {
 }
 
 function getPaymentRequests(p) {
-  var rows = _rows('PaymentRequests').map(_prMap);
+  var rows = _rows('PaymentRequests').map(_prMap).map(_bankMasked);   // A432 — the last 4 only; getBankDetails for the rest
   if (p && p.type) rows = rows.filter(function (r) { return String(r.type) === String(p.type); });
   if (p && p.status) rows = rows.filter(function (r) { return String(r.status) === String(p.status); });
   if (p && p.createdBy) rows = rows.filter(function (r) { return String(r.createdBy) === String(p.createdBy); });
@@ -10878,6 +10909,15 @@ function createPaymentRequest(p) {
   // the already-created PR instead of minting a second one (the only leg-create that lacked this guard).
   var dupPr = _refSeen('createPaymentRequest', p.clientRef);
   if (dupPr) return { success: true, prNo: dupPr, type: type, duplicate: true, message: 'Payment Request ' + dupPr + ' created (Draft).' };
+  if (_isMaskedAcct(p.accountNumber)) {   // A432 — the form was pre-filled from the supplier list, which shows the last 4
+    var supAcct = _rows('Suppliers').filter(function (x) {
+      var nm = String(x['Supplier'] || '').toLowerCase();
+      return nm && (nm === String(p.supplier || '').trim().toLowerCase() || nm === String(p.payee || '').trim().toLowerCase());
+    })[0];
+    var kept = _bankKeep(p.accountNumber, supAcct ? supAcct['Account Number'] : '');
+    if (kept.error) return { success: false, message: kept.error };
+    p.accountNumber = kept.value;
+  }
   var no = p.prNo || _nextNumber('PaymentRequests', 1, 'PR');
   if (_prRow(no)) return { success: false, message: 'Payment Request ' + no + ' already exists.' };
   var supplier = p.supplier || '', currency = p.currency || 'PHP', amount = _num(p.amount),
@@ -11089,6 +11129,11 @@ function updatePaymentRequest(p) {
     if (upRoleBad) return { success: false, message: upRoleBad, blockedBy: 'role' };
   }
 
+  if (p.accountNumber !== undefined) {   // A432 — the edit form shows the last 4 unless the person may see the rest
+    var keptUp = _bankKeep(p.accountNumber, r['Account Number']);
+    if (keptUp.error) return { success: false, message: keptUp.error };
+    p.accountNumber = keptUp.value;
+  }
   var fields = { 'Supplier': p.supplier, 'Payee': p.payee, 'Currency': p.currency, 'Purpose': p.purpose,
     'Department': p.department, 'Bank Name': p.bankName, 'Account Name': p.accountName,
     'Account Number': p.accountNumber, 'Payment Method': p.paymentMethod, 'Due Date': p.dueDate, 'Remarks': p.remarks,
@@ -16102,7 +16147,10 @@ var _FLOW_SETTING_DEFAULTS = {
      soMarksQuoteWon 'on' = a sales order that names a quotation marks it Won (and its full number is stored on the order).
      requireClientPick 'on' = a sales rep's new purchase request, and a quotation typed without one, must name the client
        from the rep's Client Book (a new client is added there first). */
-  followUpPlanFrom: 'book', salesPlanTierFrom: 'book', soMarksQuoteWon: 'on', requireClientPick: 'on'
+  followUpPlanFrom: 'book', salesPlanTierFrom: 'book', soMarksQuoteWon: 'on', requireClientPick: 'on',
+  /* A432 — the 20 Dec review. flowReadsSecured: 'on' = every read comes through the signed-in portal (Flask /flow/read);
+     'off' = reads answer the bare /exec address again, as in 209 (the director's way back, no paste needed). */
+  flowReadsSecured: 'on'
 };
 function getFlowSettings() {
   var out = {};
@@ -16130,6 +16178,8 @@ function setFlowSettings(p) {
   var keys = Object.keys(patch);
   if (!keys.length) return { success: false, message: 'Nothing to save.' };
   // A426 — the order-to-collection switches (o2c, o2cStart, o2cMonthLock, o2cLockFrom, o2cCloseDay, o2cDueDate) are the director's.
+  if (role !== 'director' && keys.indexOf('flowReadsSecured') >= 0) return { success: false, message: 'Only the director opens or closes the backend reads.' };   // A432
+  if (keys.indexOf('flowReadsSecured') >= 0) { try { CacheService.getScriptCache().remove('a432_reads'); } catch (e) { /* the minute's cache runs out by itself */ } }
   if (role !== 'director' && keys.some(function (k) { return /^o2c/i.test(k); })) return { success: false, message: 'Only the director switches the new way of recording orders.' };
   var existing = {};
   _rows('FlowSettings').forEach(function (r) { existing[String(r['Key'])] = r; });
@@ -21974,7 +22024,8 @@ function savePRPDF(p) {
 function getSuppliers() {
   return { success: true, data: _rows('Suppliers').map(function (r) {
     return { supplier: r['Supplier'], bankName: r['Bank Name'] || '', accountName: r['Account Name'] || '',
-      accountNumber: r['Account Number'] || '', paymentMethod: r['Payment Method'] || '',
+      accountNumber: _maskAcct(r['Account Number']), accountLast4: _acctLast4(r['Account Number']),   // A432
+      paymentMethod: r['Payment Method'] || '',
       currency: r['Currency'] || '', tin: r['TIN'] || '', address: r['Address'] || '', notes: r['Notes'] || '',
       updatedBy: r['Updated By'] || '', updatedAt: r['Updated At'] || '', rowIndex: r.rowIndex };
   }) };
@@ -21983,12 +22034,53 @@ function saveSupplier(p) {
   var name = String(p.supplier || '').trim();
   if (!name) return { success: false, message: 'Supplier name is required.' };
   var sh = _sheet('Suppliers'), n = SCHEMA.Suppliers.length;
-  var row = [name, p.bankName || '', p.accountName || '', p.accountNumber || '', p.paymentMethod || '',
+  var prevSup = _rows('Suppliers').filter(function (r) { return String(r['Supplier']).toLowerCase() === name.toLowerCase(); })[0];
+  var acctIn = _bankKeep(p.accountNumber, prevSup ? prevSup['Account Number'] : '');   // A432 — '•••• 1234' = unchanged
+  if (acctIn.error) return { success: false, message: acctIn.error };
+  var row = [name, p.bankName || '', p.accountName || '', acctIn.value, p.paymentMethod || '',
     p.currency || '', p.tin || '', p.address || '', p.notes || '', p.actorName || '', _now()];
   var existing = _rows('Suppliers').filter(function (r) { return String(r['Supplier']).toLowerCase() === name.toLowerCase(); })[0];
   if (existing) sh.getRange(existing.rowIndex, 1, 1, n).setValues([row]);
   else _append('Suppliers', row);
   return { success: true, supplier: name, message: 'Supplier "' + name + '" ' + (existing ? 'updated.' : 'added.') };
+}
+/* ── A432 · BANK ACCOUNT NUMBERS: THE LAST 4 IN EVERY LIST ───────────────────────────────────────────────────────
+   getPaymentRequests and getSuppliers used to return every payee's whole account number to every page that loaded
+   them (and the page kept them in the browser's session storage). Now they return '•••• 1234'. The whole number
+   comes only from getBankDetails, a secured read for the people who raise and pay (accounting, admin, the director),
+   asked when they open one record or print its PDF. A form that sends the masked value back means "unchanged":
+   _bankKeep swaps in the stored number, and refuses a masked value whose last 4 do not match it. */
+var _BANK_FULL_ROLES = { accounting: 1, admin: 1, director: 1 };
+function _acctLast4(v) { var d = String(v == null ? '' : v).replace(/\s+/g, ''); return d.length > 4 ? d.slice(-4) : ''; }
+function _maskAcct(v) {
+  var d = String(v == null ? '' : v).replace(/\s+/g, '');
+  if (!d) return '';
+  return d.length > 4 ? '\u2022\u2022\u2022\u2022 ' + d.slice(-4) : '\u2022\u2022\u2022\u2022';
+}
+function _isMaskedAcct(v) { return String(v == null ? '' : v).indexOf('\u2022') !== -1; }
+function _bankMasked(o) {
+  var c = {}; Object.keys(o).forEach(function (k) { c[k] = o[k]; });
+  c.accountLast4 = _acctLast4(o.accountNumber); c.accountNumber = _maskAcct(o.accountNumber);
+  return c;
+}
+function _bankKeep(given, stored) {
+  if (!_isMaskedAcct(given)) return { value: given == null ? '' : String(given) };
+  var st = String(stored == null ? '' : stored);
+  if (st && _maskAcct(st) === String(given).trim()) return { value: st };
+  return { error: 'Type the full account number. Lists show only its last 4 digits, and they do not match the number on file.' };
+}
+/** getBankDetails({ prNo } | { supplier }) — the whole account number of one record, for accounting, admin and the
+ *  director only. Secured (POST through the portal, never cached). */
+function getBankDetails(p) {
+  var role = String(p.actorRole || '').trim().toLowerCase();
+  if (!_BANK_FULL_ROLES[role]) return { success: false, refused: true, message: 'Only accounting, admin and the director see whole account numbers.' };
+  var r = null;
+  if (p.prNo) r = _prRow(p.prNo);
+  else if (p.supplier) r = _rows('Suppliers').filter(function (x) { return String(x['Supplier']).toLowerCase() === String(p.supplier).trim().toLowerCase(); })[0];
+  else return { success: false, message: 'Say which payment request or supplier.' };
+  if (!r) return { success: false, message: 'Not found.' };
+  return { success: true, accountNumber: String(r['Account Number'] || ''), accountName: String(r['Account Name'] || ''),
+           bankName: String(r['Bank Name'] || '') };
 }
 function deleteSupplier(p) {
   var r = _rows('Suppliers').filter(function (x) { return String(x['Supplier']).toLowerCase() === String(p.supplier || '').toLowerCase(); })[0];
@@ -26486,6 +26578,7 @@ var HANDLERS = {
   createDelivery: createDelivery, voidDelivery: voidDelivery, getDeliveries: getDeliveries,
   setInvoiceReceived: setInvoiceReceived, previewDueDates: previewDueDates,   // A426 D4
   previewInvoiceCost: previewInvoiceCost,   // A427 F2
+  getBankDetails: getBankDetails,   // A432 — the whole account number, paying roles only
   previewCleanup: previewCleanup, applyCleanup: applyCleanup, undoCleanup: undoCleanup, getCleanups: getCleanups,   // A426 section 6
   recordCashPurchase: recordCashPurchase,                                     // A426 F3
   recordCollectionBatch: recordCollectionBatch, recordCustomerAdvance: recordCustomerAdvance,   // A426 G

@@ -565,6 +565,26 @@ def puller_survey_pdf():
     return _pdf_response(pdf_bytes, f"{stem}.pdf")
 
 
+BANK_FULL_ROLES = {"accounting", "admin", "director"}   # A432 — mirrors FlowAPI _BANK_FULL_ROLES
+
+
+def _full_account(pr_no, session):
+    """A432 — the whole account number of one payment request, for the paying roles; '' otherwise or on any error."""
+    role = str(session.get("role") or "").strip().lower()
+    if role not in BANK_FULL_ROLES or not FLOW_APPS_SCRIPT_URL or not INTERNAL_SHARED_SECRET:
+        return ""
+    try:
+        resp = gs_call(FLOW_APPS_SCRIPT_URL, json={
+            "action": "getBankDetails", "prNo": pr_no, "actorRole": role,
+            "actorName": display_name_for(session.get("username", "")), "actorUsername": session.get("username", ""),
+            "flowSecret": INTERNAL_SHARED_SECRET}, timeout=30)
+        body = json.loads(resp.text or "{}")
+        return str(body.get("accountNumber") or "") if body.get("success") else ""
+    except Exception:   # never the number in a log line
+        logger.warning("payment request PDF: could not read the whole account number of %s", pr_no)
+        return ""
+
+
 @flow_bp.route("/flow/payment-request-pdf", methods=["POST"])
 @require_session()
 def payment_request_pdf():
@@ -600,6 +620,11 @@ def payment_request_pdf():
         "po_total": _s(data.get("poTotal")),
         "po_paid_before": _s(data.get("poPaidBefore")),
     }
+    # A432 — lists carry only the last 4 digits of an account. The printed request needs the whole number, so for
+    # the roles that raise and pay it is read here, server to server (never through the page); anyone else prints
+    # the last 4.
+    if "\u2022" in details["account_number"] and details["pr_number"]:
+        details["account_number"] = _full_account(details["pr_number"], g.session) or details["account_number"]
     try:
         buffer = BytesIO()
         build_payment_request_pdf(buffer, details, supporting_docs=None)
@@ -623,8 +648,7 @@ def payment_request_pdf():
 # sheet, and only then is the request forwarded to FlowAPI with a shared secret it
 # checks. The role and actor name the browser sent are discarded, not trusted.
 #
-# Reads are deliberately NOT routed here — they stay direct and cached. This pass
-# locks down writes.
+# A432 — plain reads now come through /flow/read below (they used to go straight to /exec).
 
 # Mirrors _SECURED in FlowAPI.gs. Kept as a list the client also fetches (/flow/secured-actions)
 # so the two can't silently drift apart.
@@ -683,6 +707,7 @@ SECURED_ACTIONS = [
     "setOrderMode", "setPeriodLock",   # A426 — the director: an order's way, the month lock
     "createShipment", "voidShipment", "deleteShipment", "createDelivery", "voidDelivery",   # A426 B
     "setInvoiceReceived", "previewDueDates",   # A426 D4
+    "getBankDetails",   # A432 — whole account numbers, paying roles only
     "previewInvoiceCost",   # A427 F2 — a read, secured
     "recordCashPurchase",   # A426 F3
     "recordCollectionBatch", "recordCustomerAdvance", "applyCustomerAdvance", "voidCustomerAdvance",   # A426 G
@@ -700,6 +725,29 @@ SECURED_ACTIONS = [
     "peGetTables", "peSaveTables", "peSetApprovalCode", "peSaveRecord", "peListRecords", "peGetRecord",
 ]
 
+# A432 — THE READ DOOR. Until FlowAPI 210 every plain read went from the browser straight to the /exec address, which
+# answered anyone: bank account numbers, clients, invoices and daily reports were one URL away. Now the browser asks
+# here; the login session is checked, the caller's real role and name are stamped, and the shared secret goes with the
+# read, so FlowAPI 210 can refuse a bare read. This is the list of FlowAPI's plain reads (HANDLERS minus MUTATIONS minus
+# _SECURED); tests/audit/registration.js fails if it drifts. A write can never come through this door: anything not on
+# the list is refused before FlowAPI is asked.
+READ_ACTIONS = frozenset([
+    "findDuplicateInventory", "getAPAging", "getARAging", "getActivityLog", "getChartOfAccounts", "getClientVisits",
+    "getClients", "getCollections", "getCustomerAdvances", "getDailyNote", "getDailyReports", "getDeliveries",
+    "getDispatchSummary", "getDocComplianceReport", "getDocRules", "getDocuments", "getDocumentsForSO",
+    "getExpenses", "getFlowSettings", "getHires", "getInventory", "getInvoices", "getJournal", "getLeadgen",
+    "getLeadgenCounts", "getLeadgenDay", "getLeadgenFollowups", "getMarketing", "getO2COrder", "getOpeningBalances",
+    "getPaymentRequests", "getPeriodLocks", "getPfInquiries", "getPricingRequests", "getPurchaseOrders",
+    "getQuotationEmails", "getQuotationPhotos", "getQuotations", "getReceiving", "getSOBankCharges",
+    "getSOCostDetails", "getSODocCompliance", "getSOLifecycle", "getSONotes", "getSalesCalls", "getSalesOrders",
+    "getScanDocs", "getShipmentTimeline", "getShipments", "getSuppliers", "getTrialBalance", "getVersion",
+    "getVisitPhotos", "getWeeklyItineraries", "previewAPAgingAnomalies", "previewCommissionOwnerShift",
+    "previewDriveMigration", "previewDriveMigrationReport", "previewInvoiceVatRepair",
+    "previewOtherPaymentExpenses", "previewPricingRequestOwners", "previewQuotationOwners",
+    "previewQuotationSentAt", "previewReceivingReversal", "suggestQuotationNo", "verifyDriveIntegrity",
+])
+READ_RETRIES = 1   # a read changes nothing, so Google's error page is simply asked once more
+
 
 # A324 — the books jobs that walk a whole year. FlowAPI stops starting new work 35-40 s into its own run and
 # says what is left; the longer wait covers the script lock and a cold start. Under gunicorn's 120 s.
@@ -715,6 +763,43 @@ _DELETE_ACTION = re.compile(r"^(delete|remove|purge|erase|clear)[A-Z]")
 
 def delete_refused(role: str, action: str) -> bool:
     return str(role or "").strip().lower() in NO_DELETE_ROLES and bool(_DELETE_ACTION.match(str(action or "")))
+
+
+# A432 — WHO MAY DO IT, checked here. FlowAPI trusts the role this route stamps, but 105 of its writes never ask what
+# that role is: the pages hide the buttons, and nothing else stopped a sales, HR or lead-gen login (or management on a
+# page it only views) from creating an invoice, editing an expense or changing a supplier's bank account. These are the
+# money and books writes with no role check of their own (the review of 20 Dec 2026 and the code agree on the list).
+# Writes that already check their caller inside FlowAPI (approvals, mark paid, collections, voids, receiving, period
+# locks, settings…) are not repeated here. OPS = the roles that work the process pages; management only views those.
+_OPS = frozenset({"admin", "accounting", "director"})
+_OFFICE = frozenset({"admin", "accounting", "management", "director"})
+SECURE_ROLES = {
+    # invoices and receivables
+    "createInvoice": _OPS, "renameInvoice": _OPS, "applyInvoiceVatRepair": _OPS, "backfillMissingAR": _OPS,
+    "updateARAging": _OPS, "setCollectionMeta": _OPS, "attachOrphanToSO": _OPS,
+    # sales orders and shipments
+    "createSalesOrder": _OPS, "updateSalesOrder": _OPS, "renameSalesOrder": _OPS, "importSalesOrders": _OPS,
+    "updateShipment": _OPS, "advanceShipmentStage": _OPS,
+    # stock
+    "reverseReceiving": _OPS, "importInventory": _OPS, "deleteInventoryItem": _OPS,
+    "updateInventoryItem": _OPS | {"sales"},   # the inventory page lets sales add and edit items (never delete)
+    # purchases, payables and payment requests (management approves through its own checked actions)
+    "updatePurchaseOrder": _OPS, "deletePurchaseOrder": _OPS, "submitPOApproval": _OPS, "deleteAPEntry": _OPS,
+    "createPaymentRequest": _OFFICE, "submitPaymentRequest": _OFFICE, "revisePaymentRequest": _OFFICE,
+    "deletePaymentRequest": _OFFICE,
+    "saveSupplier": _OPS, "deleteSupplier": _OPS,   # the supplier's bank account pre-fills every payment request
+    # expenses and the books
+    "addExpense": _OPS, "updateExpense": _OPS, "deleteExpense": _OPS, "reclassifyExpenses": _OPS,
+    "importExpenses": _OFFICE,   # management-home files payroll as expenses
+    "setOpeningBalance": _OPS, "deleteMigratedRecords": frozenset({"admin", "director"}),
+    # management's selling prices
+    "setMgmtPricing": _OFFICE, "rejectMgmtPricing": _OFFICE,
+}
+
+
+def role_refused(role: str, action: str) -> bool:
+    need = SECURE_ROLES.get(str(action or ""))
+    return bool(need) and str(role or "").strip().lower() not in need
 
 
 @flow_bp.route("/flow/secure", methods=["POST"])
@@ -739,6 +824,9 @@ def secure_mutation():
     if delete_refused(session.get("role"), action):   # A399
         return jsonify({"success": False, "refused": True, "message":
                         "Your role cannot delete records. Ask the director or an admin to delete it."}), 403
+    if role_refused(session.get("role"), action):   # A432
+        return jsonify({"success": False, "refused": True, "message":
+                        "Your login cannot make this change. Ask accounting, an admin or the director."}), 403
 
     params = body.get("params")
     if not isinstance(params, dict):
@@ -774,6 +862,54 @@ def secure_mutation():
     except Exception as exc:
         logger.exception("secure_mutation failed for %s", action)
         return jsonify({"success": False, "message": str(exc)}), 502
+
+
+@flow_bp.route("/flow/read", methods=["GET", "POST"])
+@require_session()
+def secure_read():
+    """A432 — a plain FlowAPI read, made as the signed-in person. The answer is passed through as it came.
+    The page POSTs {action, params} (a long list of parameters would not fit in a URL); a GET with the
+    parameters in the query string works the same."""
+    if not FLOW_APPS_SCRIPT_URL or not INTERNAL_SHARED_SECRET:
+        return jsonify({"success": False, "message":
+                        "Reads are not configured on the server: FLOW_APPS_SCRIPT_URL / INTERNAL_SHARED_SECRET is not set."}), 503
+    if request.method == "POST":
+        body = request.get_json(silent=True) or {}
+        action = str(body.get("action") or "").strip()
+        given = body.get("params") if isinstance(body.get("params"), dict) else {}
+    else:
+        action = str(request.args.get("action") or "").strip()
+        given = dict(request.args.items())
+    if action not in READ_ACTIONS:
+        return jsonify({"success": False, "message": f"'{action}' is not a read."}), 400
+    session = g.session
+    params = {k: v for k, v in given.items()
+              if k not in ("action", "flowSecret", "actorRole", "actorName", "actorUsername", "sessionToken", "token", "sharedSecret")}
+    params["action"] = action
+    params["actorRole"] = str(session.get("role") or "").strip().lower()
+    params["actorName"] = display_name_for(session.get("username", ""))
+    params["actorUsername"] = session.get("username", "")
+    params["flowSecret"] = INTERNAL_SHARED_SECRET
+    last = "the backend did not answer"
+    for attempt in range(READ_RETRIES + 1):
+        try:
+            resp = gs_call(FLOW_APPS_SCRIPT_URL, json=params, timeout=60)
+            text = resp.text or ""
+            if resp.status_code == 200 and text.lstrip()[:1] in ("{", "["):
+                out = make_response(text)
+                out.headers["Content-Type"] = "application/json; charset=utf-8"
+                out.headers["Cache-Control"] = "no-store"   # the browser keeps its own short copy; nothing in between
+                return out
+            last = "the backend returned an error page" if text.lstrip().startswith("<") else f"HTTP {resp.status_code}"
+        except requests.exceptions.Timeout:
+            # the page gives up at 60 s too, so a second wait would only hold a thread for nobody
+            logger.warning("secure_read: %s did not answer within 60 s", action)
+            return jsonify({"success": False, "timedOut": True, "message":
+                            f"Google took longer than a minute to answer {action}. Try again in a minute."}), 504
+        except Exception as exc:   # transport failure: ask once more
+            last = type(exc).__name__
+        logger.warning("secure_read: %s attempt %s: %s", action, attempt + 1, last)
+    return jsonify({"success": False, "message": f"Could not read {action}: {last}. Try again in a minute."}), 502
 
 
 # ── Google Sheet CSV proxy (for the reconcile-2026-costs tool) ─────────────────

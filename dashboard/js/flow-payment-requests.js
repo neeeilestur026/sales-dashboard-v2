@@ -407,6 +407,7 @@ function loadFromPO() {
     const fill = (id, v) => { const el = document.getElementById(id); if (el && !el.value && v) el.value = v; };
     fill('bankName', sup.bankName); fill('accountName', sup.accountName);
     fill('accountNumber', sup.accountNumber);
+    flowFillFullAccount('accountNumber', { supplier: sup.supplier });   // A432 — the supplier list has only the last 4
     /* A224 — `fill('paymentMethod', ...)` was here and NEVER ONCE FIRED. A <select> always reports its
        first option as its value, so `!el.value` is never true for it: the bank fields prefilled and
        the method silently did not, for every request ever raised on this page. It is handled below
@@ -739,6 +740,7 @@ function prEdit(no) {
   document.getElementById('bankName').value = r.bankName || '';
   document.getElementById('accountName').value = r.accountName || '';
   document.getElementById('accountNumber').value = r.accountNumber || '';
+  flowFillFullAccount('accountNumber', { prNo: r.prNo });   // A432 — the list has only the last 4
   /* A224: through the case-insensitive matcher, and the record's OWN method is a deliberate choice —
      it must survive the loadPO select being set beside it. `r.paymentMethod` is free text from the
      sheet, so assigning it raw could match no option and blank the control. */

@@ -93,7 +93,7 @@ function hxClearCaches() {
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const k = sessionStorage.key(i);
-      if (k && (k.startsWith('api_') || k.startsWith('flowCache:'))) sessionStorage.removeItem(k);
+      if (k && (k.startsWith('api_') || k.startsWith('flowCache:') || k.startsWith('flowLast:'))) sessionStorage.removeItem(k);   // A432 — the last-known copies too: the next person on this tab must not see them
     }
   } catch (e) {}
 }

@@ -73,7 +73,7 @@ const state = (r, p) => (r.periods.find(x => x.period === p) || {}).state;
 sec('1 · the 13th month year is 24 cutoffs by pay date');
 {
   const ctx = fresh();
-  ok('CODE_VERSION is 11', /var CODE_VERSION = 11;/.test(GS));
+  ok('CODE_VERSION is 12', /var CODE_VERSION = 12;/.test(GS));
   const w = ctx._m13Window(2027);
   eq('24 cutoffs', w.length, 24);
   eq('the first is the December 1st cutoff of 2026', [w[0].period, w[0].from, w[0].to, w[0].label], ['2026-12-A', '2026-11-26', '2026-12-10', 'Dec 2026 · 15th']);

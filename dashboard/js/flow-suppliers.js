@@ -51,6 +51,7 @@ function editSupplier(name) {
   document.getElementById('sBank').value = s.bankName || '';
   document.getElementById('sAcctName').value = s.accountName || '';
   document.getElementById('sAcctNo').value = s.accountNumber || '';
+  flowFillFullAccount('sAcctNo', { supplier: s.supplier });   // A432 — the list has only the last 4
   document.getElementById('sMethod').value = s.paymentMethod || '';
   document.getElementById('sCurrency').value = s.currency || '';
   document.getElementById('sTin').value = s.tin || '';
