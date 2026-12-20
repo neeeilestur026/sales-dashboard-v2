@@ -311,17 +311,22 @@ function render() {
   flowLedgerBuildPeriod(arData, 'dueDate', 'arYear', 'arMonth');
   const rows = flowLedgerFilterPeriod(arData, 'dueDate', 'arYear', 'arMonth');
   // Open = still owed. History = settled receivables AND the migrated legacy ledger.
-  const { open, history } = flowLedgerSplit(rows, arIsOpen);
+  let { open, history } = flowLedgerSplit(rows, arIsOpen);
   open.sort(arNewestFirst); history.sort(arNewestFirst);
 
   /* A432 — 4.1: 25 a page, most overdue first (the order the groups show); the totals row still covers every open
      receivable of the period, so it keeps matching the figures above. No field in a row: a row opens its details. */
   open.sort(arLateFirst);
+  /* A432 — 4.2: "N receivables past due · Collect" on the accounting home opens this with ?late=1: only the late ones. */
+  const today = flowToday();
+  const openAll = open;
+  if (arLateOnly) open = open.filter(r => flowDate(r.dueDate) && flowDate(r.dueDate) < today);
   const pg = hxPage('arOpen', open, 'render'), hp = hxPage('arHist', history, 'render');
   arShown = {}; pg.rows.concat(hp.rows).forEach(r => { arShown[String(r.arNo)] = r; });
-  const openTable = open.length
+  const lateNote = arLateOnly ? hxFilterNote('Showing only the ' + open.length + ' receivable' + (open.length === 1 ? '' : 's') + ' past due (of ' + openAll.length + ' open).', 'arShowAllLate()') : '';   // A432
+  const openTable = lateNote + (open.length
     ? `<table class="flow-table flow-items hx-l-table">${arHead()}${flowLedgerGroupedBody(pg.rows, rowHtml, { due: r => r.dueDate, owed: r => flowNum(r.outstanding), cols: arCols(), foot: arFoot(open) })}</table>${pg.pager}`
-    : '<p class="flow-empty">No open receivables in this period.</p>';
+    : '<p class="flow-empty">No open receivables in this period.</p>');
   const histTable = history.length
     ? `<table class="flow-table flow-items hx-l-table">${arHead()}<tbody>${hp.rows.map(rowHtml).join('')}</tbody></table>${hp.pager}` : '';
 
@@ -353,6 +358,8 @@ function arHead() {
     <th>AR No</th><th>Customer</th><th class="num">Outstanding</th><th>Status</th><th>Due date</th>${arO2C ? '<th class="num">Days late</th>' : ''}<th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead>`;
 }
 let arShown = {};   // A432 — the receivables on screen, by AR No (the details read from it)
+let arLateOnly = (typeof hxUrlFlag === 'function') && hxUrlFlag('late') === '1';   // A432 — from a home's "Needs you" line
+function arShowAllLate() { arLateOnly = false; if (typeof hxUrlDrop === 'function') hxUrlDrop('late'); if (typeof hxPageReset === 'function') hxPageReset('arOpen'); render(); }
 function arLateFirst(a, b) {
   const da = a.dueDate ? flowDate(a.dueDate) : '9999', db = b.dueDate ? flowDate(b.dueDate) : '9999';
   return da < db ? -1 : da > db ? 1 : arNewestFirst(a, b);

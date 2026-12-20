@@ -16,7 +16,8 @@ document.addEventListener('DOMContentLoaded', () => {
   setAppLink('miLink', '/mi');
   setAppLink('inventoryLink', 'flow-inventory.html');
 
-  // Load shipments
+  // Load shipments — A432: only where the page still shows them (the accounting home links to the shipment page instead)
+  if (!document.getElementById('acctSmContainer')) return;
   fetchFromAPI({ action: 'getShipments' }, { noCache: true })
     .then(r => _acctSmRenderList(r))
     .catch(() => _acctSmRenderList(null));

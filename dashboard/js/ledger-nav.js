@@ -365,7 +365,7 @@ const LEDGER_VERBS = [
   [/expiring/i, 'Renew'], [/cutoff/i, 'Include'], [/behind on/i, 'Catch up']
 ];
 function ledgerTaskTail(n) {
-  const v = (LEDGER_VERBS.find(([re]) => re.test(String(n.text || ''))) || [null, 'Open'])[1];
+  const v = n.act ? hxEsc(n.act) : (LEDGER_VERBS.find(([re]) => re.test(String(n.text || ''))) || [null, 'Open'])[1];   // A432: the line's own button word
   const amt = typeof n.amt === 'number' && n.amt > 0 ? '<span class="fa-amt">₱' + n.amt.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</span>' : '';
   return amt + '<span class="fa-verb">' + v + '</span>';
 }

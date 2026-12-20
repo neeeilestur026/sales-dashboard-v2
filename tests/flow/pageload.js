@@ -112,6 +112,9 @@ function page(jsFiles, htmlFile, session, opts) {
     calls.length = 0; params.length = 0;
   }
 
+  /* A432 — opts.prelude: code run in the page's scope before its scripts (a suite that boots many pages adds the few
+     browser bits they touch at load: window.addEventListener, document.head). */
+  if (opts.prelude) vm.runInContext(opts.prelude, ctx);
   (jsFiles || []).forEach(f => vm.runInContext(fs.readFileSync(D + f, 'utf8'), ctx));
 
   return {

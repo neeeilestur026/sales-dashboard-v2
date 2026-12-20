@@ -1,6 +1,10 @@
 /* A292 — the accounting home's CONTRACT: what the rebuilt accounting-home.html must keep, and what
  * it must never carry again.
  *
+ * A432 (20 Dec 2026, review 4.2): the home is "Needs you" (count, amount, one button a line; the incentives and the
+ * daily report are lines in it), four key numbers under it, and the one profit report with its month table folded.
+ * The slab, the ten module cards, the revenue table and both shipment blocks are gone; nothing on it appears twice.
+ *
  * Run:  node tests/flow/accounting-home-contract.js
  *
  * accounting-home.js reaches into the page by id (the greeting, the summary line, the recent list,
@@ -44,42 +48,38 @@ ok('js/theme.js is the first child of <body>', /<body class="ac">\s*<script src=
 eq('script order', (HTML.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','),
    'theme.js,api.js,salary-deduction-card.js,payslip.js,my-payslip-card.js,new-daily-report-card.js,incentive-record-card.js,auth.js,ledger-nav.js,flow-api.js,stage-meta.js,accounting-home.js,so-cost-editor.js,so-note-editor.js,accounting-profit.js,accounting-home-page.js,collect-alert.js');   // A323: the live alert, last
 eq('zero inline <script>', (HTML.match(/<script>/g) || []).length, 0);
-ok('the deck: a sticky rail with the slab and the nav, then the column', /<aside class="hx-rail" id="rail">/.test(HTML) && /<section class="hx-slab" id="spot">/.test(HTML) && /<nav class="hx-rail-nav"/.test(HTML) && /<div class="hx-col">/.test(HTML));
+ok('the deck: a sticky rail with the date and the nav (no slab since A432), then the column', /<aside class="hx-rail" id="rail">/.test(HTML) && !/hx-slab|id="spot"/.test(HTML) && /<nav class="hx-rail-nav"/.test(HTML) && /<div class="hx-col">/.test(HTML));
 ok('the theme toggle is the shared class', /class="theme-toggle" id="themeToggle" aria-pressed="false"/.test(HTML));
-ok('the mast keeps the three accounting pages as plain buttons', /href="flow-accounting\.html" class="btn btn-primary"/.test(HTML) && /href="flow-ledger\.html" class="btn"/.test(HTML) && /href="accounting-billing\.html" class="btn"/.test(HTML));
+ok('the mast: Reports, Shipments and the general ledger as plain buttons (A432: the removed blocks are a tap away)', /href="flow-accounting\.html" class="btn btn-primary">Reports</.test(HTML) && /href="flow-shipments\.html" class="btn">Shipments</.test(HTML) && /href="flow-ledger\.html" class="btn"/.test(HTML));
 
 /* ── 2 · every id the scripts reach for, with the tag it expects ──────────────────────────────── */
 sec('2 · the id contract');
 const TAGS = {
   h1: ['greeting'],
   p: ['todayLabel'],
-  b: ['hbDay'],
-  span: ['hbMon', 'kpiState', 'inboxCount', 'acctRevYear', 'acctSmSummary', 'acctSmTlSubtitle', 'acctSmTlStatusBadge', 'acctDocViewerTitle'],
-  dd: ['kpiSales', 'kpiCogs', 'kpiAp', 'kpiInv', 'kpiNet'],
-  div: ['kpiGp', 'kpiGpMargin', 'flowActionCenter', 'appGrid', 'acctSmRecent', 'pnlState', 'pnlTotals', 'pnlBody', 'acctSmBody', 'acctSmContainer',
-        'acctSmOverlay', 'acctSmTlHeader', 'acctSmTlRibbon', 'acctSmTlContent', 'acctDocViewerOverlay', 'acctDocViewerBody'],
-  tbody: ['acctRevBody'],
-  section: ['spot', 'inbox', 'myDeductionCard', 'myPayslipCard', 'modules', 'revenue', 'recent', 'profit', 'shipments'],
-  button: ['themeToggle', 'acctSmToggle'],
+  b: ['hbDay', 'kAr', 'kAp', 'kPr', 'kCol'],
+  span: ['hbMon', 'inboxCount', 'kArSub', 'kApSub', 'kPrSub', 'kColSub', 'acctDocViewerTitle'],
+  div: ['flowActionCenter', 'incRecordCard', 'newDailyReport', 'pnlState', 'pnlTotals', 'pnlBody', 'acctDocViewerOverlay', 'acctDocViewerBody'],
+  section: ['inbox', 'keyNums', 'myDeductionCard', 'myPayslipCard', 'profit'],
+  button: ['themeToggle'],
   select: ['pnlYear'],
   a: ['acctDocViewerOpenBtn'],
-  svg: ['acctSmChevron'],
   header: ['navbar'],
   aside: ['rail'],
 };
 Object.keys(TAGS).forEach(tag => TAGS[tag].forEach(id => eq('#' + id, tagOf(id), tag)));
 const reached = (src) => Array.from(new Set((src.match(/getElementById\('([^']+)'\)/g) || []).map(s => s.match(/'([^']+)'/)[1])));
-reached(JS).forEach(id => ok('accounting-home.js reaches #' + id + ' and it exists', !!tagOf(id)));
+ok('accounting-home.js: the greeting exists; with no shipment block it reads no shipments (A432)', !!tagOf('greeting') && /if \(!document\.getElementById\('acctSmContainer'\)\) return;/.test(JS));
 reached(PJS).forEach(id => ok('accounting-home-page.js reaches #' + id + ' and it exists', !!tagOf(id)));
-['acctRevBody', 'acctRevYear', 'pnlBody', 'pnlState', 'pnlTotals', 'pnlYear'].forEach(id => ok('accounting-profit.js reaches #' + id + ' and it exists', !!tagOf(id)));
-ok('the ten module cards keep their classes', (HTML.match(/class="acard"/g) || []).length === 10 && (HTML.match(/class="acard-title"/g) || []).length === 10 && (HTML.match(/class="acard-stat"/g) || []).length === 10);
-ok('the five filter buttons keep their inline handlers and the first is active', /class="sm-filter-btn active" onclick="acctSmFilter\('All',this\)"/.test(HTML) && ['Pending', 'In Transit', 'Arrived', 'Delivered'].every(s => HTML.includes("class=\"sm-filter-btn\" onclick=\"acctSmFilter('" + s + "',this)\"")));
-ok('the dialogs keep their inline handlers', ['acctSmClose()', 'acctCloseDocViewer()', 'acctSmToggleSection(this)', 'if(event.target===this)acctSmClose()', 'if(event.target===this)acctCloseDocViewer()'].every(h => HTML.includes(h)));
-ok('the two overlays and the deduction card start hidden', ['acctSmOverlay', 'acctDocViewerOverlay', 'myDeductionCard', 'myPayslipCard'].every(id => /style="display:none;"/.test(tagAttrs(id))));
-ok('  and carry the shared shell classes', /class="sm-overlay sm-tl"/.test(tagAttrs('acctSmOverlay')) && /class="sm-overlay sm-pdf"/.test(tagAttrs('acctDocViewerOverlay')));
-ok('#acctSmBody starts shown (the header button collapses it)', !/display:none/.test(tagAttrs('acctSmBody')) && /aria-expanded="true"/.test(tagAttrs('acctSmToggle')));
-ok('#kpiGp is the slab\'s value and #kpiState its tag', /<div class="v" id="kpiGp">/.test(HTML) && /<span class="tag" id="kpiState">/.test(HTML));
-ok('the revenue table keeps th.n / the tbody id for accounting-profit.js', /<th class="n">Revenue<\/th>/.test(HTML) && /<tbody id="acctRevBody">/.test(HTML));
+['pnlBody', 'pnlState', 'pnlTotals', 'pnlYear'].forEach(id => ok('accounting-profit.js reaches #' + id + ' and it exists', !!tagOf(id)));
+ok('gone, so nothing appears twice: the slab, the module cards, the revenue table, the recent and monitoring shipments', !/class="acard"|id="modules"|id="revenue"|id="recent"|id="shipments"|id="acctSmOverlay"|id="kpiGp"/.test(HTML));
+ok('"Needs you" holds the incentives and the daily report as lines', /<section class="hx-glass" id="inbox">[\s\S]*?id="flowActionCenter"[\s\S]*?id="incRecordCard" data-line="1"[\s\S]*?id="newDailyReport" data-line="1"[\s\S]*?<\/section>/.test(HTML));
+ok('the document viewer keeps its inline handlers', ['acctCloseDocViewer()', 'if(event.target===this)acctCloseDocViewer()'].every(h => HTML.includes(h)));
+ok('the viewer, the personal cards and the two line hosts start hidden', ['acctDocViewerOverlay', 'myDeductionCard', 'myPayslipCard', 'incRecordCard', 'newDailyReport'].every(id => /style="display:none;"/.test(tagAttrs(id))));
+ok('  the viewer carries the shared shell class', /class="sm-overlay sm-pdf"/.test(tagAttrs('acctDocViewerOverlay')));
+ok('four key numbers under "Needs you", each a link to its list', /id="inbox">[\s\S]*?<\/section>\s*<!--[^>]*-->\s*<section class="ac-keys" id="keyNums"/.test(HTML) && ['flow-ar-aging', 'flow-ap-aging', 'flow-payment-requests', 'flow-collections'].every(h => new RegExp('<a class="ac-key" href="' + h + '\\.html">').test(HTML)));
+ok('the profit report: totals in view, the month table folded, a link to all reports', /<details class="ac-more"><summary>By month and sales order<\/summary>\s*<div id="pnlBody">/.test(HTML) && /<a href="flow-accounting\.html">All reports<\/a>/.test(HTML));
+ok('the rail links only to what is on the page', /<a href="#inbox">Needs you/.test(HTML) && /<a href="#keyNums">Key numbers<\/a>/.test(HTML) && /<a href="#profit">Profit<\/a>/.test(HTML) && !/href="#(modules|revenue|shipments)"/.test(HTML));
 
 /* ── 3 · what the redesign removed on purpose ─────────────────────────────────────────────────── */
 sec('3 · no regressions');
@@ -94,7 +94,7 @@ ok('  the list, the recent rows and the badges are classed', /class="sm-row"/.te
 ok('  no chrome emoji left in accounting-home.js (✓ and ⚠ stay)', !EMOJI_JS.test(JS), (JS.match(EMOJI_JS) || [])[0]);
 ok('stage-meta.js: the six phase icons are inline SVG', /const _SM_PHASE_ICONS = \(function/.test(META) && !EMOJI.test(META) && (META.match(/<svg width="14" height="14"/g) || []).length >= 1);
 ok('accounting-home-page.js writes no hex colour and defines only the three named globals', !/#[0-9a-fA-F]{6}\b/.test(PJS) && ['acctOpenDocViewer', 'acctCloseDocViewer', 'acctSmToggleSection'].every(n => new RegExp('window\\.' + n + ' = function').test(PJS)) && (PJS.match(/window\.\w+\s*=/g) || []).length === 3);
-ok('the page script keeps the four flow reads the inline snapshot made (registration.js pins them)', ["fetchFlow('getInvoices')", "fetchFlow('getAPAging')", "fetchFlow('getInventory')", "fetchFlow('getExpenses')"].every(c => PJS.includes(c)));
+ok('the page script reads the four lists the key numbers need (A432)', ["fetchFlow('getARAging')", "fetchFlow('getAPAging')", "fetchFlow('getPaymentRequests')", "fetchFlow('getCollections')"].every(c => PJS.includes(c)) && !/getInventory|getExpenses/.test(PJS));
 
 /* ── 4 · the sheet ────────────────────────────────────────────────────────────────────────────── */
 sec('4 · accounting-home.css');
@@ -107,23 +107,27 @@ sec('4 · accounting-home.css');
   }
   ok('every selector is scoped body.ac', bad.length === 0, bad.slice(0, 5));
   ok('no literal colour and no dark-era fallback', !HEX.test(stripped) && !/var\(--[\w-]+,\s*#/.test(stripped), stripped.match(HEX));
-  ['acIn', 'acPop', 'acFade'].forEach(k => ok('@keyframes ' + k + ' exists', new RegExp('@keyframes ' + k + ' ').test(CSS)));
+  ['acIn', 'acPop'].forEach(k => ok('@keyframes ' + k + ' exists', new RegExp('@keyframes ' + k + ' ').test(CSS)));
   const kf = (CSS.match(/@keyframes[^{]*\{[\s\S]*?\}\s*\}/g) || []).join('\n');
   ok('keyframes animate transform and opacity only', !/(^|[^-])(width|height|top|left|margin|padding|background|box-shadow)\s*:/.test(kf), kf);
   ok('no hover-lift', !/:hover[^{]*\{[^}]*translateY\(-/.test(CSS));
-  ok('the load moment is gated by body.ac.ac-load', /body\.ac\.ac-load \.hx-facts dd \{ animation: acIn/.test(CSS) && /body\.ac\.ac-load \.acard \{ animation: acIn/.test(CSS));
+  ok('the load moment is gated by body.ac.ac-load', /body\.ac\.ac-load \.ac-key b \{ animation: acIn/.test(CSS));
   ok('a reduced-motion block', /prefers-reduced-motion: reduce[\s\S]*body\.ac \*[\s\S]*animation: none !important/.test(CSS));
-  ok('the module cards, the tag tones, the chevron and the viewer body are styled', /body\.ac \.acard \{/.test(CSS) && /\.tag\[data-tone="ok"\]/.test(CSS) && /#acctSmToggle\[aria-expanded="false"\] #acctSmChevron/.test(CSS) && /\.ac-docframe/.test(CSS));
+  ok('the key numbers, the lines\' amount and button, the report fold and the viewer body are styled', /body\.ac \.ac-key \{/.test(CSS) && /body\.ac \.fa-rich \.fa-verb \{/.test(CSS) && /body\.ac \.fa-rich \.fa-amt \{/.test(CSS) && /body\.ac \.ac-more \{/.test(CSS) && /body\.ac \.ac-docbody \{/.test(CSS));
   ok('shipments.css carries the monitoring list classes the script emits', ['.sm-row', '.sm-row-po', '.sm-row-sub', '.sm-mini', '.sm-filter-btn', '.sm-mgmt-doc-thumb', '.sm-mgmt-doc-btn'].every(c => SHIP.includes(c + ' {')));
 }
 
 /* ── 5 · the page script degrades under a DOM with no observers ──────────────────────────────── */
 sec('5 · accounting-home-page.js');
 {
+  const T = new Date().toISOString().slice(0, 10), M = T.slice(0, 7), past = '2026-01-05', far = '2099-12-31';
   const p = page([], 'accounting-home.html', { role: 'accounting', name: 'Neil Estur', username: 'neil' }, {
-    data: { getInvoices: [{ totalSales: 1000, totalCOGS: 600 }], getAPAging: [{ status: 'Open', amountPHP: 500, paidPHP: 100 }], getInventory: [{ totalLanded: 250 }], getExpenses: [{ amount: 50 }] }
+    data: { getARAging: [{ status: 'Open', outstanding: 1000, dueDate: past }, { status: 'Partially Paid', outstanding: 250, dueDate: far }, { status: 'Paid', outstanding: 0 }],
+            getAPAging: [{ status: 'Open', amountPHP: 500, paidPHP: 100, dueDate: past }, { status: 'Open', amountPHP: 900, paidPHP: 0, dueDate: far }, { status: 'Paid', amountPHP: 70, paidPHP: 70, dueDate: past }],
+            getPaymentRequests: [{ status: 'Pending Management', amount: 300, currency: 'PHP' }, { status: 'Approved', amount: 200, currency: 'PHP' }, { status: 'Paid', amount: 999 }, { status: 'Draft', amount: 5 }],
+            getCollections: [{ date: M + '-02', amount: 1120, ewt: 10, netCash: 1110 }, { date: '2025-01-02', amount: 50, netCash: 50 }] }
   });
-  p.run('flowNum = v => Number(v) || 0; flowMoney = (v) => "PHP " + v; flowStockItems = a => a; flowActionsStrip = function (id) { __strip = id; };');
+  p.run('flowNum = v => Number(v) || 0; flowMoney = (v) => "PHP " + v; flowDate = v => String(v || "").slice(0, 10); flowToday = () => "' + T + '"; flowActionsStrip = function (id, o) { __strip = id; __rich = !!(o && o.rich); };');
   let threw = null;
   try { p.run(PJS); } catch (e) { threw = e.message; }
   ok('the script registers without matchMedia / MutationObserver / IntersectionObserver', threw === null, threw);
@@ -136,17 +140,19 @@ sec('5 · accounting-home-page.js');
   ok('  and a fallback link for a folder', /class="ac-docfallback"/.test(p.els.acctDocViewerBody.innerHTML));
   p.run('acctCloseDocViewer()');
   ok('  close hides it and empties the body', p.els.acctDocViewerOverlay.style.display === 'none' && p.els.acctDocViewerBody.innerHTML === '');
-  p.run('acctSmToggleSection(document.getElementById("acctSmToggle"))');
-  ok('  the monitoring body collapses', p.els.acctSmBody.style.display === 'none');
-  p.run('acctSmToggleSection(document.getElementById("acctSmToggle"))');
-  ok('  and opens again', p.els.acctSmBody.style.display === '');
   (async () => {
     try { await p.boot(); await new Promise(r => setImmediate(r)); } catch (e) { threw = e.message; }
     ok('  its DOMContentLoaded body runs on the stub DOM', threw === null, threw);
     eq('  the strip is mounted on #flowActionCenter', p.run('typeof __strip === "string" ? __strip : null'), 'flowActionCenter');
-    ok('  the KPI snapshot filled the slab', p.els.kpiSales.textContent === 'PHP 1000' && p.els.kpiCogs.textContent === 'PHP 600' && p.els.kpiGp.textContent === 'PHP 400' && p.els.kpiAp.textContent === 'PHP 400' && p.els.kpiInv.textContent === 'PHP 250' && p.els.kpiNet.textContent === 'PHP 350', [p.els.kpiSales.textContent, p.els.kpiGp.textContent, p.els.kpiAp.textContent, p.els.kpiNet.textContent]);
-    eq('  the margin line', p.els.kpiGpMargin.textContent, '40% margin on sales');
-    eq('  the tag reads live', p.els.kpiState.textContent, 'Live from the process flow');
+    ok('  in the rich form: count, amount and one button a line', p.run('__rich') === true);
+    eq('  receivables outstanding: every open one', p.els.kAr.textContent, 'PHP 1250');
+    eq('    and how many, how many late', p.els.kArSub.textContent, '2 receivables, 1 past due');
+    eq('  payables due this week: unpaid, due within 7 days or past due', p.els.kAp.textContent, 'PHP 400');
+    eq('    and how many already late', p.els.kApSub.textContent, '1 payable, 1 already past due');
+    eq('  payment requests waiting: submitted, not yet paid', p.els.kPr.textContent, 'PHP 500');
+    eq('    and how many approved to pay', p.els.kPrSub.textContent, '2 requests, 1 approved to pay');
+    eq('  cash collected this month, net of tax withheld', p.els.kCol.textContent, 'PHP 1110');
+    eq('    how many', p.els.kColSub.textContent, '1 payment, net of tax withheld');
     await boot6();
   })();
 }
@@ -156,16 +162,14 @@ async function boot6() {
   sec('6 · accounting-home.js on the new markup');
   const p = page(['js/stage-meta.js', 'js/accounting-home.js'], 'accounting-home.html', { role: 'accounting', name: 'Neil Estur', username: 'neil' });
   p.run(`requireAccounting = function(){ return __session; }; requireAcctOrAdmin = function(){ return __session; }; clearApiCache = function(){}; getGreeting = n => 'Hi ' + n;
-         fetchFromAPI = async (q) => q && q.action === 'getShipments' ? { success: true, data: [
+         fetchFromAPI = async (q) => { if (q && q.action === 'getShipments') __shipRead = true; return { success: true, data: [] }; }; var __unused = async (q) => q && q.action === 'getShipments' ? { success: true, data: [
            { shipmentId: 'SH-1', poNo: 'PO-1', client: 'Holcim', principal: 'Enerpac', mode: 'SEA', eta: '2026-10-20', status: 'In Transit', documents: '{"po_issued":[{"name":"PO.pdf"}]}' },
            { shipmentId: 'SH-2', poNo: 'PO-2', client: 'Eagle', principal: 'Hilti', mode: 'AIR', eta: '2026-10-02', status: 'Arrived', documents: '{}' } ] } : { success: true, data: [] };`);
   let threw = null;
   try { await p.boot(); await new Promise(r => setImmediate(r)); } catch (e) { threw = e.stack; }
   ok('boot does not throw', threw === null, threw);
-  eq('  the summary line', p.els.acctSmSummary.textContent, '2 shipments · 1 in transit · 1 arrived');
-  ok('  the list renders classed rows with classed badges and the doc count', (p.els.acctSmContainer.innerHTML.match(/class="sm-row"/g) || []).length === 2 && /class="sbadge sbadge-intransit"/.test(p.els.acctSmContainer.innerHTML) && /<span>1 doc<\/span>/.test(p.els.acctSmContainer.innerHTML), p.els.acctSmContainer.innerHTML.slice(0, 300));
-  ok('  the recent list renders .sm-mini rows with .po / .sub and a badge', (p.els.acctSmRecent.innerHTML.match(/class="sm-mini"/g) || []).length === 2 && /class="po">PO-1</.test(p.els.acctSmRecent.innerHTML) && /class="sub">Enerpac, SEA, ETA 2026-10-20</.test(p.els.acctSmRecent.innerHTML) && /sbadge-arrived/.test(p.els.acctSmRecent.innerHTML), p.els.acctSmRecent.innerHTML.slice(0, 300));
-  ok('  no inline style in what it rendered', !/style="/.test(p.els.acctSmContainer.innerHTML) && !/style="/.test(p.els.acctSmRecent.innerHTML));
+  ok('  the greeting is set', /Hi Neil Estur/.test(p.els.greeting.innerHTML), p.els.greeting.innerHTML);
+  ok('  and no shipment read is made (the home links to the shipment page)', !p.run('typeof __shipRead !== "undefined" && __shipRead'));
   console.log('\n' + N + ' checks, ' + (FAIL ? FAIL + ' FAILURE(S)' : 'all ok'));
   process.exit(FAIL ? 1 : 0);
 }

@@ -47,7 +47,7 @@ async function loadClients() {
     const r = await fetchFlow('getClients');
     cliData = ((r && r.data) || []).slice().sort((a, b) => String(a.customer).localeCompare(String(b.customer)));
     if (cliMay210) {
-      try { const rv = await postFlow('getClientReview', {}); cliReview = rv && rv.success ? rv : null; } catch (e) { cliReview = null; }
+      try { const rv = await postFlow('getClientReview', {}); cliReview = rv && rv.success && Array.isArray(rv.toComplete) ? rv : null; } catch (e) { cliReview = null; }
     }
     render();
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }

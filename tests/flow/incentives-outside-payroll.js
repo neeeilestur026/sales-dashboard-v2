@@ -299,8 +299,8 @@ const incRow = (period, amt, cat, extra) => Object.assign({ incentiveId: 'INC-' 
   /* ── 5 · the accounting card ───────────────────────────────────────────────────────────────── */
   console.log('\n5 · the accounting card');
   const CS = fs.readFileSync(D + 'js/incentive-record-card.js', 'utf8');
-  async function card(reply) {
-    const sec = { id: 'incRecordCard', innerHTML: '', style: { display: 'none' } };
+  async function card(reply, line) {
+    const sec = { id: 'incRecordCard', innerHTML: '', style: { display: 'none' }, dataset: line ? { line: '1' } : {} };
     const x = { console, setTimeout: () => 0, document: { readyState: 'complete', getElementById: (id) => (id === 'incRecordCard' ? sec : null), addEventListener() {} },
       hxEsc: (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;'), encodeURIComponent };
     x.window = x;
@@ -328,8 +328,16 @@ const incRow = (period, amt, cat, extra) => Object.assign({ incentiveId: 'INC-' 
   sec = await card(async () => { throw new Error('network'); });
   ok('hidden on a failed read', sec.style.display === 'none');
   const AH = fs.readFileSync(D + 'accounting-home.html', 'utf8'), AD = fs.readFileSync(D + 'admin.html', 'utf8');
-  ok('on the accounting and admin homes, right after "Needs you"', [AH, AD].every(h => /id="inbox">[\s\S]*?<\/section>\s*<!-- A417[^>]*-->\s*<section class="hx-glass" id="incRecordCard" style="display:none;"><\/section>/.test(h) &&
-     /<script src="js\/incentive-record-card\.js"><\/script>/.test(h) && /<link rel="stylesheet" href="css\/incentive-record-card\.css">/.test(h)));
+  ok('on the admin home, right after "Needs you"', /id="inbox">[\s\S]*?<\/section>\s*<!-- A417[^>]*-->\s*<section class="hx-glass" id="incRecordCard" style="display:none;"><\/section>/.test(AD));
+  ok('on the accounting home, lines inside "Needs you" (A432)', /<section class="hx-glass" id="inbox">[\s\S]*?<div class="fa-list fa-rich fa-extra" id="incRecordCard" data-line="1" style="display:none;"><\/div>[\s\S]*?<\/section>/.test(AH));
+  ok('  both load the script and its sheet', [AH, AD].every(h => /<script src="js\/incentive-record-card\.js"><\/script>/.test(h) && /<link rel="stylesheet" href="css\/incentive-record-card\.css">/.test(h)));
+  sec = await card({ success: true, data: [
+    { incentiveId: 'INC-NOVB', period: '2026-11-B', employee: 'Blones, Kimberlyn', amount: 8394.28, category: 'Commission', status: 'Active', expNo: '' },
+    { incentiveId: 'INC-UNDO', period: '2026-11-B', employee: 'Lucena, Gerald', amount: 1000, category: 'Referral', status: 'Voided', expNo: 'EXP-0502' }] }, true);
+  ok('A432 — as lines: who, the amount and Record, straight to the filled-in form', sec.style.display === '' &&
+     /<a href="flow-expenses\.html\?incentive=INC-NOVB" class="fa-row" data-tone="warn">/.test(sec.innerHTML) && /Blones, Kimberlyn \(Commission, 2nd cutoff, November 2026\)/.test(sec.innerHTML) &&
+     /<span class="fa-amt">₱8,394\.28<\/span><span class="fa-verb">Record<\/span>/.test(sec.innerHTML) && !/<h2>/.test(sec.innerHTML), sec.innerHTML);
+  ok('  the voided one is its own line, with no Record', /EXP-0502 should be removed \(the director or admin can\)<\/span><span class="fa-amt">₱1,000\.00<\/span><span class="fa-verb">Open<\/span>/.test(sec.innerHTML) && !/incentive=INC-UNDO/.test(sec.innerHTML));
 
   console.log('\n' + (FAIL ? FAIL + ' FAILED' : 'all ' + N + ' passed'));
   process.exit(FAIL ? 1 : 0);

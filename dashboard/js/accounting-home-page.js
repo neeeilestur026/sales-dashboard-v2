@@ -5,6 +5,8 @@
  * the date in the rail, the action strip's mount and its count, the KPI snapshot the slab shows
  * (four reads from the process flow), the document viewer the timeline opens by name, the
  * monitoring section's collapse, the rail links, the slab tag's tone and the one load moment.
+ * A432 (20 Dec 2026, 4.2) — the slab and the shipment blocks left the home: "Needs you" is the main block (count, amount
+ * and one button a line), and four key numbers sit under it (loadKeyNums). Nothing on the home appears twice.
  * The globals it defines on purpose are the three the markup calls by name: acctOpenDocViewer,
  * acctCloseDocViewer, acctSmToggleSection. Every browser API is feature-checked so the script
  * also runs inside the test harness's bare DOM. */
@@ -30,7 +32,7 @@
 
   // ── The action strip (A146) ──
   ready(function () {
-    if (typeof flowActionsStrip === 'function') later(function () { flowActionsStrip('flowActionCenter'); }, 300);
+    if (typeof flowActionsStrip === 'function') later(function () { flowActionsStrip('flowActionCenter', { rich: true }); }, 300);   // A432: count, amount, one button
   });
 
   // ── The inbox count follows whatever the strip renders ──
@@ -38,8 +40,9 @@
     var box = $('flowActionCenter'), count = $('inboxCount'), inbox = $('inbox');
     if (!box) return;
     var last = null;
+    var all = inbox || box;   // A432 — the incentives and the daily report are lines in "Needs you" too
     function recount() {
-      var n = typeof box.querySelectorAll === 'function' ? box.querySelectorAll('a.fa-row').length : 0;
+      var n = typeof all.querySelectorAll === 'function' ? all.querySelectorAll('a.fa-row').length : 0;
       if (count) {
         count.textContent = String(n);
         if (count.classList) count.classList.toggle('zero', n === 0);
@@ -48,48 +51,56 @@
       if (inbox && inbox.classList) inbox.classList.toggle('zero', n === 0);
       last = n;
     }
-    observe(box, recount, { childList: true, subtree: true });
+    observe(all, recount, { childList: true, subtree: true });
     recount();
   })();
 
-  // ── The KPI snapshot (read-only, from the flow backend) ──
-  function loadAcctKpis() {
-    var state = $('kpiState');
-    var set = function (id, v) { var el = $(id); if (el) { el.textContent = v; if (el.classList) { el.classList.remove('ac-tick'); void el.offsetWidth; el.classList.add('ac-tick'); } } };
-    var tone = function (t) { if (!state) return; if (t) state.setAttribute('data-tone', t); else if (typeof state.removeAttribute === 'function') state.removeAttribute('data-tone'); };
-    if (typeof _flowConfigured !== 'function' || !_flowConfigured()) {
-      if (state) state.textContent = 'Flow backend not configured';
-      tone('bad');
-      return;
-    }
+  /* ── A432 — 4.2: the four key numbers under "Needs you" (read-only, from the flow backend) ──
+     Receivables outstanding (every open receivable), payables due this week (unpaid, due within seven days or past due),
+     payment requests waiting (submitted, not yet paid), cash collected this month (net of EWT; voided ones are left out
+     by the read). The old slab's sales, cost, profit and stock figures are on the reports page. */
+  function loadKeyNums() {
+    var set = function (id, v) { var el = $(id); if (el) el.textContent = v; };
+    if (typeof _flowConfigured !== 'function' || !_flowConfigured()) { set('kArSub', 'Flow backend not configured'); return; }
+    var today = typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10);
+    var wk = new Date(today + 'T00:00:00Z'); wk.setUTCDate(wk.getUTCDate() + 7); var week = wk.toISOString().slice(0, 10);
+    var month = today.slice(0, 7);
+    var day = function (v) { return typeof flowDate === 'function' ? (flowDate(v) || '') : String(v || '').slice(0, 10); };
+    var many = function (n, one, more) { return n + ' ' + (n === 1 ? one : more); };
     Promise.all([
-      fetchFlow('getInvoices').catch(function () { return { data: [] }; }),
-      fetchFlow('getAPAging').catch(function () { return { data: [] }; }),
-      fetchFlow('getInventory').catch(function () { return { data: [] }; }),
-      fetchFlow('getExpenses').catch(function () { return { data: [] }; }),
+      fetchFlow('getARAging').catch(function () { return null; }),
+      fetchFlow('getAPAging').catch(function () { return null; }),
+      fetchFlow('getPaymentRequests').catch(function () { return null; }),
+      fetchFlow('getCollections').catch(function () { return null; }),
     ]).then(function (r) {
-      var invoices = (r[0] && r[0].data) || [], aps = (r[1] && r[1].data) || [];
-      var items = (r[2] && r[2].data) || [], exps = (r[3] && r[3].data) || [];
-      var sales = invoices.reduce(function (s, v) { return s + flowNum(v.totalSales); }, 0);
-      var cogs = invoices.reduce(function (s, v) { return s + flowNum(v.totalCOGS); }, 0);
-      var gp = sales - cogs;
-      var apOut = aps.filter(function (a) { return (a.status || '').toLowerCase() !== 'paid'; })
-        .reduce(function (s, a) { return s + (flowNum(a.amountPHP) - flowNum(a.paidPHP)); }, 0);
-      var invVal = flowStockItems(items).reduce(function (s, i) { return s + flowNum(i.totalLanded); }, 0);   // real stocks only
-      var expTot = exps.reduce(function (s, e) { return s + flowNum(e.amount); }, 0);
-      var netProfit = gp - expTot;
-      set('kpiSales', flowMoney(sales, 'PHP'));
-      set('kpiCogs', flowMoney(cogs, 'PHP'));
-      set('kpiGp', flowMoney(gp, 'PHP'));
-      set('kpiGpMargin', sales > 0 ? (gp / sales * 100).toFixed(0) + '% margin on sales' : 'No sales invoiced yet');
-      set('kpiAp', flowMoney(apOut, 'PHP'));
-      set('kpiInv', flowMoney(invVal, 'PHP'));
-      set('kpiNet', flowMoney(netProfit, 'PHP'));
-      if (state) state.textContent = 'Live from the process flow';
-      tone('ok');
-    }).catch(function () { if (state) state.textContent = 'Unavailable'; tone('bad'); });
+      if (r[0]) {
+        var ar = ((r[0].data) || []).filter(function (a) { return !/^(paid|void)/i.test(String(a.status || '').trim()) && flowNum(a.outstanding) > 0.005; });
+        var late = ar.filter(function (a) { return day(a.dueDate) && day(a.dueDate) < today; });
+        set('kAr', flowMoney(ar.reduce(function (t, a) { return t + flowNum(a.outstanding); }, 0), 'PHP'));
+        set('kArSub', many(ar.length, 'receivable', 'receivables') + (late.length ? ', ' + late.length + ' past due' : ''));
+      } else set('kArSub', 'Could not load');
+      if (r[1]) {
+        var ap = ((r[1].data) || []).filter(function (a) { var d = day(a.dueDate); return String(a.status || '').toLowerCase() !== 'paid' && d && d <= week && flowNum(a.amountPHP) - flowNum(a.paidPHP) > 0.005; });
+        var apLate = ap.filter(function (a) { return day(a.dueDate) < today; });
+        set('kAp', flowMoney(ap.reduce(function (t, a) { return t + Math.max(0, flowNum(a.amountPHP) - flowNum(a.paidPHP)); }, 0), 'PHP'));
+        set('kApSub', many(ap.length, 'payable', 'payables') + (apLate.length ? ', ' + apLate.length + ' already past due' : ''));
+      } else set('kApSub', 'Could not load');
+      if (r[2]) {
+        var php = function (p) { return (typeof flowPrAmountCur === 'function' && flowPrAmountCur(p) !== 'PHP') ? flowNum(p.amountPHPEst) : flowNum(p.amount); };
+        var prs = ((r[2].data) || []).filter(function (p) { return /^pending|^approved$/i.test(String(p.status || '').trim()); });
+        var toPay = prs.filter(function (p) { return /^approved$/i.test(String(p.status || '').trim()); }).length;
+        set('kPr', flowMoney(prs.reduce(function (t, p) { return t + php(p); }, 0), 'PHP'));
+        set('kPrSub', many(prs.length, 'request', 'requests') + (toPay ? ', ' + toPay + ' approved to pay' : ''));
+      } else set('kPrSub', 'Could not load');
+      if (r[3]) {
+        var cols = ((r[3].data) || []).filter(function (c) { return day(c.date).slice(0, 7) === month; });
+        set('kCol', flowMoney(cols.reduce(function (t, c) { return t + (c.netCash != null ? flowNum(c.netCash) : flowNum(c.amount) - flowNum(c.ewt)); }, 0), 'PHP'));
+        set('kColSub', many(cols.length, 'payment', 'payments') + ', net of tax withheld');
+      } else set('kColSub', 'Could not load');
+    });
   }
-  ready(loadAcctKpis);
+  ready(loadKeyNums);
+
 
   // ── The document viewer the timeline opens by name ──
   function extractDriveFileId(url) {
@@ -143,7 +154,7 @@
         links.forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + en.target.id); });
       });
     }, { rootMargin: '-40% 0px -55% 0px', threshold: 0 });
-    ['inbox', 'modules', 'revenue', 'profit', 'shipments'].forEach(function (id) { var el = $(id); if (el) io.observe(el); });
+    ['inbox', 'keyNums', 'profit'].forEach(function (id) { var el = $(id); if (el) io.observe(el); });
   })();
 
   // ── The one load moment: when gross profit lands, or after 1.5 s ──
@@ -155,7 +166,7 @@
       document.body.classList.add('ac-load');
       later(function () { document.body.classList.remove('ac-load'); }, 2400);
     }
-    var k = $('kpiGp');
+    var k = $('kAr');
     observe(k, function () { if (/\d/.test(k.textContent || '')) { clearTimeout(timer); moment(); } }, { childList: true, characterData: true, subtree: true });
     ready(function () { timer = later(moment, 1500); });
   })();

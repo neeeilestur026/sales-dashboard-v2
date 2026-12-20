@@ -140,15 +140,19 @@ function render() {
   // A157: the period filter runs on Created At — AP due dates are mostly blank, so filtering on them
   // would silently hide most of the ledger.
   const rows = flowLedgerFilterPeriod(apData, 'createdAt', 'apYear', 'apMonth');
-  const { open, history } = flowLedgerSplit(rows, apIsOpen);
+  let { open, history } = flowLedgerSplit(rows, apIsOpen);
 
   /* A432 — 4.1: 25 a page, most overdue first; the totals row still covers every open payable of the period. */
   open.sort(apLateFirst);
+  /* A432 — 4.2: "N payables past due · Pay" on the accounting home opens this with ?late=1: only the late ones. */
+  const today = flowToday(), openAll = open;
+  if (apLateOnly) open = open.filter(r => flowDate(r.dueDate) && flowDate(r.dueDate) < today);
   const pg = hxPage('apOpen', open, 'render'), hp = hxPage('apHist', history, 'render');
   apShown = {}; pg.rows.concat(hp.rows).forEach(r => { apShown[String(r.apNo)] = r; });
-  const openTable = open.length
+  const lateNote = apLateOnly ? hxFilterNote('Showing only the ' + open.length + ' payable' + (open.length === 1 ? '' : 's') + ' past due (of ' + openAll.length + ' open).', 'apShowAllLate()') : '';   // A432
+  const openTable = lateNote + (open.length
     ? `<table class="flow-table flow-items hx-l-table">${apHead()}${flowLedgerGroupedBody(pg.rows, rowHtml, { due: r => r.dueDate, owed: r => Math.max(0, flowNum(r.amountPHP) - flowNum(r.paidPHP)), cols: AP_COLS, foot: apFoot(open) })}</table>${pg.pager}`
-    : '<p style="color:var(--text-muted,#64748b);">No open payables in this period.</p>';
+    : '<p style="color:var(--text-muted,#64748b);">No open payables in this period.</p>');
   const histTable = history.length
     ? `<table class="flow-table flow-items hx-l-table">${apHead()}<tbody>${hp.rows.map(rowHtml).join('')}</tbody></table>${hp.pager}` : '';
 
@@ -195,6 +199,8 @@ function apHead() {
     <th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead>`;
 }
 let apShown = {};   // A432 — the payables on screen, by AP No
+let apLateOnly = (typeof hxUrlFlag === 'function') && hxUrlFlag('late') === '1';   // A432 — from a home's "Needs you" line
+function apShowAllLate() { apLateOnly = false; if (typeof hxUrlDrop === 'function') hxUrlDrop('late'); if (typeof hxPageReset === 'function') hxPageReset('apOpen'); render(); }
 function apLateFirst(a, b) {
   const da = a.dueDate ? flowDate(a.dueDate) : '9999', db = b.dueDate ? flowDate(b.dueDate) : '9999';
   return da < db ? -1 : da > db ? 1 : String(b.apNo || '').localeCompare(String(a.apNo || ''), undefined, { numeric: true });

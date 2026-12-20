@@ -20,6 +20,15 @@
       : row.submittedAt ? '<span class="ok">4:30 report submitted ' + esc(clock(row.submittedAt)) + '</span>'
       : '<span class="' + (late ? 'due' : '') + '">Saved ' + esc(clock(row.updatedAt)) + ' — 4:30 report ' + (late ? 'due now' : 'due at 4:30') + '</span>';
     el.style.display = '';
+    /* A432 — 4.2: on the accounting home this is one line in "Needs you" (nothing once today's report is submitted). */
+    if (el.dataset && el.dataset.line === '1') {
+      if (row && row.submittedAt) { el.innerHTML = ''; el.style.display = 'none'; return; }
+      const tone = row && late ? 'urgent' : 'info';
+      el.innerHTML = '<a href="my-daily-report.html" class="fa-row" data-tone="' + tone + '"><span class="fa-ico" data-tone="' + tone + '">' + (typeof _flowActionIconSvg === 'function' ? _flowActionIconSvg('report') : '') + '</span>' +
+        '<span class="fa-text">' + (kind === 'sales' ? 'Daily report' : 'New daily report') + ': ' + (!row ? 'not started today' : 'saved ' + esc(clock(row.updatedAt)) + ', the 4:30 report is ' + (late ? 'due now' : 'due at 4:30')) + '</span>' +
+        '<span class="fa-verb">' + (row ? 'Open' : 'Start today') + '</span></a>';
+      return;
+    }
     el.innerHTML = '<div class="hx-ndr-row"><div class="hx-ndr-t"><b>' + (kind === 'sales' ? 'Daily report' : 'New daily report') + '</b>' + status + '</div>' +
       '<a class="btn btn-sm ' + (row && row.submittedAt ? 'btn-secondary' : 'btn-primary') + '" href="my-daily-report.html">' + (row ? 'Open' : 'Start today') + '</a></div>';
   }

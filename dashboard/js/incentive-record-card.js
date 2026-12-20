@@ -55,6 +55,21 @@
     const undo = res.data.filter(r => String(r.status || '') === 'Voided' && r.expNo);
     if (!pending.length && !undo.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
     const total = pending.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+    /* A432 — 4.2: on the accounting home these are lines in "Needs you": who, the amount, and Record (the Expense form
+       arrives filled in). Five at most, then one line for the rest. */
+    if (el.dataset && el.dataset.line === '1') {
+      const ico = (k) => (typeof _flowActionIconSvg === 'function' ? _flowActionIconSvg(k) : '');
+      const line = (r) => `<a href="flow-expenses.html?incentive=${encodeURIComponent(r.incentiveId)}" class="fa-row" data-tone="warn"><span class="fa-ico" data-tone="warn">${ico('report')}</span>` +
+        `<span class="fa-text">Incentive to record in Expenses: ${esc(r.employee)} (${esc(r.category || 'Incentive')}, ${esc(cutLabel(r.period))})</span><span class="fa-amt">${peso(r.amount)}</span><span class="fa-verb">Record</span></a>`;
+      const rest = pending.slice(5);
+      el.innerHTML = pending.slice(0, 5).map(line).join('') +
+        (rest.length ? `<a href="flow-expenses.html?incentive=${encodeURIComponent(rest[0].incentiveId)}" class="fa-row" data-tone="warn"><span class="fa-ico" data-tone="warn">${ico('report')}</span>` +
+          `<span class="fa-text">${rest.length} more incentive${rest.length === 1 ? '' : 's'} to record</span><span class="fa-amt">${peso(rest.reduce((t, r) => t + (Number(r.amount) || 0), 0))}</span><span class="fa-verb">Record</span></a>` : '') +
+        undo.map(r => `<a href="flow-expenses.html" class="fa-row" data-tone="urgent"><span class="fa-ico" data-tone="urgent">${ico('urgent')}</span>` +
+          `<span class="fa-text">${esc(r.employee)}'s incentive was voided after it was recorded: ${esc(r.expNo)} should be removed (the director or admin can)</span><span class="fa-amt">${peso(r.amount)}</span><span class="fa-verb">Open</span></a>`).join('');
+      el.style.display = '';
+      return;
+    }
     el.innerHTML = `<div class="hx-head"><h2>Incentives to record</h2>
         <span class="hx-meta">Paid outside payroll${pending.length ? ` — ${pending.length} to put in Expenses, ${peso(total)}` : ''}</span></div>
       <ul class="ir-list">${pending.map(rowHtml).join('')}${undo.map(voidHtml).join('')}</ul>`;

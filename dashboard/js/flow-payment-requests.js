@@ -581,6 +581,8 @@ function prStageOf(r) {
   if (st === 'pending admin' || st === 'pending accounting') return 'admin';
   return 'draft';
 }
+/* A432 — 4.2: a home's line opens the queue at its stage (?stage=pay); once, then the remembered choice is that stage. */
+(function () { try { const s = (typeof hxUrlFlag === 'function') ? hxUrlFlag('stage') : ''; if (s && PR_STAGES.some(x => x[0] === s)) { localStorage.setItem('prStage', s); if (typeof hxUrlDrop === 'function') hxUrlDrop('stage'); } } catch (e) {} })();
 function prStageGet() { try { const s = localStorage.getItem('prStage'); return s && (s === 'all' || PR_STAGES.some(x => x[0] === s)) ? s : 'all'; } catch (e) { return 'all'; } }
 function prStageSet(s) { try { localStorage.setItem('prStage', s); } catch (e) {} if (typeof hxPageReset === 'function') hxPageReset('prOpen'); renderPRs(); }
 let prShown = {};

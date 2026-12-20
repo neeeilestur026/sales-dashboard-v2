@@ -1532,7 +1532,7 @@ async function flowComputeActions(session) {
   const role = String(session.role || '').toLowerCase();
   if (role === 'warehouse') return items;   // A316 — the scanner has no quotation or pricing nudges
   // A289 — tone, not colour: urgent | warn | info | ok. The stylesheet paints [data-tone].
-  const add = (icon, tone, text, link, amt) => items.push({ icon, tone, text, link, amt });   // A336: amt (PHP) is shown by the Ledger look only
+  const add = (icon, tone, text, link, amt, act) => items.push({ icon, tone, text, link, amt, act });   // A336: amt (PHP); A432: act, the one button on a home's "Needs you" line
   const isMgmt = role === 'management', isDir = role === 'director';
   const isAdmin = role === 'admin', isAcct = role === 'accounting', isSales = role === 'sales';
   /* A280 — the quotation/PR nudges belong to whoever RAISES them, which is now sales and lead-gen.
@@ -1638,7 +1638,7 @@ async function flowComputeActions(session) {
   if (isMgmt || isDir) {
     jobs.push(fetchFlow('getPurchaseOrders').then(r => {
       const n = ((r && r.data) || []).filter(p => p.status === 'Pending Management').length;
-      if (n) add('report', 'warn', n + ' purchase order(s) awaiting your approval', 'flow-purchase-orders.html');
+      if (n) add('report', 'warn', n + ' purchase order(s) awaiting your approval', 'flow-purchase-orders.html?status=Pending%20Management', null, 'Approve');
     }).catch(() => {}));
   }
   // Management: pricing requests waiting for final prices (previously unsurfaced on any home).
@@ -1734,12 +1734,16 @@ async function flowComputeActions(session) {
       const prs = (r && r.data) || [];
       // A158: counted per TYPE, because the two types live on different pages — a director sent to
       // flow-payment-requests.html for an Other-type request lands on a page that filters it out.
-      const waiting = { PO: 0, Other: 0 }, toPay = { PO: 0, Other: 0 };
+      const waiting = { PO: 0, Other: 0 }, toPay = { PO: 0, Other: 0 }, wAmt = { PO: 0, Other: 0 }, pAmt = { PO: 0, Other: 0 };
+      /* A432 — the pesos on each line: a foreign request counts its peso estimate (as the list's totals do) */
+      const php = p => (typeof flowPrAmountCur === 'function' && flowPrAmountCur(p) !== 'PHP') ? (+p.amountPHPEst || 0) : (+p.amount || 0);
       prs.forEach(p => {
         const s = p.status, t = (String(p.type) === 'Other') ? 'Other' : 'PO';
+        const w0 = waiting[t];
         if (isAdmin && (s === 'Pending Admin' || s === 'Pending Accounting')) waiting[t]++;
         else if (isMgmt && (s === 'Pending Management' || (s === 'Pending Final' && !p.mgmtApprovedBy))) waiting[t]++;
         else if (isDir && (s === 'Pending Director' || (s === 'Pending Final' && !p.dirApprovedBy))) waiting[t]++;
+        if (waiting[t] > w0) wAmt[t] += php(p);
         // Approved but not yet paid — owned by whoever executes that payment method.
         if (s === 'Approved') {
           // A224: one shared owner rule (flow-api.js) instead of a fourth copy of the method list.
@@ -1749,14 +1753,15 @@ async function flowComputeActions(session) {
             ? flowPayOwns(p.paymentMethod, role)
             : (String(p.paymentMethod || '').trim().toLowerCase() === 'telegraphic transfer'
                 ? (isAcct || isAdmin) : isDir);
-          if (owns) toPay[t]++;
+          if (owns) { toPay[t]++; pAmt[t] += php(p); }
         }
       });
       const page = t => t === 'Other' ? 'flow-other-payables.html' : 'flow-payment-requests.html';
       const label = t => t === 'Other' ? 'other payable' : 'payment request';
       ['PO', 'Other'].forEach(t => {
-        if (waiting[t]) add('report', 'warn', waiting[t] + ' ' + label(t) + '(s) awaiting your approval', page(t));
-        if (toPay[t]) add('urgent', 'urgent', toPay[t] + ' approved ' + label(t) + '(s) to pay + attach proof', page(t));
+        const stage = isAdmin ? 'admin' : isMgmt ? 'mgmt' : isDir ? 'dir' : '';
+        if (waiting[t]) add('report', 'warn', waiting[t] + ' ' + label(t) + '(s) awaiting your approval', page(t) + (t === 'PO' && stage ? '?stage=' + stage : ''), wAmt[t], 'Approve');
+        if (toPay[t]) add('urgent', 'urgent', toPay[t] + ' approved ' + label(t) + '(s) to pay + attach proof', page(t) + (t === 'PO' ? '?stage=pay' : ''), pAmt[t], 'Pay');
       });
     }).catch(() => {}));
   }
@@ -1764,11 +1769,11 @@ async function flowComputeActions(session) {
   if (isAcct || isAdmin) {
     jobs.push(fetchFlow('getAPAging').then(r => {
       const due = ((r && r.data) || []).filter(a => String(a.status || '').toLowerCase() !== 'paid' && _pastDue(a.dueDate)), n = due.length;
-      if (n) add('urgent', 'urgent', n + ' payable(s) past due', 'flow-ap-aging.html', due.reduce((t, a) => t + Math.max(0, (+a.amountPHP || 0) - (+a.paidPHP || 0)), 0));
+      if (n) add('urgent', 'urgent', n + ' payable(s) past due', 'flow-ap-aging.html?late=1', due.reduce((t, a) => t + Math.max(0, (+a.amountPHP || 0) - (+a.paidPHP || 0)), 0), 'Pay');
     }).catch(() => {}));
     jobs.push(fetchFlow('getARAging').then(r => {
       const due = ((r && r.data) || []).filter(a => String(a.status || '').toLowerCase() !== 'paid' && _pastDue(a.dueDate)), n = due.length;
-      if (n) add('urgent', 'urgent', n + ' receivable(s) past due — collect', 'flow-ar-aging.html', due.reduce((t, a) => t + Math.max(0, +a.outstanding || 0), 0));
+      if (n) add('urgent', 'urgent', n + ' receivable(s) past due — collect', 'flow-ar-aging.html?late=1', due.reduce((t, a) => t + Math.max(0, +a.outstanding || 0), 0), 'Collect');
     }).catch(() => {}));
     /* A323 — money the director collected on his phone, waiting for accounting or admin to say they
        have it. A secured read; it simply fails (and adds nothing) until FlowAPI 164 is pasted. */
@@ -1777,7 +1782,8 @@ async function flowComputeActions(session) {
       if (!it.length) return;
       const who = Array.from(new Set(it.map(x => String(x.by || '').split(' ')[0]).filter(Boolean)));
       const by = who.length === 1 ? (typeof hxEsc === 'function' ? hxEsc(who[0]) : '') : 'the field';
-      add('report', 'ok', it.length + ' collection' + (it.length === 1 ? '' : 's') + ' recorded by ' + by + ' — acknowledge', 'flow-collections.html#field');
+      add('report', 'ok', it.length + ' collection' + (it.length === 1 ? '' : 's') + ' recorded by ' + by + ' — acknowledge', 'flow-collections.html#field',
+        it.reduce((t, x) => t + (+x.amount || 0), 0), 'Acknowledge');
     }).catch(() => {}));
   }
   /* A338 — requests from hiescorp.com waiting in the inbox. COUNTS ONLY: a visitor's name or company
@@ -1805,17 +1811,17 @@ async function flowComputeActions(session) {
          Delivered, 92% were over 60 days old and NONE were actionable — the single largest entry in
          her Action Center, and pure noise. An order that is delivered or closed will never need a
          PO, and one nobody has touched in two months is history, not a task. */
-      const noPO = ((so && so.data) || []).filter(s =>
-        !hasPO[String(s.soNo)] && _actionable(s.status) && !_stale(s.date, 60)).length;
-      if (noPO) add('report', 'warn', noPO + ' sales order(s) with no purchase order yet', 'flow-purchase-orders.html');
+      const noPOs = ((so && so.data) || []).filter(s =>
+        !hasPO[String(s.soNo)] && _actionable(s.status) && !_stale(s.date, 60)), noPO = noPOs.length;
+      if (noPO) add('report', 'warn', noPO + ' sales order(s) with no purchase order yet', 'flow-purchase-orders.html', noPOs.reduce((t, s) => t + (+s.total || 0), 0), 'Raise PO');
       // A171: same treatment — a PO raised a year ago and never received is not this week's work.
       const notRc = ((po && po.data) || []).filter(p =>
         (p.status === 'Approved' || p.status === 'Sent') && !received[String(p.poNo)] && !_stale(p.date, 120)).length;
-      if (notRc) add('report', 'warn', notRc + ' purchase order(s) not received yet', 'flow-receiving.html');
+      if (notRc) add('report', 'warn', notRc + ' purchase order(s) not received yet', 'flow-receiving.html', null, 'Receive');
       // A151: received but not yet invoiced — the SO is sitting between delivery and billing.
-      const delNotInv = ((so && so.data) || []).filter(s =>
-        rcSO[String(s.soNo)] && !invSO[String(s.soNo)] && !_stale(s.date, 120)).length;
-      if (delNotInv) add('report', 'warn', delNotInv + ' received order(s) not yet invoiced', 'flow-lifecycle.html');
+      const delNotInvs = ((so && so.data) || []).filter(s =>
+        rcSO[String(s.soNo)] && !invSO[String(s.soNo)] && !_stale(s.date, 120)), delNotInv = delNotInvs.length;
+      if (delNotInv) add('report', 'warn', delNotInv + ' received order(s) not yet invoiced', 'flow-lifecycle.html', delNotInvs.reduce((t, s) => t + (+s.total || 0), 0), 'Invoice');
     }).catch(() => {}));
   }
   // Sales: my returned pricing requests, my approved/rejected quotations, my sent quotes with no SO.
@@ -1976,7 +1982,7 @@ function flowRefreshActions(stripId) {
   if (stripId && document.getElementById(stripId)) flowActionsStrip(stripId);
 }
 
-async function flowActionsStrip(containerId) {
+async function flowActionsStrip(containerId, opts) {
   const el = document.getElementById(containerId);
   if (!el) return;
   const session = getSession();
@@ -1987,6 +1993,16 @@ async function flowActionsStrip(containerId) {
   if (document.getElementById('hxBoard')) items = items.filter(n => n.link !== 'bulletin.html');   // A390 — the board above already says so
   if (!items.length) {
     el.innerHTML = '<div class="fa-empty">You\'re all caught up — nothing needs your action right now.</div>';
+    return;
+  }
+  /* A432 — 4.2: on a home that asks for it (accounting first), each line is a count, an amount and one button that opens
+     the list already filtered: "10 receivables past due · ₱1,734,452.48 · Collect". The row stays one link. */
+  if (opts && opts.rich) {
+    const peso = v => '₱' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const tail = n => (window.hxSkinOn && typeof ledgerTaskTail === 'function') ? ledgerTaskTail(n)
+      : (Number(n.amt) > 0 ? `<span class="fa-amt">${peso(n.amt)}</span>` : '') + `<span class="fa-verb">${hxEsc(n.act || 'Open')}</span>`;
+    el.innerHTML = `<div class="fa-list fa-rich">${items.map(n => `
+    <a href="${n.link}" class="fa-row" data-tone="${n.tone || 'neutral'}"><span class="fa-ico" data-tone="${n.tone || 'neutral'}">${_flowActionIconSvg(n.icon)}</span><span class="fa-text">${n.text}</span>${tail(n)}</a>`).join('')}</div>`;
     return;
   }
   // A289 — classed rows on a tone; the stylesheet paints them, so every page and both themes agree.

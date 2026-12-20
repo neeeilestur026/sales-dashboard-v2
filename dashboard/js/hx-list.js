@@ -28,10 +28,7 @@
 const HX_LIST_PAGE = 25;
 const _hxL = {};   // id -> { cfg, f (the filter), shown (the rows on screen) }
 
-function _hxlEsc(s) {
-  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
+function _hxlEsc(s) { return hxEsc(s); }   // the one escape (api.js); tests/flow/no-duplicates.js keeps it single
 function _hxlDay(v) {
   if (!v) return '';
   if (typeof flowDate === 'function') { try { const d = flowDate(v); if (/^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10); } catch (e) {} }
@@ -240,6 +237,15 @@ function hxListOpen(id, i) {
 /* A432 — paging for the pages that keep their own table (the aging lists: grouped by lateness, totals under them).
    hxPage('arOpen', rows, 'render') → { rows: this page's slice, pager: '1 to 25 of N' + Previous/Next }. The page is kept
    for the page's life; a pager button sets it and calls the page's own draw function by name. */
+/* A432 — 4.2: a home's "Needs you" line opens a list already filtered (?late=1, ?stage=pay). Read once from the address;
+   the list says what it is showing, with "Show all" to drop it. */
+function hxUrlFlag(name) { try { return new URLSearchParams(location.search || '').get(name) || ''; } catch (e) { return ''; } }
+function hxFilterNote(text, clearCall) {
+  return `<div class="hx-l-fnote" role="status"><span>${text}</span> <button type="button" class="link-btn" onclick="${clearCall}">Show all</button></div>`;
+}
+function hxUrlDrop(name) {
+  try { const u = new URL(location.href); u.searchParams.delete(name); history.replaceState(null, '', u.pathname + (u.search || '') + (u.hash || '')); } catch (e) {}
+}
 const _hxPages = {};
 function hxPage(key, rows, redraw) {
   const n = (rows || []).length, pages = Math.max(1, Math.ceil(n / HX_LIST_PAGE));

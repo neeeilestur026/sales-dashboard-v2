@@ -35,26 +35,10 @@
           </button>
         </div>
 
-        <!-- The slab: gross profit and the six figures the page script reads from the process flow -->
-        <section class="hx-slab" id="spot">
-          <div class="cap"><span class="l">Gross profit</span><span class="tag" id="kpiState">Loading…</span></div>
-          <div class="v" id="kpiGp">—</div>
-          <div class="sub" id="kpiGpMargin">—</div>
-          <dl class="hx-facts">
-            <div><dt>Total sales</dt><dd id="kpiSales">—</dd></div>
-            <div><dt>Cost of goods sold</dt><dd id="kpiCogs">—</dd></div>
-            <div><dt>Payables outstanding</dt><dd id="kpiAp">—</dd></div>
-            <div><dt>Inventory on hand</dt><dd id="kpiInv">—</dd></div>
-            <div class="wide"><dt>Net profit</dt><dd class="accent" id="kpiNet">—</dd></div>
-          </dl>
-        </section>
-
         <nav class="hx-rail-nav" aria-label="On this page">
           <a href="#inbox">Needs you <span class="hx-count" id="inboxCount">0</span></a>
-          <a href="#modules">Modules</a>
-          <a href="#revenue">Revenue</a>
+          <a href="#keyNums">Key numbers</a>
           <a href="#profit">Profit</a>
-          <a href="#shipments">Shipments</a>
         </nav>
       </aside>
 
@@ -63,125 +47,37 @@
         <header class="hx-mast">
           <div>
             <h1 id="greeting">Good morning!</h1>
-            <p id="todayLabel">Accounting hub — process flow, financials and monitoring.</p>
+            <p id="todayLabel">Accounting — what needs you today.</p>
           </div>
           <div class="hx-actions">
-            <a href="flow-accounting.html" class="btn btn-primary">Accounting overview</a>
+            <a href="flow-accounting.html" class="btn btn-primary">Reports</a>
+            <a href="flow-shipments.html" class="btn">Shipments</a>
             <a href="flow-ledger.html" class="btn">General ledger</a>
-            <a href="accounting-billing.html" class="btn">Billing</a>
           </div>
         </header>
 
-        <!-- A146: what needs you — the unified action center, mounted by accounting-home-page.js -->
+        <!-- A432 — 4.2: "Needs you" first: each line a count, an amount and one button to the list already filtered.
+             The incentives to record and the new daily report are lines here too (data-line: the cards draw one row). -->
         <section class="hx-glass" id="inbox">
-          <div class="hx-head"><h2>Needs you</h2><span class="hx-meta">Payment requests to release, payables due, follow-ups across the flow.</span></div>
+          <div class="hx-head"><h2>Needs you</h2><span class="hx-meta">What to do today, most urgent first.</span></div>
           <div id="flowActionCenter"></div>
+          <div class="fa-list fa-rich fa-extra" id="incRecordCard" data-line="1" style="display:none;"></div>
+          <div class="fa-list fa-rich fa-extra" id="newDailyReport" data-line="1" style="display:none;"></div>
         </section>
 
-        <!-- A417: incentives paid outside payroll, waiting to be recorded in Expenses (js/incentive-record-card.js) -->
-        <section class="hx-glass" id="incRecordCard" style="display:none;"></section>
+        <!-- A432 — the four numbers accounting watches; each opens its list (js/accounting-home-page.js) -->
+        <section class="ac-keys" id="keyNums" aria-label="Key numbers">
+          <a class="ac-key" href="flow-ar-aging.html"><span class="l">Receivables outstanding</span><b id="kAr">—</b><span class="s" id="kArSub">&nbsp;</span></a>
+          <a class="ac-key" href="flow-ap-aging.html"><span class="l">Payables due this week</span><b id="kAp">—</b><span class="s" id="kApSub">&nbsp;</span></a>
+          <a class="ac-key" href="flow-payment-requests.html"><span class="l">Payment requests waiting</span><b id="kPr">—</b><span class="s" id="kPrSub">&nbsp;</span></a>
+          <a class="ac-key" href="flow-collections.html"><span class="l">Cash collected this month</span><b id="kCol">—</b><span class="s" id="kColSub">&nbsp;</span></a>
+        </section>
 
         <!-- A275: shown only when the accountant has a salary deduction (js/salary-deduction-card.js) -->
         <section class="hx-glass" id="myDeductionCard" style="display:none;"></section>
-        <!-- A363: the new daily report — where today stands, and the way in (js/new-daily-report-card.js) -->
-        <section class="hx-glass hx-ndr" id="newDailyReport" style="display:none;"></section>
 
         <!-- A312: the payslips the director released to this login (js/my-payslip-card.js) -->
         <section class="hx-glass" id="myPayslipCard" style="display:none;"></section>
-
-        <!-- The process-flow modules -->
-        <section class="hx-glass" id="modules">
-          <div class="hx-head"><h2>Process flow modules</h2><span class="hx-meta">Open one to work in it.</span></div>
-          <div class="ac-modules" id="appGrid">
-            <a href="flow-accounting.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
-                <div><h3 class="acard-title">Accounting</h3><p class="acard-desc">Per-order consolidated view</p></div>
-              </div>
-              <div class="acard-stat">The full story of every sales order</div>
-            </a>
-            <a href="flow-inventory.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></span>
-                <div><h3 class="acard-title">Inventory</h3><p class="acard-desc">Costed stock and landed cost</p></div>
-              </div>
-              <div class="acard-stat">Item master and balances</div>
-            </a>
-            <a href="flow-quotations.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
-                <div><h3 class="acard-title">Quotations</h3><p class="acard-desc">Quote items from inventory</p></div>
-              </div>
-              <div class="acard-stat">Branded PDFs</div>
-            </a>
-            <a href="flow-sales-orders.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
-                <div><h3 class="acard-title">Sales orders</h3><p class="acard-desc">Load and edit quotations</p></div>
-              </div>
-              <div class="acard-stat">Confirmed customer orders</div>
-            </a>
-            <a href="flow-purchase-orders.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span>
-                <div><h3 class="acard-title">Purchase orders</h3><p class="acard-desc">From a sales order, with the payable</p></div>
-              </div>
-              <div class="acard-stat">Supplier procurement</div>
-            </a>
-            <a href="flow-ap-aging.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
-                <div><h3 class="acard-title">AP aging</h3><p class="acard-desc">Payables and payments</p></div>
-              </div>
-              <div class="acard-stat">Track what you owe</div>
-            </a>
-            <a href="flow-receiving.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/></svg></span>
-                <div><h3 class="acard-title">Receiving</h3><p class="acard-desc">Landed cost into inventory</p></div>
-              </div>
-              <div class="acard-stat">Materials received</div>
-            </a>
-            <a href="flow-invoices.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
-                <div><h3 class="acard-title">Invoices</h3><p class="acard-desc">Issue and record the cost of goods</p></div>
-              </div>
-              <div class="acard-stat">Materials issuance</div>
-            </a>
-            <a href="flow-ledger.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-ink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-                <div><h3 class="acard-title">General ledger</h3><p class="acard-desc">Journals and trial balance</p></div>
-              </div>
-              <div class="acard-stat">Double-entry postings</div>
-            </a>
-            <a href="accounting-billing.html" class="acard">
-              <div class="acard-top">
-                <span class="acard-icon t-ink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
-                <div><h3 class="acard-title">Billing</h3><p class="acard-desc">Payment slips and vouchers</p></div>
-              </div>
-              <div class="acard-stat">Approved payment requests</div>
-            </a>
-          </div>
-        </section>
-
-        <!-- Monthly revenue beside the latest shipments -->
-        <div class="ac-pair">
-          <section class="hx-glass" id="revenue">
-            <div class="hx-head"><h2>Revenue and net profit, <span id="acctRevYear">FY</span></h2></div>
-            <div class="hx-scroll">
-              <table>
-                <thead><tr><th>Month</th><th class="n">Revenue</th><th class="n">Cost of goods</th><th class="n">Net</th></tr></thead>
-                <tbody id="acctRevBody"><tr><td colspan="4" class="hx-empty">Loading…</td></tr></tbody>
-              </table>
-            </div>
-          </section>
-          <section class="hx-glass" id="recent">
-            <div class="hx-head"><h2>Recent shipments</h2></div>
-            <div id="acctSmRecent"><div class="hx-empty">Loading shipments…</div></div>
-          </section>
-        </div>
 
         <!-- Revenue & Net Profit report (per Sales Order, Month/Year) -->
         <section class="pnl-card" id="profit">
@@ -196,51 +92,15 @@
             </div>
           </div>
           <div class="pnl-tiles" id="pnlTotals"></div>
-          <div id="pnlBody"><div class="pnl-empty">Loading…</div></div>
+          <details class="ac-more"><summary>By month and sales order</summary>
+            <div id="pnlBody"><div class="pnl-empty">Loading…</div></div>
+          </details>
+          <p class="ac-more-link"><a href="flow-accounting.html">All reports</a></p>
         </section>
 
-        <!-- Shipment monitoring, read-only; the header collapses the body -->
-        <section class="hx-glass" id="shipments">
-          <div class="hx-head">
-            <h2>Shipment monitoring</h2>
-            <span class="hx-meta" id="acctSmSummary">Loading…</span>
-            <div class="hx-actions">
-              <button type="button" class="btn btn-sm btn-ghost" id="acctSmToggle" aria-expanded="true" aria-controls="acctSmBody" onclick="acctSmToggleSection(this)">
-                <svg id="acctSmChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-            </div>
-          </div>
-          <div id="acctSmBody">
-            <div class="sm-filters">
-              <span class="lbl">Show</span>
-              <button type="button" class="sm-filter-btn active" onclick="acctSmFilter('All',this)">All</button>
-              <button type="button" class="sm-filter-btn" onclick="acctSmFilter('Pending',this)">Pending</button>
-              <button type="button" class="sm-filter-btn" onclick="acctSmFilter('In Transit',this)">In Transit</button>
-              <button type="button" class="sm-filter-btn" onclick="acctSmFilter('Arrived',this)">Arrived</button>
-              <button type="button" class="sm-filter-btn" onclick="acctSmFilter('Delivered',this)">Delivered</button>
-            </div>
-            <div id="acctSmContainer"><div class="hx-empty">Loading shipments…</div></div>
-          </div>
-        </section>
       </div>
     </div>
   </main>
-
-  <!-- Shipment lifecycle timeline (read-only) — accounting-home.js renders the ribbon and the stage list into the two hosts -->
-  <div id="acctSmOverlay" class="sm-overlay sm-tl" style="display:none;" onclick="if(event.target===this)acctSmClose()">
-    <div class="sm-dialog sm-dialog-tl">
-      <div class="sm-dialog-head">
-        <div>
-          <div class="sm-kicker">Shipment lifecycle timeline</div>
-          <div class="sm-dialog-title" id="acctSmTlHeader">—</div>
-          <div class="sm-dialog-sub"><span id="acctSmTlSubtitle">—</span><span id="acctSmTlStatusBadge"></span></div>
-        </div>
-        <button type="button" class="sm-x" onclick="acctSmClose()" aria-label="Close">×</button>
-      </div>
-      <div id="acctSmTlRibbon" class="sm-tl-ribbon-host"><div class="sm-tl-ribbon-ph"></div></div>
-      <div id="acctSmTlContent" class="sm-tl-content"><div class="sm-loading">Loading…</div></div>
-    </div>
-  </div>
 
   <!-- Document viewer — accounting-home-page.js fills the body and shows it with display:flex -->
   <div id="acctDocViewerOverlay" class="sm-overlay sm-pdf" style="display:none;" onclick="if(event.target===this)acctCloseDocViewer()">

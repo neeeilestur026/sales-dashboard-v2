@@ -105,13 +105,25 @@
     var page = (location.pathname.split('/').pop() || 'index.html');
     if (page !== (HOMES[s.role] || 'dashboard.html')) return;
     try { if (Date.now() - (parseInt(localStorage.getItem(OFF_KEY), 10) || 0) < OFF_MS) return; } catch (e) { /* private window: just ask */ }
-    var h = HOST[hostFor(page)], col = document.querySelector(h[0]), after = col && col.querySelector(h[1]);
+    /* A432 — 4.2: on the accounting home the board comes after "Needs you" and the key numbers, and with nothing new it
+       is one thin line (the other homes follow once Neil has seen this one). */
+    var thin = page === 'accounting-home.html';
+    var h = HOST[hostFor(page)], col = document.querySelector(h[0]), after = col && col.querySelector(thin ? '#keyNums' : h[1]);
     if (!col || document.getElementById('hxBoard')) return;
     var sec = document.createElement('section');
     sec.id = 'hxBoard'; sec.className = h[2] + ' bb-card'; sec.setAttribute('aria-labelledby', 'bbH'); sec.hidden = true;
     if (after && after.parentNode === col) col.insertBefore(sec, after.nextSibling); else col.insertBefore(sec, col.firstChild);
     var draw = function (r) {
       var mine = (r.items || []).filter(function (it) { return it.pinned || !it.gotIt; }), all = (r.items || []).length;
+      if (thin && !mine.length) {
+        sec.className = 'bb-thin'; sec.removeAttribute('aria-labelledby'); sec.setAttribute('aria-label', 'Bulletin board');
+        sec.innerHTML = '<p class="bb-quiet">' + (all ? 'Nothing new on the bulletin board.' : 'Nothing on the bulletin board yet.') +
+          ' <a class="bb-all" href="bulletin.html">See all' + (all ? ' (' + all + ')' : '') + '</a>' +
+          (r.may && r.may.write ? ' · <a class="bb-new" href="bulletin.html?new=1">New</a>' : '') + '</p>';
+        sec.hidden = false;
+        return;
+      }
+      sec.className = h[2] + ' bb-card'; if (thin) { sec.removeAttribute('aria-label'); sec.setAttribute('aria-labelledby', 'bbH'); }
       sec.innerHTML = '<header class="bb-head"><h2 id="bbH">Bulletin board</h2><div class="bb-acts">' +
         (r.may && r.may.write ? '<a class="bb-new" href="bulletin.html?new=1">New</a>' : '') +
         '<a class="bb-all" href="bulletin.html">See all' + (all ? ' (' + all + ')' : '') + '</a></div></header>' +

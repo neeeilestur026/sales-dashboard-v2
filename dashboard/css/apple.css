@@ -365,4 +365,15 @@ html[data-skin="ledger"][data-look="apple"][data-motion="off"] .a-side { transit
     html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .l { order: 2; font-size: 12px; font-weight: 500; color: var(--hx-ink-3); }
     html[data-skin="ledger"][data-look="apple"] body.flow-screen .kpi-row.o2c-top > .kpi .v { order: 1; margin: 0; font-size: 15px; line-height: 1.3; color: var(--hx-ink); }
   }
+
+  /* A432 — the accounting home's four key numbers on the Apple look: grouped tiles, the figure in the display face */
+  html[data-skin="ledger"][data-look="apple"] body.ac .ac-key { border: 0; border-radius: var(--l-r-panel); background: var(--l-panel); box-shadow: var(--l-p-shadow); }
+  html[data-skin="ledger"][data-look="apple"] body.ac .ac-key:hover { background: var(--a-fill-2); }
+  html[data-skin="ledger"][data-look="apple"] body.ac .ac-key .l { font: 500 13px/1.3 var(--l-sans); color: var(--l-ink-3); }
+  html[data-skin="ledger"][data-look="apple"] body.ac .ac-key b { font: 600 22px/1.15 var(--l-sans); letter-spacing: -0.02em; color: var(--l-ink); }
+  html[data-skin="ledger"][data-look="apple"] body.ac .ac-key .s { font: 400 12.5px/1.35 var(--l-sans); color: var(--l-ink-2); }
+  @media (max-width: 560px) { html[data-skin="ledger"][data-look="apple"] body.ac .ac-key { padding: 12px 14px; } html[data-skin="ledger"][data-look="apple"] body.ac .ac-key b { font-size: 17px; } }
+  html[data-skin="ledger"][data-look="apple"] body.ac #inbox .fa-extra .fa-row::before { content: ""; position: absolute; top: 0; left: 58px; right: 0; height: 1px; background: var(--a-sep-2); }
+  html[data-skin="ledger"][data-look="apple"] body.ac #inbox .fa-extra { margin-top: 0; }
+  html[data-skin="ledger"][data-look="apple"] body.ac .ac-more > summary, html[data-skin="ledger"][data-look="apple"] body.ac .ac-more-link a { color: var(--l-accent); font-family: var(--l-sans); }
 }

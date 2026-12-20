@@ -131,7 +131,7 @@ sec('3 · the shared scripts');
   const A = read('js/auth.js'), X = read('js/flow-api.js'), TH = read('js/theme.js');
   ok('auth.js renders the bell, badge and dropdown with classes, and the theme toggle', /class="notif-badge" id="notifBadge" style="display:none;"/.test(A) && /class="notif-dropdown" id="notifDropdown" style="display:none;"/.test(A) && /class="theme-toggle nav-theme" id="navThemeToggle"/.test(A));
   ok('  the action strip is classed rows on a tone', /class="fa-row" data-tone=/.test(A) && /class="fa-empty"/.test(A) && !/>→</.test(A));
-  ok('  action items carry a tone, never a hex colour', /const add = \(icon, tone, text, link(, amt)?\)/.test(A) && !/add\('\w+', '#/.test(A) && !/#ef4444/.test(A));
+  ok('  action items carry a tone, never a hex colour', /const add = \(icon, tone, text, link(, amt(, act)?)?\)/.test(A) && !/add\('\w+', '#/.test(A) && !/#ef4444/.test(A));
   ok('  the navbar labels the commission pages "SOON" still (commission-hold.js pins them)', /Commission Requests/.test(A) && /flowSoonTag\(\)/.test(A));
   /* A407 — the retired sales pages are stubs: no inline script, theme.js first, styles.css only, and js/page-moved.js
      with the page they moved to (report.html carrying a ?date= day over). */
