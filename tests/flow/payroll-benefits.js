@@ -166,7 +166,7 @@ ok('a save with none of the new params (older callers) still succeeds', r.succes
 r = gs.handleSavePayrollEmployee({ lastName: 'New', firstName: 'Hire', dailyRate: 600, otherIncome: 0, hdmfAmount: 0, status: 'Active', payType: 'Hourly', dateHired: '2026-10-05' });
 eq('a new employee appends 13 cells', store['Payroll Employees'][2].length, 13);
 eq('  with the hire date', store['Payroll Employees'][2][10], '2026-10-05');
-ok('handleGet13thMonthPay still reads Status at index 5', /status: String\(er\[5\]\|\|'Active'\)/.test(GS));
+ok('the 13th month (A431 _m13FromPayroll) still reads Status at index 5 and Pay Type at 6', /status: String\(er\[5\] \|\| 'Active'\), payType: String\(er\[6\] \|\| ''\) === 'Fixed'/.test(GS));
 
 console.log(FAIL ? `\n${FAIL} FAILED\n` : '\nall ok\n');
 process.exit(FAIL ? 1 : 0);

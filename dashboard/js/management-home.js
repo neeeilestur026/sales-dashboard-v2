@@ -1194,7 +1194,9 @@ async function decidePayrollApproval(decision) {
       renderPayrollApprovals(statusFilter);
     } else {
       approveBtn.disabled = false; rejectBtn.disabled = false;
-      alert('Failed: ' + ((res && res.message) || 'unknown'));
+      /* A431 — the register changed after this was sent (Code.gs 11): nothing failed, the director submits it again. */
+      if (res && res.code === 'registerChanged' && typeof hxToast === 'function') hxToast(res.message, { tone: 'warn', title: 'Not approved' });
+      else alert('Failed: ' + ((res && res.message) || 'unknown'));
     }
   } catch (err) {
     approveBtn.disabled = false; rejectBtn.disabled = false;

@@ -85,6 +85,9 @@ const ROW = (period, status, share, gross, at) => ({ period, cutoffLabel: period
     const a = T.accrual(2026, [{ thirteenthMonth: 1000 }, { thirteenthMonth: 250.5 }], new Date('2026-09-28T12:00:00'));
     eq('accrual: months elapsed', a.monthsElapsed, 9); eq('  pct', a.pct, 0.75); eq('  total', a.total, 1250.5); eq('  count', a.count, 2);
     eq('  a past year is complete', T.accrual(2025, [], new Date('2026-01-05T00:00:00')).monthsElapsed, 12);
+    eq('A431 the 13th month year: 25 Nov is still this one, 26 Nov opens the next', [T.m13Year(new Date('2026-11-25T12:00:00')), T.m13Year(new Date('2026-11-26T12:00:00')), T.m13Year(new Date('2026-12-20T12:00:00')), T.m13Year(new Date('2027-01-05T12:00:00'))].join(), '2026,2027,2027,2027');
+    const ap = T.accrualApproved({ year: 2027, approvedCutoffs: 6, periods: new Array(24).fill({}), data: [{ thirteenthMonth: 1000 }, { thirteenthMonth: 250.5 }] });
+    eq('  the ring from approved cutoffs: 6 of 24', [ap.approved, ap.of, ap.pct, ap.total, ap.count].join(), '6,24,0.25,1250.5,2');
   }
   {
     const h = T.headcount([{ status: 'Active' }, { status: 'Active', payType: 'Fixed' }, { status: 'Inactive' }]);
@@ -117,9 +120,9 @@ const ROW = (period, status, share, gross, at) => ({ period, cutoffLabel: period
     b.ctx.document.dispatchEvent(new b.ctx.CustomEvent('dh:theme', { detail: { theme: 'dark' } }));
     ok('dh:theme re-reads the tokens and updates without animation', c.data.datasets[0].backgroundColor[0] === 'rgb(1,2,3)' && c.updates[c.updates.length - 1] === 'none', c.updates);
     ok('the ring, the dots and the deductions bar rendered', /of 12 months/.test(b.els.pulseAccrual.innerHTML) && /1<\/b> active/.test(b.els.pulseHeads.innerHTML) && /collected/.test(b.els.pulseDed.innerHTML));
-    // months of 2026 elapsed today, the way the page counts them (it was pinned to 9, true only in September)
-    const now = new Date(), elapsed = now.getFullYear() > 2026 ? 12 : now.getFullYear() < 2026 ? 0 : now.getMonth() + 1;
-    ok('  the ring is ' + elapsed + ' of 12 for 2026 today', new RegExp('<b>' + elapsed + '<\\/b>').test(b.els.pulseAccrual.innerHTML), b.els.pulseAccrual.innerHTML);
+    // A431 — the ring asks for the 13th month year today is in; an older backend (no cutoffs in the answer) still gets months
+    const now = new Date(), elapsed = b.T.accrual(b.T.m13Year(now), [], now).monthsElapsed;
+    ok('  the ring is ' + elapsed + ' of 12 on the older backend', new RegExp('<b>' + elapsed + '<\\/b>').test(b.els.pulseAccrual.innerHTML), b.els.pulseAccrual.innerHTML);
     ok('  #kpi13 gets filled through _updateKpis when the tab has not loaded yet', b.ctx.__kpiCalls >= 1 && Array.isArray(b.ctx._thirteenthData) && b.ctx._thirteenthData.length === 1);
   }
   {

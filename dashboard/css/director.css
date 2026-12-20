@@ -358,6 +358,18 @@ body.dh .m13-slip .btn-sm + .btn-sm { margin-left:4px; }
 body.dh .m13-slip .dh-dim { margin-left:6px; }
 body.dh .m13-slip .m13-done { color:var(--dh-green, var(--dh-navy-text)); }
 body.dh .dh-modal.wide.m13-modal { width:min(920px, 95vw); }
+/* A431 — the year's 24 cutoffs, two squares per pay month; the words under them say the same thing */
+body.dh .m13-strip { flex:1 0 100%; display:grid; grid-template-columns:repeat(12, minmax(0, 46px)); gap:0 8px; }
+body.dh .m13-mo { display:grid; grid-template-columns:repeat(2, minmax(0, 16px)); gap:4px 3px; justify-content:start; }
+body.dh .m13-mo small { grid-column:1 / -1; font:500 10.5px/1.2 var(--dh-text); color:var(--dh-ink-3); }
+body.dh .m13-mo i { aspect-ratio:1; border-radius:28%; background:var(--dh-inset); border:1px solid var(--dh-hair-2); }
+body.dh .m13-mo i.ok { background:var(--dh-navy); border-color:transparent; }     /* solid: counted */
+body.dh .m13-mo i.wait { background:var(--dh-amber-soft); border-color:var(--dh-amber); }
+body.dh .m13-mo i.late { background:var(--dh-red-soft); border-color:var(--dh-red); }
+body.dh .m13-key { flex:1 0 100%; margin:0; font:400 12.5px/1.45 var(--dh-text); color:var(--dh-ink-2); }
+body.dh .m13-key b { color:var(--dh-ink); font-variant-numeric:tabular-nums; }
+body.dh .m13-open { flex:1 0 100%; margin:0; padding:10px 14px 10px 28px; border-radius:var(--dh-r-sm); background:var(--dh-inset); font:400 12.5px/1.5 var(--dh-text); color:var(--dh-ink-2); }
+body.dh .m13-open b { color:var(--dh-ink); font-weight:600; }
 body.dh .m13-prev tr.m13-warn td { background:var(--dh-red-soft); }
 body.dh .m13-problems { margin:0 0 12px; padding:10px 14px 10px 28px; border-radius:var(--dh-r-sm); background:var(--dh-red-soft); color:var(--dh-red); font:600 12.5px/1.5 var(--dh-text); }
 

@@ -163,7 +163,8 @@ const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSale
   'releasePayslips',   // A312
   'markPayrollPaid', 'savePayrollContributionTables',   // A321
   'startDtrs', 'saveDtr', 'sendDtr', 'answerDtr', 'fileDtrs', 'saveDtrSettings',   // A422 — daily time records
-  'save13thMonthImport', 'release13thMonth'   // A425 — the 13th month, imported and released
+  'save13thMonthImport', 'release13thMonth',   // A425 — the 13th month, imported and released
+  'save13thMonthFromPayroll'   // A431 — the finished year's approved payroll becomes the slips
 ];
 
 // Read-only actions that must always fetch fresh data (use GET, skip cache).

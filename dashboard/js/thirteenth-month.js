@@ -150,13 +150,46 @@
       : { can: true, released: false, text: 'Not released yet', short: '' };
   }
 
-  const api = { m13Match, m13ParseWorkbook, m13ReleaseState, m13Num: num };
+  /* ═══ A431 — the year worked out from approved payroll (pure) ══════════════════════════════════
+     Code.gs 11 answers get13thMonthPay with the year's 24 cutoffs and where each one stands; only an
+     approved cutoff is counted. These turn that answer into what the tab says. */
+  const M13_PAY_SOURCE = 'Approved payroll in the portal';
+  /** The 13th month year a day is in: 26 November opens the next one (its first cutoff is paid 15 December). */
+  function m13YearOf(d) { const m = d.getMonth(); return d.getFullYear() + (m === 11 || (m === 10 && d.getDate() >= 26) ? 1 : 0); }
+  const M13_SAYS = {
+    pending: 'sent, waiting for Management to approve it', rejected: 'sent back by Management, to correct and submit again',
+    saved: 'saved, not sent for approval', missing: 'no payroll recorded' };
+  const M13_STATE = { approved: 'Approved', pending: 'Waiting for approval', rejected: 'Sent back', saved: 'Not sent for approval',
+    missing: 'Not recorded', future: 'Not yet due' };
+  /** { approved, of, waiting, late:[{label, range, says}], differs:[label], cells:[{period, label, tone, title}], complete }
+   *  `today` is 'YYYY-MM-DD'. A cutoff is late once its last day has passed and it is still not approved. */
+  function m13PaySummary(res, today) {
+    const ps = (res && res.periods) || [];
+    const late = [], cells = [];
+    let approved = 0, waiting = 0;
+    ps.forEach(p => {
+      const over = String(p.to) < String(today);
+      let tone = '';
+      if (p.state === 'approved') { approved++; tone = 'ok'; }
+      else if (p.state === 'pending') { waiting++; tone = 'wait'; }
+      else if (p.state !== 'future' && (over || p.state === 'rejected')) tone = 'late';
+      if (p.state !== 'approved' && p.state !== 'future' && (over || p.state === 'rejected')) late.push({ label: p.label, range: p.range || '', says: M13_SAYS[p.state] || p.state });
+      cells.push({ period: p.period, label: p.label, tone, title: p.label + (p.range ? ' (' + p.range + ')' : '') + ': ' + (M13_STATE[p.state] || p.state) });
+    });
+    return { approved, of: ps.length, waiting, late, cells, complete: !!(res && res.complete),
+             differs: ps.filter(p => p.registerDiffers).map(p => p.label) };
+  }
+
+  const api = { m13Match, m13ParseWorkbook, m13ReleaseState, m13Num: num, m13YearOf, m13PaySummary, M13_PAY_SOURCE };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   Object.assign(root, api);
 
   /* ═══ the tab (browser only) ═══════════════════════════════════════════════════════════════════ */
   const MIN_CODE = 10;
-  let st = { year: 0, mode: '', data: null, preview: null, code: null };
+  const AUTO_CODE = 11;                                  // A431 — the year worked out from approved payroll
+  let st = { year: 0, mode: '', data: null, preview: null, code: null, pay: null, shown: 0 };
+  const fromPay = () => !!(st.data && st.data.source === M13_PAY_SOURCE);
+  const isoDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 
   const $ = id => document.getElementById(id);
   const esc = v => hxEsc(v);
@@ -174,9 +207,11 @@
   /** The tab's entry point (director-home.js load13thMonth delegates here). */
   async function m13LoadTab() {
     const sel = $('thirteenthYear');
-    st.year = parseInt(sel ? sel.value : new Date().getFullYear(), 10);
-    st.data = null;
-    if ((await codeVersion()) >= MIN_CODE) {
+    st.year = parseInt(sel ? sel.value : m13YearOf(new Date()), 10);
+    st.data = null; st.pay = null;
+    if (st.shown !== st.year) { st.mode = ''; st.shown = st.year; }   // another year opens on its own best view
+    const code = await codeVersion();
+    if (code >= MIN_CODE) {
       try {
         const res = await fetchFromAPI({ action: 'get13thMonthImport', year: st.year }, { noCache: true });
         if (res && res.success) st.data = res;
@@ -184,8 +219,116 @@
     }
     const has = !!(st.data && st.data.rows && st.data.rows.length);
     if (!st.mode || (st.mode === 'file' && !has)) st.mode = has ? 'file' : 'payroll';
-    if (st.mode === 'payroll') { bar(); return _load13thFromPayroll(); }
+    if (st.mode === 'payroll') {
+      if (code < AUTO_CODE) { bar(); return _load13thFromPayroll(); }   // the older backend: its own January–December sum
+      return loadPayroll();
+    }
     renderFile();
+  }
+
+  /* ── A431 · from approved payroll ───────────────────────────────────────────────────────────── */
+  const PAY_HEAD = done => `<tr><th>#</th><th>Employee</th><th>Status</th><th class="num">Cutoffs counted</th><th class="num">Basic pay counted (₱)</th>
+    <th class="num">${done ? '13th month pay (₱)' : '13th month so far (₱)'}</th><th class="num">Not approved yet (₱)</th><th>Slip</th></tr>`;
+  async function loadPayroll() {
+    const table = $('thirteenthTable'), body = $('thirteenthBody');
+    bar();                                              // the last view's bar and buttons leave while this one loads
+    if (table && table.tHead) table.tHead.innerHTML = PAY_HEAD(false);
+    body.innerHTML = '<tr><td colspan="8" class="dh-empty">Adding up the approved cutoffs…</td></tr>';
+    $('thirteenthFoot').innerHTML = '';
+    let res;
+    try { res = await fetchFromAPI({ action: 'get13thMonthPay', year: st.year }, { noCache: true }); }
+    catch (e) { res = { success: false, message: (e && e.message) || String(e) }; }
+    if (!res || !res.success || !res.periods) {
+      bar();
+      body.innerHTML = `<tr><td colspan="8" class="dh-error">${esc((res && res.message) || 'The 13th month could not be worked out. Try Refresh.')}</td></tr>`;
+      return;
+    }
+    st.pay = res;
+    renderPayroll();
+  }
+
+  function renderPayroll() {
+    const res = st.pay, rows = res.data || [], sum = m13PaySummary(res, isoDay(new Date()));
+    bar();
+    const table = $('thirteenthTable');
+    if (table && table.tHead) table.tHead.innerHTML = PAY_HEAD(sum.complete);
+    try {
+      _thirteenthData = rows; _thirteenthYear = st.year;
+      _thirteenthNote = `Approved payroll, ${res.coverage}: ${sum.approved} of ${sum.of} cutoffs approved` + (sum.complete ? '.' : '. Not the final figure.');
+    } catch (e) { /* director-home.js's own bindings */ }
+    if (!rows.length) {
+      $('thirteenthBody').innerHTML = `<tr><td colspan="8" class="dh-empty">No cutoff of ${esc(res.coverage)} is approved yet. Each one is counted here as soon as Management approves it.</td></tr>`;
+      $('thirteenthFoot').innerHTML = '';
+    } else {
+      $('thirteenthBody').innerHTML = rows.map((x, i) => {
+        const active = String(x.status || '').toLowerCase() === 'active';
+        const badge = !active ? `<span class="dh-badge s-inactive">${x.status === 'Unknown' ? 'Not on payroll' : 'Former'}</span>`
+          : x.payType === 'Fixed' ? '<span class="dh-badge s-fixed">Fixed</span>' : '<span class="dh-badge s-active">Active</span>';
+        return `<tr><td>${i + 1}</td><td>${esc(x.name)}</td><td>${badge}</td><td class="num">${x.periodsCount}</td>
+          <td class="num">${peso(x.totalBasicPay)}</td><td class="num dh-pos">${peso(x.thirteenthMonth)}</td>
+          <td class="num dh-dim">${x.waitingBasic ? peso(x.waitingBasic) + ` <span class="sm">· ${x.waitingCutoffs} cutoff${x.waitingCutoffs === 1 ? '' : 's'}</span>` : ''}</td>
+          <td class="m13-slip">${x.totalBasicPay > 0 ? `<button type="button" class="btn-sm xs" data-m13run="${i}" title="${esc('Download ' + x.name + "'s figures" + (sum.complete ? '' : ' so far'))}">PDF</button>` : ''}</td></tr>`;
+      }).join('');
+      $('thirteenthFoot').innerHTML = `<tr class="total-row"><td colspan="4" class="num">TOTAL (${rows.length} employees)</td><td class="num">${peso(rows.reduce((t, x) => t + x.totalBasicPay, 0))}</td>
+        <td class="num">${peso(rows.reduce((t, x) => t + x.thirteenthMonth, 0))}</td><td class="num dh-dim">${peso(rows.reduce((t, x) => t + (x.waitingBasic || 0), 0))}</td><td></td></tr>`;
+      $('thirteenthBody').querySelectorAll('[data-m13run]').forEach(b => b.addEventListener('click', () => {
+        const x = rows[Number(b.dataset.m13run)];
+        hxRenderPayslipPdf(hx13thSlipHtml({ empName: x.name }, { year: st.year, coverage: res.coverage, lines: x.lines, cutoffs: x.periodsCount,
+          totalBasic: x.totalBasicPay, thirteenth: x.thirteenthMonth },
+          sum.complete ? undefined : { footer: `Figures so far: ${sum.approved} of ${sum.of} cutoffs approved. Not the final slip.` }),
+          fileName({ employee: x.name }), true, { what: '13th month slip' });
+      }));
+    }
+    if (typeof _updateKpis === 'function') _updateKpis();
+  }
+
+  /* The year at a glance: two squares per pay month, then in words what is holding it up. */
+  function payBar(seg) {
+    const res = st.pay, sum = m13PaySummary(res, isoDay(new Date()));
+    const mons = [];
+    sum.cells.forEach((c, i) => { if (i % 2 === 0) mons.push([c]); else mons[mons.length - 1].push(c); });
+    const strip = mons.map(m => `<span class="m13-mo">${m.map(c => `<i class="${c.tone}" title="${esc(c.title)}"></i>`).join('')}<small>${esc(m[0].label.slice(0, 3))}</small></span>`).join('');
+    const key = `<b>${sum.approved} of ${sum.of}</b> cutoffs approved` + (sum.late.length ? ` · ${sum.late.length} not approved yet, listed below`
+      : sum.waiting ? ` · ${sum.waiting} waiting for approval` : '');
+    const open = sum.late.map(l => `<li><b>${esc(l.label)}</b>${l.range ? ' (' + esc(l.range) + ')' : ''}: ${esc(l.says)}.</li>`)
+      .concat(sum.differs.map(l => `<li><b>${esc(l)}</b>: the register was changed by hand after it was approved. The approved figures are the ones counted.</li>`)).join('');
+    const made = st.data && st.data.rows && st.data.rows.length;
+    return `${seg}<span class="m13-src">${esc(res.coverage)} · <b>${peso(res.total)}</b> ${sum.complete ? 'for the year' : 'so far'}</span>
+      ${sum.complete ? `<span class="m13-acts"><button type="button" class="btn-sm primary" data-m13make>${made && fromPay() ? 'Make the slips again' : 'Make the slips'}</button></span>` : ''}
+      <div class="m13-strip" role="img" aria-label="${esc(sum.approved + ' of ' + sum.of + ' cutoffs approved')}">${strip}</div>
+      <p class="m13-key">${key}</p>${open ? `<ul class="m13-open">${open}</ul>` : ''}`;
+  }
+
+  async function makeSlips(btn) {
+    const d = st.data, has = !!(d && d.rows && d.rows.length);
+    if (has && !fromPay() && !(await askReplace())) return;
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Making the slips…';
+    let res;
+    try { res = await fetchFromAPI({ action: 'save13thMonthFromPayroll', year: st.year }, { noCache: true }); }
+    catch (e) { res = { success: false, message: (e && e.message) || String(e) }; }
+    if (!res || !res.success) { btn.disabled = false; btn.textContent = label; toast('The slips were not made: ' + ((res && res.message) || 'unknown error'), 'error'); return; }
+    toast(`Slips made for ${res.count} ${res.count === 1 ? 'person' : 'people'}: ${peso(res.total)}. Release them from the Slip column.` +
+      (res.clearedReleases ? ` ${res.clearedReleases} slip${res.clearedReleases === 1 ? '' : 's'} changed and must be released again.` : ''));
+    st.mode = 'file';
+    m13LoadTab();
+  }
+  /* The year already holds figures from a file: replacing them is said first, in the page's own window. */
+  function askReplace() {
+    return new Promise(resolve => {
+      const d = st.data, o = overlay(), box = o.querySelector('.dh-modal');
+      const done = v => { closePreview(); resolve(v); };
+      box.className = 'dh-modal';                      // a question, not the import's wide table
+      box.innerHTML = `<h3 id="m13Title">Replace the ${esc(st.year)} figures from the file?</h3>
+        <p class="dh-note">${esc(st.year)} already has figures imported from ${esc(d.source || 'a file')}: ${peso(d.rows.reduce((t, x) => t + x.thirteenth, 0))} for ${d.rows.length} ${d.rows.length === 1 ? 'person' : 'people'}.
+          Making the slips from approved payroll replaces them with ${peso(st.pay.total)}. A slip already released stays released only where the amount is the same.</p>
+        <div class="modal-actions"><button type="button" class="btn-sm" data-m13no>Keep the file's figures</button>
+          <button type="button" class="btn-sm primary" data-m13yes>Replace with payroll figures</button></div>`;
+      box.querySelector('[data-m13no]').addEventListener('click', () => done(false));
+      box.querySelector('[data-m13yes]').addEventListener('click', () => done(true));
+      o.classList.add('open');
+      box.querySelector('[data-m13no]').focus();       // Return keeps what is there
+    });
   }
 
   function setMode(m) { st.mode = m; m13LoadTab(); }
@@ -195,22 +338,30 @@
     if (!el) return;
     const has = !!(st.data && st.data.rows && st.data.rows.length);
     const seg = has ? `<div class="m13-seg" role="tablist" aria-label="Which figures">
-        <button type="button" role="tab" aria-selected="${st.mode === 'file'}" class="${st.mode === 'file' ? 'on' : ''}" data-m13mode="file">Imported file</button>
+        <button type="button" role="tab" aria-selected="${st.mode === 'file'}" class="${st.mode === 'file' ? 'on' : ''}" data-m13mode="file">${fromPay() ? 'Slips' : 'Imported file'}</button>
         <button type="button" role="tab" aria-selected="${st.mode === 'payroll'}" class="${st.mode === 'payroll' ? 'on' : ''}" data-m13mode="payroll">From payroll</button></div>` : '';
     if (st.mode === 'file' && has) {
       const d = st.data, n = d.rows.length;
       const todo = d.rows.filter(x => { const s = m13ReleaseState(x); return s.can && !s.released; }).length;
       const done = d.rows.filter(x => m13ReleaseState(x).released).length;
       const relLabel = todo ? `Release to ${todo} dashboard${todo === 1 ? '' : 's'}` : done ? `Released to all ${done}` : 'Nobody to release';
-      if (note) note.textContent = 'From the checked file: each cutoff\'s basic pay, added up and divided by 12. Fixed-salary and former employees are download only.';
-      el.innerHTML = `${seg}<span class="m13-src">${esc(d.source || 'Imported file')} · imported ${esc(String(d.importedAt || '').slice(0, 16))}${d.importedBy ? ' by ' + esc(d.importedBy) : ''} · ${n} ${n === 1 ? 'person' : 'people'} · <b>${peso(d.rows.reduce((t, x) => t + x.thirteenth, 0))}</b></span>
+      if (note) note.textContent = (fromPay() ? 'From approved payroll' : 'From the checked file') + ': each cutoff\'s basic pay, added up and divided by 12. Fixed-salary and former employees are download only.';
+      el.innerHTML = `${seg}<span class="m13-src">${esc(d.source || 'Imported file')} · ${fromPay() ? 'made' : 'imported'} ${esc(String(d.importedAt || '').slice(0, 16))}${d.importedBy ? ' by ' + esc(d.importedBy) : ''} · ${n} ${n === 1 ? 'person' : 'people'} · <b>${peso(d.rows.reduce((t, x) => t + x.thirteenth, 0))}</b></span>
         <span class="m13-acts"><button type="button" class="btn-sm" data-m13all>Download all slips</button>
         <button type="button" class="btn-sm primary" data-m13rel${todo ? '' : ' disabled'}>${relLabel}</button></span>`;
+    } else if (st.pay) {
+      if (note) note.textContent = 'Counted from approved payroll: the basic pay of each approved cutoff, from the December 1st cutoff to the November 2nd cutoff, divided by 12. Holiday pay, overtime and incentives are not part of it.'
+        + (st.pay.complete ? '' : ' The slips can be made once all 24 cutoffs are approved.');
+      el.innerHTML = payBar(seg);
     } else {
-      if (note) note.textContent = 'Computed from the payroll register: total basic pay earned in the selected year divided by 12. Inactive or resigned employees are prorated automatically, since their basic pay reflects only the months worked.';
-      el.innerHTML = seg + (st.code !== null && st.code < MIN_CODE
-        ? '<span class="m13-src">To import the checked 13th month file, paste Code.gs version 10 first.</span>' : '');
+      const old = st.code !== null && st.code < AUTO_CODE;   // not answered yet (loading), or the older backend
+      if (note) note.textContent = old
+        ? 'Computed from the payroll register: total basic pay earned in the selected year divided by 12. Inactive or resigned employees are prorated automatically, since their basic pay reflects only the months worked.'
+        : 'Counted from approved payroll: the basic pay of each approved cutoff, from the December 1st cutoff to the November 2nd cutoff, divided by 12.';
+      el.innerHTML = seg + (old
+        ? `<span class="m13-src">Paste Code.gs version ${AUTO_CODE} to count the year from the December 1st cutoff to the November 2nd cutoff, approved cutoffs only. Until then this adds up January to December.</span>` : '');
     }
+    const make = el.querySelector('[data-m13make]'); if (make) make.addEventListener('click', () => makeSlips(make));
     el.querySelectorAll('[data-m13mode]').forEach(b => b.addEventListener('click', () => { if (b.dataset.m13mode !== st.mode) setMode(b.dataset.m13mode); }));
     const all = el.querySelector('[data-m13all]'); if (all) all.addEventListener('click', downloadAll);
     const rel = el.querySelector('[data-m13rel]');   // only those not released yet; a released slip stays as it is
@@ -227,7 +378,7 @@
       status: x.inactive ? 'Inactive' : (x.onPayroll ? 'Active' : 'Not on payroll'),
       monthsWorked: new Set(x.lines.filter(l => l.basic > 0).map(l => l.label.split(' · ')[0])).size,
       periodsCount: x.cutoffs, totalBasicPay: x.totalBasic, thirteenthMonth: x.thirteenth }));
-    try { _thirteenthData = mapped; _thirteenthYear = st.year; } catch (e) { /* director-home.js's own bindings */ }
+    try { _thirteenthData = mapped; _thirteenthYear = st.year; _thirteenthNote = [st.data.source, st.data.coverage].filter(Boolean).join(', '); } catch (e) { /* director-home.js's own bindings */ }
     $('thirteenthBody').innerHTML = rows.map((x, i) => {
       const s = m13ReleaseState(x);
       const badge = x.inactive ? '<span class="dh-badge s-inactive">Former</span>' : x.fixed ? '<span class="dh-badge s-fixed">Fixed</span>'
@@ -320,6 +471,7 @@
         <td class="num">${x.cutoffs}</td><td class="num">${peso(x.totalBasic)}</td><td class="num dh-pos">${peso(x.thirteenth)}</td>
         <td>${x.fileM13 === null ? '<span class="dh-dim sm">no figure in the file</span>' : x.fileDiffers ? `<span class="dh-warn-text">the file says ${peso(x.fileM13)}</span>` : '<span class="dh-dim sm">matches the file</span>'}</td></tr>`).join('');
     const ok = p.year && p.rows.length && !p.problems.length;
+    box.className = 'dh-modal wide m13-modal';
     box.innerHTML = `<h3 id="m13Title">Import 13th month pay ${esc(p.year || '')}</h3>
       <p class="dh-note">${esc(p.source || '')}${p.coverage ? ' · covers ' + esc(p.coverage) : ''} · ${p.rows.length} ${p.rows.length === 1 ? 'person' : 'people'} · <b>${peso(p.total)}</b></p>
       ${replacing ? `<p class="dh-note">This replaces the ${esc(p.year)} import of ${esc(String(st.data.importedAt || '').slice(0, 10))}. A slip already released stays released only where the amount is the same.</p>` : ''}

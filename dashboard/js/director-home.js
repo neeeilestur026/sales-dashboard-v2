@@ -1524,7 +1524,7 @@ function _wtaxNotice(cutoff) {
 }
 
 // ── Save Register ─────────────────────────────────────────────
-async function saveRegister(cutoff) {
+async function saveRegister(cutoff, submitting) {
   if (!_currentYear || !_currentMonth) { alert('Load a period first.'); return; }
   if (_incBackendStale(cutoff)) {   // A417 — see _incStaleNotice
     alert('Paste Code.gs version ' + _INC_MIN_CODE_VERSION + ' first: the backend that is running still adds incentives into gross pay.');
@@ -1563,6 +1563,12 @@ async function saveRegister(cutoff) {
   try {
     const res = await apiSavePayrollRegister(period, rows);
     if (!res.success) { alert('Error saving pay register: ' + (res.message || 'Unknown error')); return false; }
+    /* A431 — this cutoff is waiting for Management and its figures just changed: they can only approve
+       what they were sent (Code.gs 11 refuses the approval otherwise), so say it now, and keep it on screen. */
+    if (res.resubmit && !submitting) {
+      const say = 'Saved. This cutoff is waiting for Management\'s approval and its figures changed: press Submit for Approval again, or it cannot be approved.';
+      if (typeof hxToast === 'function') hxToast(say, { tone: 'warn', title: 'Submit it again' }); else alert(say);
+    }
   } catch (err) {
     alert('Error saving pay register: ' + err.message);
     return false;
@@ -1624,7 +1630,7 @@ async function submitCutoffForApproval(cutoff) {
   if (!_currentYear || !_currentMonth) { alert('Load a period first.'); return; }
   const btn = document.getElementById('submitApproval' + cutoff + 'Btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving register...'; }
-  const saved = await saveRegister(cutoff);
+  const saved = await saveRegister(cutoff, true);
   if (!saved) {
     if (btn) { btn.disabled = false; btn.textContent = 'Submit for Approval'; }
     return;   // saveRegister has already said why
@@ -2404,15 +2410,19 @@ function _updateKpis() {
 // ═══════════════════════════════════════════════════════════════
 let _thirteenthData = [];
 let _thirteenthYear = null;
+let _thirteenthNote = '';   // A431 — what the figures on screen are (dates, how many cutoffs are approved): printed and exported with them
 
 function _initThirteenthYearSelector() {
   const sel = document.getElementById('thirteenthYear');
   if (!sel || sel.options.length > 0) return;
-  const now = new Date().getFullYear();
+  /* A431 — a 13th month year is its 24 pay dates, 15 December … 30 November, so 26 November (the first
+     day of the December 1st cutoff) opens the next one. On 20 Dec 2026 the year being earned is 2027. */
+  const d = new Date(), m = d.getMonth();
+  const now = d.getFullYear() + (m === 11 || (m === 10 && d.getDate() >= 26) ? 1 : 0);
   for (let y = now + 1; y >= now - 5; y--) {
     const opt = document.createElement('option');
     opt.value = y;
-    opt.textContent = y;
+    opt.textContent = y + ' (Dec ' + (y - 1) + ' – Nov ' + y + ')';
     if (y === now) opt.selected = true;
     sel.appendChild(opt);
   }
@@ -2441,7 +2451,7 @@ async function _load13thFromPayroll() {
   if (table && table.tHead) table.tHead.innerHTML = _M13_PAYROLL_HEAD;
   const sel = document.getElementById('thirteenthYear');
   const year = parseInt(sel ? sel.value : new Date().getFullYear(), 10);
-  _thirteenthYear = year;
+  _thirteenthYear = year; _thirteenthNote = '';
   const body = document.getElementById('thirteenthBody');
   body.innerHTML = '<tr><td colspan="8" class="dh-empty">Computing 13th month pay…</td></tr>';
   try {
@@ -2500,6 +2510,7 @@ async function export13thMonthExcel() {
   const totalBasic = _thirteenthData.reduce((s, r) => s + r.totalBasicPay, 0);
   const total13    = _thirteenthData.reduce((s, r) => s + r.thirteenthMonth, 0);
   rows.push(['', '', '', 'TOTAL', '', '', Number(totalBasic.toFixed(2)), Number(total13.toFixed(2))]);
+  if (_thirteenthNote) rows.push([], [_thirteenthNote]);
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '13th Month ' + _thirteenthYear);
@@ -2525,7 +2536,7 @@ function print13thMonth() {
     'th,td{border:1px solid #999;padding:6px 8px;}th{background:#f1f5f9;text-align:left;}' +
     'tfoot td{font-weight:700;background:#fafafa;}</style></head><body>' +
     '<h1>13th Month Pay — ' + _thirteenthYear + '</h1>' +
-    '<p class="sub">Formula: total Basic Pay earned ÷ 12. Inactive/resigned employees prorated automatically.</p>' +
+    '<p class="sub">Formula: total Basic Pay earned ÷ 12. Inactive/resigned employees prorated automatically.' + (_thirteenthNote ? ' ' + esc(_thirteenthNote) : '') + '</p>' +
     '<table><thead><tr><th>#</th><th>Last Name</th><th>First Name</th><th>Status</th>' +
     '<th>Months</th><th>Cutoffs</th><th>Total Basic Pay</th><th>13th Month Pay</th></tr></thead>' +
     '<tbody>' + rowsHtml + '</tbody>' +

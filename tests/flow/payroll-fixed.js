@@ -169,7 +169,7 @@ const GS = fs.readFileSync(path.join(__dirname, '../../apps-script/Code.gs'), 'u
 ok('the new columns are appended AFTER Status',
    /'Last Name', 'First Name', 'Daily Rate', 'Other Income', 'HDMF Amount', 'Status',\s*\n\s*'Pay Type', 'Fixed Amount'/.test(GS));
 ok('handleGetPayrollEmployees still reads Status at index 5', /status: String\(row\[5\]\|\|'Active'\)/.test(GS));
-ok('handleGet13thMonthPay still reads Status at index 5', /status: String\(er\[5\]\|\|'Active'\)/.test(GS));
+ok('the 13th month (A431 _m13FromPayroll) still reads Status at index 5 and Pay Type at 6', /status: String\(er\[5\] \|\| 'Active'\), payType: String\(er\[6\] \|\| ''\) === 'Fixed'/.test(GS));
 ok('pay type is read from index 6', /String\(row\[6\]\|\|''\) === 'Fixed'/.test(GS));
 ok('fixed amount is read from index 7', /fixedAmount: parseFloat\(row\[7\]\)\|\|0/.test(GS));
 ok('only an exact "Fixed" flips the pay type', /String\(params\.payType\|\|''\) === 'Fixed'/.test(GS));

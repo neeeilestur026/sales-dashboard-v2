@@ -57,8 +57,14 @@
  *  10 — A425 the 13th month, imported and released: the director imports the checked 13th month workbook
  *       (get13thMonthImport, save13thMonthImport; sheet 13th Month Pay) and releases each employee's 13th
  *       month slip to their own dashboard (release13thMonth; getMyPayslips with13th=1). getMyPayslips also
- *       finds a payslip by the employee the login is linked to on Payroll Employees. */
-var CODE_VERSION = 10;
+ *       finds a payslip by the employee the login is linked to on Payroll Employees.
+ *  11 — A431 the 13th month worked out from APPROVED payroll: get13thMonthPay adds the 24 cutoffs of the
+ *       13th month year (pay dates 15 December … 30 November, so 2027 = periods 2026-12-A … 2027-11-B),
+ *       counts approved cutoffs only and names the rest; save13thMonthFromPayroll turns the finished year
+ *       into the slips to release. A cutoff sent for approval now carries its register rows (Payroll
+ *       Approvals column 15, Pay Rows JSON): approving is refused when the register changed after it was
+ *       sent, and the approved rows are what the 13th month counts. */
+var CODE_VERSION = 11;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -136,6 +142,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   skipSalaryDeductionCutoff: ['director', 'management', 'admin', 'hr'], voidSalaryDeductionPosting: ['director', 'management', 'admin'],
   getPayrollEmployees: ['director'], getPayrollRegister: ['director'], get13thMonthPay: ['director'],
   get13thMonthImport: ['director'], save13thMonthImport: ['director'], release13thMonth: ['director'],   // A425
+  save13thMonthFromPayroll: ['director'],                                                                // A431
   getPayrollRateHistory: ['director'], getPayrollIncentives: ['director'], getPayrollHours: ['director'],
   getSalaryDeductions: ['director', 'management', 'admin', 'hr'],
   decidePayrollApproval: ['management'], getPayrollApprovalSnapshot: ['management', 'director'],
@@ -153,7 +160,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings save13thMonthImport release13thMonth'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings save13thMonthImport release13thMonth save13thMonthFromPayroll'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -3170,6 +3177,9 @@ function doPost(e) {
         break;
       case 'release13thMonth':                     // A425 — each employee's 13th month slip to their dashboard
         result = handleRelease13thMonth(body);
+        break;
+      case 'save13thMonthFromPayroll':             // A431 — the finished year's approved payroll becomes the slips
+        result = handleSave13thMonthFromPayroll(body);
         break;
       // A275 — salary deduction writes; the reads are registered on doGet.
       case 'saveSalaryDeduction':
@@ -12845,32 +12855,36 @@ function handleSave13thMonthImport(params) {
         clean.push({ emp: emp, inFile: _m13Txt(r.nameInFile, 80), lines: lines, total: total, m13: _m13Round(total / 12),
                      cutoffs: lines.filter(function (l) { return l.basic > 0; }).length, remarks: _m13Txt(r.remarks, 200) });
       }
-      /* The other years are kept and the sheet is rewritten in one go: no deleteRow (slow, and it fails
-         on the last row under a frozen header). */
-      var W = M13_HEADERS.length, sh = _m13Sheet(), data = sh.getDataRange().getValues(), old = {}, keep = [];
-      for (var j = 1; j < data.length; j++) {
-        var row = data[j].slice(0, W); while (row.length < W) row.push('');
-        if (!row[0] && !row[1]) continue;
-        if (Number(row[0]) !== year) { keep.push(row); continue; }
-        old[String(row[1])] = { m13: _m13Round(row[5]), lines: String(row[7] || ''), at: row[12], by: row[13], un: row[14] };
-      }
-      var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
-      var by = String((_SESSION && (_SESSION.fullName || _SESSION.username)) || 'Director');
-      var source = _m13Txt(params.source, 120), coverage = _m13Txt(params.coverage, 60);
-      var kept = 0, cleared = 0, out = [];
-      clean.forEach(function (c) {
-        var json = JSON.stringify(c.lines), o = old[c.emp], same = o && o.at && o.m13 === c.m13 && o.lines === json;
-        if (same) kept++; else if (o && o.at) cleared++;
-        out.push([year, c.emp, c.inFile, c.cutoffs, c.total, c.m13, c.remarks, json, coverage, now, by, source,
-                  same ? o.at : '', same ? o.by : '', same ? o.un : '']);
-      });
-      var all = keep.concat(out);
-      if (data.length > 1) sh.getRange(2, 1, data.length - 1, Math.max(W, data[0].length)).clearContent();
-      sh.getRange(2, 1, all.length, W).setValues(all);
-      var sum = _m13Round(clean.reduce(function (t, c) { return t + c.m13; }, 0));
-      return { success: true, year: year, count: clean.length, total: sum, keptReleases: kept, clearedReleases: cleared };
+      return _m13WriteYear(year, clean, _m13Txt(params.source, 120), _m13Txt(params.coverage, 60));
     } catch (e) { return { success: false, message: e.message }; }
   });
+}
+/* The year's rows replaced by `clean` ([{emp, inFile, lines, total, m13, cutoffs, remarks}]); the caller holds
+   the lock. The other years are kept and the sheet is rewritten in one go: no deleteRow (slow, and it fails
+   on the last row under a frozen header). A slip already released stays released only where its figures
+   did not change. */
+function _m13WriteYear(year, clean, source, coverage) {
+  var W = M13_HEADERS.length, sh = _m13Sheet(), data = sh.getDataRange().getValues(), old = {}, keep = [];
+  for (var j = 1; j < data.length; j++) {
+    var row = data[j].slice(0, W); while (row.length < W) row.push('');
+    if (!row[0] && !row[1]) continue;
+    if (Number(row[0]) !== year) { keep.push(row); continue; }
+    old[String(row[1])] = { m13: _m13Round(row[5]), lines: String(row[7] || ''), at: row[12], by: row[13], un: row[14] };
+  }
+  var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+  var by = String((_SESSION && (_SESSION.fullName || _SESSION.username)) || 'Director');
+  var kept = 0, cleared = 0, out = [];
+  clean.forEach(function (c) {
+    var json = JSON.stringify(c.lines), o = old[c.emp], same = o && o.at && o.m13 === c.m13 && o.lines === json;
+    if (same) kept++; else if (o && o.at) cleared++;
+    out.push([year, c.emp, c.inFile, c.cutoffs, c.total, c.m13, c.remarks, json, coverage, now, by, source,
+              same ? o.at : '', same ? o.by : '', same ? o.un : '']);
+  });
+  var all = keep.concat(out);
+  if (data.length > 1) sh.getRange(2, 1, data.length - 1, Math.max(W, data[0].length)).clearContent();
+  sh.getRange(2, 1, all.length, W).setValues(all);
+  var sum = _m13Round(clean.reduce(function (t, c) { return t + c.m13; }, 0));
+  return { success: true, year: year, count: clean.length, total: sum, keptReleases: kept, clearedReleases: cleared };
 }
 
 /** release13thMonth({year, employees}) — director, POST: each named employee's slip onto their dashboard. */
@@ -13544,7 +13558,9 @@ function _savePayrollRegisterLocked(params) {
       var totDed = otherDed + sd;
       sheet.appendRow([period,r.employee,basic,hol,ot,other,gross,pag,sss,phic,adv,wtax,totDed,gross-totDed,inc,sd]);
     }
-    return { success: true };
+    /* A431 — this cutoff is with Management and its figures just changed: they can only approve what they
+       were sent, so the page tells the director to submit it again. */
+    return { success: true, resubmit: _payPendingChanged(period) };
   } catch(e) { return { success: false, message: e.message }; }
 }
 
@@ -14255,98 +14271,230 @@ function handleDeleteDirectorPayable(params) {
     return { success: false, message: 'Payable not found.' };
   } catch (e) { return { success: false, message: e.message }; }
 }
-// Computes per-employee 13th month pay for a given calendar year.
-// Formula (PH DOLE): total basic salary earned in the year ÷ 12.
-// Inactive/resigned employees are still computed — their total basic pay
-// already reflects only what they earned before going inactive, so dividing
-// by 12 yields the correct prorated entitlement.
+/* ─── A431 · THE 13TH MONTH, WORKED OUT FROM APPROVED PAYROLL ───────────────────────────────
+ * Neil, 20 Dec 2026: "make sure since start of dec 1st cutoff of 2026, till nov 2027 2nd cutoff, we are
+ * automatically computing the 13th month right".
+ *
+ * WHAT WAS WRONG. The old aggregator added the register rows whose period began with the CALENDAR year
+ * (2027-01-A … 2027-12-B). The company's 13th month year is the 24 pay dates 15 December … 30 November,
+ * so 2027 is periods 2026-12-A (26 Nov – 10 Dec 2026) … 2027-11-B (11 – 25 Nov 2027): two cutoffs were
+ * left out and two that belong to the next year were counted. It also read the register whatever its
+ * state: a cutoff never approved counted, and so did a register changed after the paper was signed
+ * (2026: Angelica ₱5,557 here against ₱8,057 paid).
+ *
+ * THE RULE NOW.
+ *   - the year's 24 cutoffs, by pay date;
+ *   - a cutoff counts only once Management has APPROVED it; the others are named with their state
+ *     (sent, not sent, sent back, not recorded) and their basic pay is shown apart, never added;
+ *   - the figures are the rows that went with the approved paper (Payroll Approvals column 15). A cutoff
+ *     approved before Code.gs 11 has none, so its register rows are read (locked since A275);
+ *   - basic pay only, ÷ 12: holiday pay, overtime, other income and incentives are not part of it. A fixed
+ *     salary is its own basic pay. Someone who left is prorated by what they earned.
+ * The Excel import (A425) stays for a year that payroll cannot see whole (2026: paid from Excel until April). */
+var M13_PAY_SOURCE = 'Approved payroll in the portal';
+var _M13_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function _m13Pad(n) { return (n < 10 ? '0' : '') + n; }
+function _m13Day(iso) { var p = String(iso).split('-'); return Number(p[2]) + ' ' + _M13_MON[Number(p[1]) - 1] + ' ' + p[0]; }
+/** The 24 cutoffs of a 13th month year, in pay-date order: [{period, label, from, to}]. */
+function _m13Window(year) {
+  var out = [];
+  for (var k = 0; k < 12; k++) {
+    var m = k === 0 ? 12 : k, y = k === 0 ? year - 1 : year;
+    var pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
+    out.push({ period: y + '-' + _m13Pad(m) + '-A', label: _M13_MON[m - 1] + ' ' + y + ' · 15th',
+               from: py + '-' + _m13Pad(pm) + '-26', to: y + '-' + _m13Pad(m) + '-10' });
+    out.push({ period: y + '-' + _m13Pad(m) + '-B', label: _M13_MON[m - 1] + ' ' + y + ' · 30th',
+               from: y + '-' + _m13Pad(m) + '-11', to: y + '-' + _m13Pad(m) + '-25' });
+  }
+  return out;
+}
+function _m13Coverage(year) { var w = _m13Window(year); return _m13Day(w[0].from) + ' – ' + _m13Day(w[w.length - 1].to); }
+/* The 13th month year a day falls in: 26 November opens the next one (its first cutoff, paid 15 December). */
+function _m13YearOf(iso) { var y = Number(String(iso).slice(0, 4)); return String(iso).slice(5) >= '11-26' ? y + 1 : y; }
+
+/* One cutoff's register rows as plain figures, in name order: what is kept with a submission and what an
+   approval is checked against. `data` is the register's getValues() when the caller already has it. */
+function _payRowsFor(period, data) {
+  data = data || _payrollRegisterSheet().getDataRange().getValues();
+  var out = [];
+  for (var i = 1; i < data.length; i++) {
+    var r = data[i];
+    if (String(r[0] || '') !== period || !r[1]) continue;
+    out.push({ employee: String(r[1]), basicPay: _m13Round(r[2]), holidayPay: _m13Round(r[3]), otPay: _m13Round(r[4]),
+               otherIncome: _m13Round(r[5]), grossPay: _m13Round(r[6]), totalDeductions: _m13Round(r[12]),
+               netPay: _m13Round(r[13]), incentive: _m13Round(r[14]) });
+  }
+  out.sort(function (x, y) { return x.employee < y.employee ? -1 : x.employee > y.employee ? 1 : 0; });
+  return out;
+}
+function _payRowsKey(rows) {
+  return (rows || []).map(function (r) {
+    return [r.employee, r.basicPay, r.holidayPay, r.otPay, r.otherIncome, r.grossPay, r.totalDeductions, r.netPay, r.incentive]
+      .map(function (v, k) { return k ? _m13Round(v).toFixed(2) : String(v || ''); }).join('|');
+  }).sort().join('\n');
+}
+function _payRowsParse(cell) {
+  if (!cell) return null;
+  try { var v = JSON.parse(String(cell)); return Array.isArray(v) ? v : null; } catch (e) { return null; }
+}
+/* Payroll Approvals column 15, appended like the paid columns before it (every read here is positional). */
+function _payrollRowsCol(sheet) {
+  _payrollPaidCols(sheet);
+  if (sheet.getLastColumn() < 15 || !String(sheet.getRange(1, 15).getValue()).trim()) sheet.getRange(1, 15).setValue('Pay Rows JSON');
+}
+/* The approvals without the paper itself (Snapshot HTML, column 10, is tens of kilobytes a row and nothing
+   here reads it): [period, label, submitted by, submitted at, status, decided by, decided at, pay rows JSON]. */
+function _payApprovalsLite() {
+  var sh = _payrollApprovalsSheet(), n = sh.getLastRow();
+  if (n < 2) return [];
+  var head = sh.getRange(2, 1, n - 1, 7).getValues();
+  var wide = typeof sh.getMaxColumns !== 'function' || sh.getMaxColumns() >= 15;
+  var kept = wide ? sh.getRange(2, 15, n - 1, 1).getValues() : [];
+  return head.map(function (r, i) { return r.concat([kept[i] ? kept[i][0] : '']); });
+}
+/* A cutoff waiting for approval whose register no longer matches what was sent: the director is told to
+   submit it again, and Management's approval is refused until then. */
+function _payPendingChanged(period, registerData) {
+  try {
+    var data = _payApprovalsLite();
+    for (var i = data.length - 1; i >= 0; i--) {
+      if (String(data[i][0] || '') !== period || String(data[i][4] || '') !== 'For Approval') continue;
+      var sent = _payRowsParse(data[i][7]);
+      return !!sent && _payRowsKey(sent) !== _payRowsKey(_payRowsFor(period, registerData));
+    }
+  } catch (e) { /* no approvals sheet: nothing is waiting */ }
+  return false;
+}
+
+/** The year worked out: { year, coverage, periods: [24], data: [per employee], approvedCutoffs, complete }. */
+function _m13FromPayroll(year) {
+  var win = _m13Window(year), at = {}, today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  win.forEach(function (w, i) { at[w.period] = i; });
+
+  /* the employee master, keyed 'LAST, FIRST' as the register writes it */
+  var empData = _payrollEmployeesSheet().getDataRange().getValues(), emp = {}, order = [];
+  for (var i = 1; i < empData.length; i++) {
+    var er = empData[i];
+    if (!er[0] && !er[1]) continue;
+    var key = String(er[0] || '') + ', ' + String(er[1] || '');
+    emp[key] = { lastName: String(er[0] || ''), firstName: String(er[1] || ''), name: key, dailyRate: parseFloat(er[2]) || 0,
+                 status: String(er[5] || 'Active'), payType: String(er[6] || '') === 'Fixed' ? 'Fixed' : 'Hourly',
+                 lines: [], waitingBasic: 0, waitingCutoffs: 0 };
+    order.push(key);
+  }
+  function person(name) {
+    if (!emp[name]) {                                  // paid, but no longer (or never) on the master list
+      var parts = name.split(',');
+      emp[name] = { lastName: (parts[0] || '').trim(), firstName: parts.slice(1).join(',').trim(), name: name, dailyRate: 0,
+                    status: 'Unknown', payType: 'Hourly', lines: [], waitingBasic: 0, waitingCutoffs: 0 };
+      order.push(name);
+    }
+    return emp[name];
+  }
+
+  var regData = _payrollRegisterSheet().getDataRange().getValues(), reg = {};
+  for (var r = 1; r < regData.length; r++) {
+    var p = String(regData[r][0] || '');
+    if (!(p in at) || !regData[r][1]) continue;
+    (reg[p] = reg[p] || []).push({ employee: String(regData[r][1]), basicPay: _m13Round(regData[r][2]) });
+  }
+
+  /* each cutoff's standing with Management: Approved is terminal (A275), a pending row beats an older one */
+  var appr = {};
+  try {
+    var ad = _payApprovalsLite();
+    for (var a = 0; a < ad.length; a++) {
+      var ap = String(ad[a][0] || ''), st = String(ad[a][4] || '');
+      if (!(ap in at)) continue;
+      var rec = appr[ap] = appr[ap] || {};
+      if (st === 'Approved') { rec.approved = true; rec.rows = _payRowsParse(ad[a][7]); rec.decidedAt = String(ad[a][6] || ''); rec.approvedBy = String(ad[a][5] || ''); }
+      else if (st === 'For Approval') { rec.pending = true; rec.sentAt = String(ad[a][3] || ''); }
+      else if (st === 'Rejected') rec.rejected = true;
+    }
+  } catch (e) { /* no approvals sheet: nothing is approved */ }
+
+  var periods = win.map(function (w) {
+    var rec = appr[w.period] || {}, rr = reg[w.period] || [];
+    var out = { period: w.period, label: w.label, from: w.from, to: w.to, range: _m13Day(w.from) + ' – ' + _m13Day(w.to),
+                state: '', people: 0, basic: 0 };
+    var rows = rr;
+    if (rec.approved) {
+      out.state = 'approved'; out.decidedAt = rec.decidedAt; out.approvedBy = rec.approvedBy;
+      if (rec.rows) {
+        rows = rec.rows.map(function (x) { return { employee: String(x.employee || ''), basicPay: _m13Round(x.basicPay) }; });
+        var k = function (list) { return list.map(function (x) { return x.employee + '|' + x.basicPay.toFixed(2); }).sort().join('\n'); };
+        out.source = 'approved';
+        if (k(rows) !== k(rr)) out.registerDiffers = true;        // the register was edited by hand after approval
+      } else out.source = 'register';                              // approved before Code.gs 11
+    } else if (rec.pending) { out.state = 'pending'; out.sentAt = rec.sentAt; }
+    else if (rr.length) out.state = rec.rejected ? 'rejected' : 'saved';
+    else out.state = w.to < today ? 'missing' : 'future';
+    rows.forEach(function (x) {
+      if (!x.employee) return;
+      var e = person(x.employee);
+      out.people++; out.basic = _m13Round(out.basic + x.basicPay);
+      if (out.state === 'approved') e.lines.push({ period: w.period, label: w.label, basic: x.basicPay });
+      else { e.waitingBasic = _m13Round(e.waitingBasic + x.basicPay); if (x.basicPay > 0) e.waitingCutoffs++; }
+    });
+    return out;
+  });
+
+  var results = [];
+  order.forEach(function (name) {
+    var e = emp[name], total = _m13Round(e.lines.reduce(function (t, l) { return t + l.basic; }, 0));
+    var paid = e.lines.filter(function (l) { return l.basic > 0; }), months = {};
+    paid.forEach(function (l) { months[l.period.slice(0, 7)] = 1; });
+    var active = String(e.status).trim().toLowerCase() === 'active';
+    if (!active && !e.lines.length && !e.waitingCutoffs) return;      // left before this 13th month year began
+    results.push({ lastName: e.lastName, firstName: e.firstName, name: e.name, status: e.status, dailyRate: e.dailyRate,
+                   payType: e.payType, totalBasicPay: total, monthsWorked: Object.keys(months).length, periodsCount: paid.length,
+                   thirteenthMonth: _m13Round(total / 12), lines: e.lines, waitingBasic: e.waitingBasic, waitingCutoffs: e.waitingCutoffs });
+  });
+  results.sort(function (x, y) {
+    var sx = String(x.status || '').toLowerCase() === 'active' ? 0 : 1, sy = String(y.status || '').toLowerCase() === 'active' ? 0 : 1;
+    return sx !== sy ? sx - sy : String(x.lastName || '').localeCompare(String(y.lastName || ''));
+  });
+  var approved = periods.filter(function (p) { return p.state === 'approved'; }).length;
+  return { success: true, year: year, currentYear: _m13YearOf(today), basis: 'approved', coverage: _m13Coverage(year), periods: periods, data: results,
+           approvedCutoffs: approved, cutoffs: periods.length, complete: approved === periods.length,
+           total: _m13Round(results.reduce(function (t, x) { return t + x.thirteenthMonth; }, 0)) };
+}
+
+/** get13thMonthPay({year}) — director: the 13th month year worked out from approved payroll. */
 function handleGet13thMonthPay(params) {
   try {
-    var year = parseInt((params && params.year) || new Date().getFullYear(), 10);
-    if (!year || year < 2000) year = new Date().getFullYear();
-    var yearPrefix = String(year) + '-';
+    var year = _m13Year(params && params.year) ||
+      _m13YearOf(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'));
+    return _m13FromPayroll(year);
+  } catch (e) { return { success: false, message: e.message }; }
+}
 
-    // Build employee master map keyed by "LAST, FIRST" (matches Payroll Register's Employee field)
-    var empSheet = _payrollEmployeesSheet();
-    var empData  = empSheet.getDataRange().getValues();
-    var empMap   = {};
-    var empOrder = [];
-    for (var i = 1; i < empData.length; i++) {
-      var er = empData[i];
-      if (!er[0] && !er[1]) continue;
-      var key = String(er[0]||'') + ', ' + String(er[1]||'');
-      empMap[key] = {
-        lastName: String(er[0]||''),
-        firstName: String(er[1]||''),
-        name: key,
-        dailyRate: parseFloat(er[2])||0,
-        status: String(er[5]||'Active'),
-        totalBasicPay: 0,
-        monthsWorked: {},  // dedupe by YYYY-MM
-        periodsCount: 0
-      };
-      empOrder.push(key);
-    }
-
-    // Aggregate Basic Pay from Payroll Register for the target year
-    var regSheet = _payrollRegisterSheet();
-    var regData  = regSheet.getDataRange().getValues();
-    for (var r = 1; r < regData.length; r++) {
-      var row = regData[r];
-      var period = String(row[0]||'');
-      if (!period || period.indexOf(yearPrefix) !== 0) continue;
-      var emp = String(row[1]||'');
-      if (!emp) continue;
-      var basic = parseFloat(row[2])||0;
-      // Employee may exist in register without master record — include them anyway
-      if (!empMap[emp]) {
-        var parts = emp.split(',');
-        empMap[emp] = {
-          lastName: (parts[0]||'').trim(),
-          firstName: (parts[1]||'').trim(),
-          name: emp,
-          dailyRate: 0,
-          status: 'Unknown',
-          totalBasicPay: 0,
-          monthsWorked: {},
-          periodsCount: 0
-        };
-        empOrder.push(emp);
+/** save13thMonthFromPayroll({year}) — director, POST: the finished year's figures become the year's slips
+ *  (the same rows an import writes, so releasing and the employee's dashboard work unchanged). Refused
+ *  until every one of the 24 cutoffs is approved: a slip made early would be short. */
+function handleSave13thMonthFromPayroll(params) {
+  return _withLock(function () {
+    try {
+      var year = _m13Year(params && params.year);
+      if (!year) return { success: false, message: 'Choose a year.' };
+      var calc = _m13FromPayroll(year);
+      if (!calc.complete) {
+        var open = calc.periods.filter(function (p) { return p.state !== 'approved'; });
+        return { success: false, code: 'incomplete', open: open.map(function (p) { return { period: p.period, label: p.label, state: p.state }; }),
+                 message: open.length + ' of the ' + calc.cutoffs + ' cutoffs ' + (open.length === 1 ? 'is' : 'are') + ' not approved yet (' +
+                   open.slice(0, 3).map(function (p) { return p.label; }).join(', ') + (open.length > 3 ? ', …' : '') +
+                   '). The slips can be made once every cutoff of the year is approved.' };
       }
-      empMap[emp].totalBasicPay += basic;
-      empMap[emp].periodsCount  += 1;
-      // Track unique months — period format is "YYYY-MM-A" or "YYYY-MM-B"
-      var ym = period.substring(0, 7);
-      empMap[emp].monthsWorked[ym] = true;
-    }
-
-    var results = [];
-    for (var k = 0; k < empOrder.length; k++) {
-      var e = empMap[empOrder[k]];
-      var monthsCount = Object.keys(e.monthsWorked).length;
-      results.push({
-        lastName: e.lastName,
-        firstName: e.firstName,
-        name: e.name,
-        status: e.status,
-        dailyRate: e.dailyRate,
-        totalBasicPay: Math.round(e.totalBasicPay * 100) / 100,
-        monthsWorked: monthsCount,
-        periodsCount: e.periodsCount,
-        thirteenthMonth: Math.round((e.totalBasicPay / 12) * 100) / 100
+      var clean = calc.data.filter(function (x) { return x.totalBasicPay > 0; }).map(function (x) {
+        var lines = x.lines.map(function (l) { return { label: l.label, basic: _m13Round(l.basic) }; });
+        return { emp: x.name, inFile: '', lines: lines, total: x.totalBasicPay, m13: _m13Round(x.totalBasicPay / 12),
+                 cutoffs: lines.filter(function (l) { return l.basic > 0; }).length,
+                 remarks: x.payType === 'Fixed' ? 'Fixed salary' : '' };
       });
-    }
-
-    // Sort: active first, then by last name
-    results.sort(function(a, b) {
-      var sa = (a.status||'').toLowerCase() === 'active' ? 0 : 1;
-      var sb = (b.status||'').toLowerCase() === 'active' ? 0 : 1;
-      if (sa !== sb) return sa - sb;
-      return (a.lastName||'').localeCompare(b.lastName||'');
-    });
-
-    return { success: true, year: year, data: results };
-  } catch(e) { return { success: false, message: e.message }; }
+      if (!clean.length) return { success: false, message: 'Nobody was paid in ' + calc.coverage + '.' };
+      return _m13WriteYear(year, clean, M13_PAY_SOURCE, calc.coverage);
+    } catch (e) { return { success: false, message: e.message }; }
+  });
 }
 
 // ── Payroll Approval workflow ──────────────────────────────────
@@ -14378,7 +14526,11 @@ function handleSubmitPayrollForApproval(params) {
       }
     }
     var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
-    sheet.appendRow([period, cutoffLabel, submittedBy, now, 'For Approval', '', '', '', totalsJSON, snapshotHtml]);
+    /* A431 — the register rows go with the paper. The page saves the register and only then submits, so
+       these are the figures on the document Management is about to read; approving checks them again. */
+    _payrollRowsCol(sheet);
+    sheet.appendRow([period, cutoffLabel, submittedBy, now, 'For Approval', '', '', '', totalsJSON, snapshotHtml,
+                     '', '', '', '', JSON.stringify(_payRowsFor(period))]);
     return { success: true };
   } catch(e) { return { success: false, message: e.message }; }
 }
@@ -14611,6 +14763,20 @@ function handleDecidePayrollApproval(params) {
     }
     if (rowStatus !== 'For Approval') {
       return { success: false, message: 'That cutoff is already ' + (rowStatus || 'not pending') + '.' };
+    }
+    /* A431 — WHAT IS APPROVED IS WHAT WAS SENT. The register can still be saved while a cutoff waits here,
+       and in 2026 that left an approved paper and a register that disagreed (the 13th month then read the
+       wrong one). So the rows kept with the submission are compared with the register as it stands: a
+       difference refuses the approval and the director submits again. A submission from before Code.gs 11
+       kept no rows, so the register is frozen as it stands at this moment instead. */
+    if (decision === 'Approved') {
+      _payrollRowsCol(sheet);
+      var sentRows = _payRowsParse(sheet.getRange(rowIndex, 15).getValue()), nowRows = _payRowsFor(rowPeriod);
+      if (sentRows && _payRowsKey(sentRows) !== _payRowsKey(nowRows)) {
+        return { success: false, code: 'registerChanged', message: 'The pay register for ' + rowPeriod +
+          ' was changed after it was sent for approval, so this paper no longer matches it. Ask the director to submit it again.' };
+      }
+      if (!sentRows && nowRows.length) sheet.getRange(rowIndex, 15).setValue(JSON.stringify(nowRows));
     }
     var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
     sheet.getRange(rowIndex, 5).setValue(decision);

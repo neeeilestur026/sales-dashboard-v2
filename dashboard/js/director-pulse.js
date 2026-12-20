@@ -86,6 +86,18 @@
     var total = (rows13 || []).reduce(function (s, r) { return s + num(r && r.thirteenthMonth); }, 0);
     return { year: year, monthsElapsed: monthsElapsed, pct: monthsElapsed / 12, total: total, count: (rows13 || []).length };
   };
+  /* A431 — the 13th month year a day is in (26 November opens the next one), and the ring once Code.gs 11
+     answers with the year's cutoffs: how many of the 24 are approved, and the pesos counted so far. */
+  T.m13Year = function (today) {
+    today = today || new Date();
+    var m = today.getMonth();
+    return today.getFullYear() + (m === 11 || (m === 10 && today.getDate() >= 26) ? 1 : 0);
+  };
+  T.accrualApproved = function (res) {
+    var of = (res.periods || []).length || 24, n = Number(res.approvedCutoffs) || 0, rows = res.data || [];
+    return { year: res.year, approved: n, of: of, pct: of ? n / of : 0, count: rows.length,
+             total: rows.reduce(function (s, r) { return s + num(r && r.thirteenthMonth); }, 0) };
+  };
   T.headcount = function (employees) {
     var h = { active: 0, inactive: 0, hourly: 0, fixed: 0, total: 0, list: [] };
     (employees || []).forEach(function (e) {
@@ -204,9 +216,12 @@
 
   function drawRing(a) {
     var el = $('pulseAccrual'); if (!el) return;
-    el.innerHTML = '<div class="l">13th month</div>' +
-      '<div class="dh-ring-wrap"><div class="dh-ring-face"><b>' + a.monthsElapsed + '</b><small>of 12 months</small></div></div>' +
-      '<div class="dh-ring-cap"><span class="v">' + T.money(a.total) + '</span><span>accrued for ' + a.count + ' employee' + (a.count === 1 ? '' : 's') + ' in ' + a.year + '</span></div>';
+    var people = a.count + ' employee' + (a.count === 1 ? '' : 's');
+    el.innerHTML = '<div class="l">13th month</div>' + (a.of
+      ? '<div class="dh-ring-wrap"><div class="dh-ring-face"><b>' + a.approved + '</b><small>of ' + a.of + ' cutoffs</small></div></div>' +
+        '<div class="dh-ring-cap"><span class="v">' + T.money(a.total) + '</span><span>counted for ' + people + ', ' + a.year + ' so far</span></div>'
+      : '<div class="dh-ring-wrap"><div class="dh-ring-face"><b>' + a.monthsElapsed + '</b><small>of 12 months</small></div></div>' +
+        '<div class="dh-ring-cap"><span class="v">' + T.money(a.total) + '</span><span>accrued for ' + people + ' in ' + a.year + '</span></div>');
     var wrap = typeof el.querySelector === 'function' ? el.querySelector('.dh-ring-wrap') : null;
     var arm = function () { setVar(wrap, '--dh-p', a.pct); };
     if (typeof requestAnimationFrame === 'function' && !S.reduced) requestAnimationFrame(function () { requestAnimationFrame(arm); }); else arm();
@@ -299,11 +314,11 @@
   }
   function loadRing() {
     var fetchApi = G(function () { return fetchFromAPI; });
-    var year = new Date().getFullYear();
+    var year = T.m13Year(new Date());   // A431 — the year being earned now, not the calendar year
     if (typeof fetchApi !== 'function') { drawRing(T.accrual(year, [], new Date())); return Promise.resolve(); }
     return Promise.resolve().then(function () { return fetchApi({ action: 'get13thMonthPay', year: year }, { noCache: true }); }).then(function (r) {
       S.rows13 = (r && r.data) || [];
-      drawRing(T.accrual(year, S.rows13, new Date()));
+      drawRing(r && r.periods ? T.accrualApproved(r) : T.accrual(year, S.rows13, new Date()));
       // fill #kpi13 on load instead of waiting for the tab; the tab's own load overwrites it exactly as before
       var td = G(function () { return _thirteenthData; });
       if (Array.isArray(td) && !td.length && S.rows13.length) {
