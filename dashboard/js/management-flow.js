@@ -145,7 +145,8 @@ async function mfLoadApprovals() {
     /* A207 — commissions. Management is the SECOND approver here too: the director signs first, so
        anything still at Pending Director is not management's to act on and is not listed. */
     const comms = _mfCommLive() ? ((cm && cm.data) || []).filter(x => x.status === 'Pending Management') : [];
-    if (!quotes.length && !pos.length && !prs.length && !itins.length && !comms.length) { c.innerHTML = '<div class="mf-empty">✓ Nothing pending your approval.</div>'; return; }
+    const prLine = typeof flowPrWaitingLine === 'function' ? flowPrWaitingLine((pr && pr.data) || []) : '';   // A432 — 5.5
+    if (!quotes.length && !pos.length && !prs.length && !itins.length && !comms.length) { c.innerHTML = prLine + '<div class="mf-empty">✓ Nothing pending your approval.</div>'; return; }
     const qTot = x => _mfn(x.total) || (x.items || []).reduce((s, it) => s + _mfn(it.qty) * _mfn(it.price), 0);
     const qRows = quotes.map(x => `<tr>
       <td><span class="flow-badge b-pending">Quotation</span></td>
@@ -190,7 +191,7 @@ async function mfLoadApprovals() {
         <button class="link-btn del-btn" onclick="mfReject('rejectCommissionRequest','${_mfe(x.commNo)}','commNo')">Reject</button></td></tr>`).join('');
     mfItinByNo = {}; itins.forEach(x => { mfItinByNo[String(x.itineraryNo)] = x; });
     mfCommByNo = {}; comms.forEach(x => { mfCommByNo[String(x.commNo)] = x; });
-    c.innerHTML = `<div style="overflow-x:auto;"><table class="flow-table">
+    c.innerHTML = prLine + `<div style="overflow-x:auto;"><table class="flow-table">
       <thead><tr><th>Type</th><th>No</th><th>Party</th><th class="num">Total</th><th></th></tr></thead>
       <tbody>${qRows}${pRows}${prRows}${iRows}${cRows}</tbody></table></div>`;
   } catch (e) { c.innerHTML = `<div class="mf-empty" style="color:var(--hx-red);">${_mfe(e.message)}</div>`; }

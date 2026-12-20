@@ -70,7 +70,8 @@ async function soVatInit() {
     soClients = ((r && r.data) || []).filter(c => c && c.customer);
   } catch (e) { soClients = []; }
   const dl = document.getElementById('soClientList');
-  if (dl) dl.innerHTML = soClients.map(c => `<option value="${flowEsc(c.customer)}"></option>`).join('');
+  // A432 — a spelling merged into another client is not offered: the list names each client once
+  if (dl) dl.innerHTML = soClients.filter(c => !c.mergedInto).map(c => `<option value="${flowEsc(c.customer)}"></option>`).join('');
 }
 /* The client record a typed name belongs to — matched the way the server's _sgClientRow does: the exact
    name first, then the canonical key (crCanonKey, client-rollup.js — the faithful port of _canonKey), so
@@ -81,6 +82,10 @@ function soClientOf(name) {
   if (!raw) return null;
   const low = raw.toLowerCase();
   const exact = soClients.find(c => String(c.customer).trim().toLowerCase() === low);
+  if (exact && exact.mergedInto) {   // A432 — a merged spelling reads as its client, as the server reads it
+    const m = soClients.find(c => String(c.customer).trim().toLowerCase() === String(exact.mergedInto).trim().toLowerCase());
+    if (m) return m;
+  }
   if (exact || typeof crCanonKey !== 'function') return exact || null;
   const k = crCanonKey(raw);
   return (k && soClients.find(c => crCanonKey(c.customer) === k)) || null;
@@ -114,12 +119,15 @@ function soVatNote() {
     return;
   }
   const as = String(c.customer).trim().toLowerCase() !== name.toLowerCase() ? 'On the Clients list as \u201c' + c.customer + '\u201d. ' : '';
+  /* A432 — the rest of what the order takes from the client record, said once, so nobody types it again */
+  const ewtW = { auto: '1% goods / 2% services', '1': '1%', '2': '2%', none: 'none' }[String(c.ewtRate || '')] || '';
+  const more = [c.paymentTerms ? 'Terms ' + c.paymentTerms : 'No terms on record', ewtW ? 'EWT ' + ewtW : 'EWT not set'].join(' \u00b7 ') + '. ';
   note.textContent = as + (
       !t ? (c.vatType ? 'The client record says ' + SO_VAT_WORDS[c.vatType] + '. Choose the type for this order.'
                       : 'This client has no VAT type on record yet. Choose one; it is kept on this order.')
     : !c.vatType ? 'Kept on this order. The client record has no VAT type yet.'
     : t !== c.vatType ? 'The client record says ' + SO_VAT_WORDS[c.vatType] + '; this order is ' + SO_VAT_WORDS[t] + '.'
-    : 'Default from the client record.');
+    : 'Default from the client record.') + ' ' + more;
 }
 function soVatChanged() {
   const t = document.getElementById('soVatType').value;
@@ -510,6 +518,19 @@ async function saveSO() {
         flowMsg('formMsg', 'Not saved.', false); return;
       }
       payload[zero ? 'confirmZeroPrice' : 'confirmSoDate'] = true;
+      res = await postFlow(act, payload);
+    }
+    /* A432 — 5.1: the customer comes from the Clients list (soClientFromMaster). A name not on it: add it in one step
+       (its VAT type from this order; terms, TIN and EWT are completed on the Clients page), or go back and pick. */
+    if (res && !res.success && res.needsClient) {
+      const name = res.customer || soVal('customer');
+      const add = await flowConfirm('\u201c' + name + '\u201d is not on the Clients list, so its VAT type, terms and EWT are not on record.\n\n' +
+        'Add it to the Clients list and save the order? Complete its terms, TIN and EWT on the Clients page afterwards.',
+        { title: 'Client not on the list', ok: 'Add and save', cancel: 'Pick from the list' });
+      if (!add) { flowMsg('formMsg', 'Not saved. Pick the client from the list.', false); document.getElementById('customer').focus(); return; }
+      const sv = await postFlow('saveClient', Object.assign({ customer: name }, payload.vatType ? { vatType: payload.vatType, zeroRatingRef: payload.zeroRatingRef || '' } : {}));
+      if (!sv || !sv.success) throw new Error((sv && sv.message) || 'Could not add the client.');
+      soClients.push({ customer: name, vatType: payload.vatType || '', zeroRatingRef: payload.zeroRatingRef || '' });
       res = await postFlow(act, payload);
     }
     // A331 — a customer not on the Clients list: a recorded reason, then the same payload again

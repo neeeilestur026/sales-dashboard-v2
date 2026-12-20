@@ -708,6 +708,8 @@ SECURED_ACTIONS = [
     "createShipment", "voidShipment", "deleteShipment", "createDelivery", "voidDelivery",   # A426 B
     "setInvoiceReceived", "previewDueDates",   # A426 D4
     "getBankDetails",   # A432 — whole account numbers, paying roles only
+    "getClientReview", "previewClientMerge", "getReviewLists",   # A432 — secured reads (the client master, the review lists)
+    "mergeClientNames", "undoClientMerge",   # A432 — accounting, admin or the director
     "previewInvoiceCost",   # A427 F2 — a read, secured
     "recordCashPurchase",   # A426 F3
     "recordCollectionBatch", "recordCustomerAdvance", "applyCustomerAdvance", "voidCustomerAdvance",   # A426 G
@@ -794,6 +796,8 @@ SECURE_ROLES = {
     "setOpeningBalance": _OPS, "deleteMigratedRecords": frozenset({"admin", "director"}),
     # management's selling prices
     "setMgmtPricing": _OFFICE, "rejectMgmtPricing": _OFFICE,
+    # A432 — the client master: one name read as another client (no record is rewritten)
+    "mergeClientNames": _OPS, "undoClientMerge": _OPS,
 }
 
 

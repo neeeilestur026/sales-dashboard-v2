@@ -76,6 +76,12 @@ const ar = (store, arNo) => store.ARAging.find(r => r['AR No'] === arNo);
   eq('  the reference travels with the order', store.SalesOrders[1]['Zero Rating Ref'], 'BOI-ZR-2026-014');
   r = mkSO(ctx, 'SO-3', 'ACME', 50000, { vatType: 'VAT-0' });
   ok('VAT-0 with no reference anywhere: refused, no reason opens it', !r.success && !r.needsReason && /zero-rating reference/i.test(r.message), r);
+  /* A432 — the customer is picked from the Clients list (soClientFromMaster, on by default): an unknown name is
+     refused and the page offers to add it. The A331 reason path below is what the switch set to off gives back. */
+  r = mkSO(ctx, 'SO-4', 'NEWCO TRADING', 50000, Object.assign({ vatType: 'VAT-12' }, WHY));
+  ok('A432: a customer not on the Clients list is refused, even with a reason, and the page is told to add it',
+     !r.success && r.needsClient === true && r.customer === 'NEWCO TRADING' && store.SalesOrders.length === 2, r);
+  store.FlowSettings.push({ Key: 'soClientFromMaster', Value: 'off' });
   r = mkSO(ctx, 'SO-4', 'NEWCO TRADING', 50000, { vatType: 'VAT-12' });
   ok('a customer not on the Clients list asks for a reason', has(r, 'unknownCustomer'), r);
   eq('  and writes nothing', store.SalesOrders.length, 2);

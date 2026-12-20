@@ -62,6 +62,10 @@
         <h3 style="font-size:0.95rem;font-weight:600;">Clients</h3>
         <input type="text" id="cSearch" placeholder="Search…" style="max-width:220px;">
       </div>
+      <!-- A432 — the client master review: what is missing, names on the books that are not on the list, two rows of one
+           client, and the merges decided so far. Accounting, admin, management and the director (FlowAPI 210). -->
+      <div class="hx-chips cli-views" id="cliViews" role="tablist" aria-label="Show" hidden></div>
+      <p class="cli-why" id="cliWhy" hidden></p>
       <div id="container" style="overflow-x:auto;"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>
       <div id="msg" class="flow-msg" style="display:none;"></div>
     </div>

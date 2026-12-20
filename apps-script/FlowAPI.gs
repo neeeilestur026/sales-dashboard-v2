@@ -283,6 +283,10 @@ var SCHEMA = {
   // it appears on an order; 'Canonical' groups the spellings that are one client; 'Display Name' is
   // the folder. Edit a row to correct a merge — the matcher only proposes, this decides.
   ClientAliases: ['Raw Name', 'Canonical', 'Display Name', 'Updated At'],
+  /* A432 — "this spelling is that client". A merge writes ONE row here and changes no order, invoice or receivable:
+     every lookup by name (VAT and EWT defaults, filing, the reviews) reads the spelling as the client it was merged
+     into. Undo stamps Undone By/At; the row stays as the record of who decided what. */
+  ClientMerges:  ['From', 'Into', 'Reason', 'By', 'At', 'Undone By', 'Undone At'],
 
   // A277 — 'Stage' APPENDED: 'Prospect' on a row the lead-gen hand-off created, blank on a real
   // customer. saveClient writes this sheet as a LITERAL of SCHEMA.Clients.length values, so any
@@ -990,6 +994,8 @@ var _SECURED = {
   setInvoiceReceived: 1, previewDueDates: 1,                            // A426 D4 — previewDueDates reads by role
   previewInvoiceCost: 1,                                                // A427 F2 — a read, secured (POST)
   getBankDetails: 1,                                                    // A432 — whole account numbers, paying roles only
+  getClientReview: 1, previewClientMerge: 1, getReviewLists: 1,         // A432 — secured READS (the client master, the review lists)
+  mergeClientNames: 1, undoClientMerge: 1,                              // A432 — accounting, admin or the director
   previewCleanup: 1, applyCleanup: 1, undoCleanup: 1, getCleanups: 1,   // A426 section 6 — the director applies; reads by role
   recordCashPurchase: 1,                                                // A426 F3 — the director only
   recordCollectionBatch: 1, recordCustomerAdvance: 1, applyCustomerAdvance: 1, voidCustomerAdvance: 1,   // A426 G
@@ -5125,6 +5131,13 @@ function _sgClientRow(name) {
   if (!raw) return null;
   return _sgMemo('client|' + raw, function () {
     var rows = _rows('Clients'), low = raw.toLowerCase();
+    /* A432 — a spelling merged into another client reads as that client, even where the spelling has a row of its own */
+    var into = _clientMergedInto(raw);
+    if (into) {
+      var lowI = into.trim().toLowerCase();
+      var hitI = rows.filter(function (r) { return String(r['Customer'] || '').trim().toLowerCase() === lowI; })[0];
+      if (hitI) return hitI;
+    }
     var hit = rows.filter(function (r) { return String(r['Customer'] || '').trim().toLowerCase() === low; })[0];
     if (hit) return hit;
     var key = '';
@@ -5132,6 +5145,12 @@ function _sgClientRow(name) {
     if (!key) return null;
     return rows.filter(function (r) { return String(r['Customer'] || '') && _canonKey(String(r['Customer'])) === key; })[0] || null;
   });
+}
+/* A432 — 5.1: a sales order's customer is a client on the list, so its VAT type, terms and EWT come from one place.
+   The page offers "add to the Clients list" in one tap; the reason path stays for soClientFromMaster = off. */
+function _soNeedsClient(name) {
+  return { success: false, needsClient: true, customer: String(name || '').trim(),
+    message: '"' + String(name || '').trim() + '" is not on the Clients list. Pick the client from the list, or add it to the list first so its VAT type, terms and EWT are on record.' };
 }
 function _sgClientVat(name) { var r = _sgClientRow(name); return r ? _sgVatType(r['Default VAT Type']) : ''; }
 function _sgClientZeroRef(name) { var r = _sgClientRow(name); return r ? String(r['Zero Rating Ref'] || '').trim() : ''; }
@@ -5296,6 +5315,105 @@ function getMonthCheck(p) {
     o2c: _o2cOn() ? _o2cMonthCheck() : null };   // A426 H4 — absent (null) while the switch is off
 }
 
+/* ════════════════════════════════════════════════════════════════════════
+   A432 — 5.9 REVIEW LISTS. Records to look at across ALL months, on the Month check. Read-only: nothing here
+   corrects anything; each list says where a person corrects it. Rows dated before the cutover (reviewCutover,
+   default 1 Jan 2027) are the migrated history and are labelled so, not mixed in with new mistakes.
+   Each item: { ref, customer, date, amount, detail } — the Month check's own row shape. No bank numbers.
+   ════════════════════════════════════════════════════════════════════════ */
+function _reviewCutover() {
+  var v = _a407Set('reviewcutover') || _a407Set('reviewCutover');
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '2027-01-01';
+}
+function getReviewLists(p) {
+  if (!_booksMayView(p)) return { success: false, message: 'The review lists are for accounting, admin, management and the director.' };
+  var cut = _reviewCutover(), hist = function (d) { return d && d < cut ? ' (history, before ' + cut + ')' : ''; };
+  var L = {};
+  var cr = _clientReview();
+  L.clientsToComplete = cr.toComplete.map(function (c) {
+    return { ref: c.customer, customer: '', date: c.last, amount: null, detail: 'Missing: ' + c.missing.join(', ') + (c.salesOrders ? ' · ' + c.salesOrders + ' sales order(s)' : '') };
+  });
+  L.customersNotInMaster = cr.notInMaster.map(function (u) {
+    var used = [u.salesOrders && u.salesOrders + ' order(s)', u.invoices && u.invoices + ' invoice(s)', u.receivables && u.receivables + ' receivable(s)'].filter(Boolean).join(', ');
+    return { ref: u.name, customer: '', date: u.last, amount: null, detail: used + (u.suggest.length ? ' · closest on the list: ' + u.suggest.join(' / ') : ' · no close name on the list') };
+  });
+  L.sameClient = cr.sameClient.map(function (g) { return { ref: g.names[0], customer: '', date: '', amount: null, detail: 'Also on the list as: ' + g.names.slice(1).join(' / ') }; });
+
+  /* stock */
+  var inv = _rows('Inventory'), isStock = function (r) { return !String(r['Type'] || '').trim() || /stock/i.test(String(r['Type'])); };
+  L.stockNoCost = inv.filter(function (r) { return isStock(r) && String(r['Description'] || r['Item No'] || '').trim() && !(_num(r['Landed Cost/Unit']) > 0); })
+    .map(function (r) { return { ref: String(r['Item No'] || r['Item ID'] || ''), customer: String(r['Description'] || ''), date: _dateStr(r['Last Updated']), amount: null,
+      detail: 'No landed cost · on hand ' + _num(r['Available Balance']) + (String(r['Item ID'] || '') ? ' · ' + r['Item ID'] : '') }; })
+    .sort(function (a, b) { return (b.detail.indexOf('on hand 0 ') < 0 ? 1 : 0) - (a.detail.indexOf('on hand 0 ') < 0 ? 1 : 0); });
+  var byNo = {};
+  inv.forEach(function (r) {
+    var no = String(r['Item No'] || '').trim(); if (!no || /^(n\/?a|tba|-+|none)$/i.test(no)) return;
+    (byNo[no.toLowerCase()] = byNo[no.toLowerCase()] || []).push(r);
+  });
+  L.stockDupNumbers = Object.keys(byNo).filter(function (k) { return byNo[k].length > 1; }).map(function (k) {
+    var g = byNo[k];
+    return { ref: String(g[0]['Item No']), customer: '', date: '', amount: null,
+      detail: g.length + ' items share this number: ' + g.map(function (r) { return String(r['Description'] || '') + (r['Item ID'] ? ' (' + r['Item ID'] + ')' : ''); }).join(' / ') };
+  });
+
+  /* invoices */
+  var stockId = {}, stockNo = {};
+  inv.forEach(function (r) { if (!isStock(r)) return; if (r['Item ID']) stockId[String(r['Item ID'])] = 1; var n = String(r['Item No'] || '').trim().toLowerCase(); if (n && !/^(n\/?a|tba)$/.test(n)) stockNo[n] = 1; });
+  var zeroLines = {};
+  _rows('InvoiceItems').forEach(function (l) {
+    var goods = (l['Item ID'] && stockId[String(l['Item ID'])]) || stockNo[String(l['Item No'] || '').trim().toLowerCase()];
+    if (goods && _num(l['Qty']) > 0 && !(_num(l['Line COGS']) > 0)) (zeroLines[String(l['INV No'])] = zeroLines[String(l['INV No'])] || []).push(String(l['Item Name'] || l['Item No'] || ''));
+  });
+  var liveInv = _rows('Invoices').filter(function (v) { return String(v['Voided'] || '') !== 'true'; });
+  L.invoiceZeroCost = liveInv.filter(function (v) { return zeroLines[String(v['INV No'])]; }).map(function (v) {
+    var z = zeroLines[String(v['INV No'])];
+    return { ref: String(v['INV No']), customer: String(v['Customer'] || ''), date: _dateStr(v['Date']), amount: _num(v['Total Sales']),
+      detail: 'No cost of goods on ' + z.length + ' stock line(s): ' + z.slice(0, 3).join(', ') + (z.length > 3 ? '…' : '') + hist(_dateStr(v['Date'])) };
+  });
+  L.invoiceCostAbovePrice = liveInv.filter(function (v) { return _num(v['Total COGS']) > _num(v['Total Sales']) && _num(v['Total Sales']) > 0; }).map(function (v) {
+    return { ref: String(v['INV No']), customer: String(v['Customer'] || ''), date: _dateStr(v['Date']), amount: _num(v['Total Sales']),
+      detail: 'Cost ' + _num(v['Total COGS']).toFixed(2) + ' is above the sale ' + _num(v['Total Sales']).toFixed(2) };
+  });
+
+  /* receivables */
+  L.receivablesOdd = _rows('ARAging').filter(function (a) { return _num(a['Amount (PHP)']) < 0 || (!_dateStr(a['Due Date']) && !/^paid$/i.test(String(a['Status'] || '').trim())); })
+    .map(function (a) {
+      var neg = _num(a['Amount (PHP)']) < 0;
+      return { ref: String(a['AR No']), customer: String(a['Customer'] || ''), date: _dateStr(a['Created At']), amount: _num(a['Amount (PHP)']),
+        detail: (neg ? 'Negative amount' : 'No due date') + (String(a['INV No'] || '') ? ' · ' + a['INV No'] : ' · no invoice number') };
+    });
+
+  /* payables */
+  L.paidNoRef = _rows('PaymentRequests').filter(function (r) { return /^paid$/i.test(String(r['Status'] || '').trim()) && (!String(r['Payment Ref'] || '').trim() || !_dateStr(r['Value Date'])); })
+    .map(function (r) {
+      var miss = [!String(r['Payment Ref'] || '').trim() && 'payment reference', !_dateStr(r['Value Date']) && 'value date'].filter(Boolean).join(' and ');
+      return { ref: String(r['PR No']), customer: String(r['Supplier'] || r['Payee'] || ''), date: _dateStr(r['Paid At'] || r['Updated At']), amount: _num(r['Amount']),
+        detail: 'Paid with no ' + miss + hist(_dateStr(r['Paid At'] || r['Updated At'])) };
+    });
+
+  /* links */
+  var purpose = {};
+  _rows('DocMeta').forEach(function (m) { if (String(m['Source Type']) === 'PurchaseOrder' && /^Purpose:/.test(String(m['Notes'] || ''))) purpose[String(m['Source No'])] = String(m['Notes']).replace(/^Purpose:\s*/, ''); });
+  L.poNoSO = _rows('PurchaseOrders').filter(function (r) { return !String(r['SO No'] || '').trim() && !purpose[String(r['PO No'])]; }).map(function (r) {
+    return { ref: String(r['PO No']), customer: String(r['Supplier'] || ''), date: _dateStr(r['Date']), amount: _num(r['Total (PHP) Est']) || null,
+      detail: 'No sales order and no purpose' + hist(_dateStr(r['Date'])) };
+  });
+  L.receivingNoPO = _rows('MaterialsReceiving').filter(function (r) { return !String(r['PO No'] || '').trim(); }).map(function (r) {
+    return { ref: String(r['MR No']), customer: String(r['Supplier'] || ''), date: _dateStr(r['Date']), amount: null,
+      detail: 'No purchase order' + (hist(_dateStr(r['Date'])) || ' (new: the reason is on the Overrides list)') };
+  });
+  var invoicedSO = {};
+  liveInv.forEach(function (v) { if (String(v['SO No'] || '')) invoicedSO[String(v['SO No'])] = 1; });
+  L.deliveredNotInvoicedOld = _rows('SalesOrders').filter(function (o) {
+    var no = String(o['SO No']); return /deliver/i.test(String(o['Status'] || '')) && !invoicedSO[no] && !_o2cIsNew(no);
+  }).map(function (o) {
+    return { ref: String(o['SO No']), customer: String(o['Customer'] || ''), date: _dateStr(o['Date']), amount: _num(o['Total']), detail: 'Delivered, no invoice yet (old way)' };
+  });
+  var counts = {};
+  Object.keys(L).forEach(function (k) { counts[k] = L[k].length; });
+  return { success: true, cutover: cut, lists: L, counts: counts };
+}
+
 /** A331 — read-only. What a payment form needs to show the expected EWT BEFORE anything is saved: per
  *  receivable, the EWT per peso settled and its basis, from the same _sgEwtContext the save checks
  *  against, so the page and the server can never disagree. check:false means the receivable cannot be
@@ -5344,6 +5462,7 @@ function createSalesOrder(p) {
   if (_sgOn()) {
     if (!sgVat) return _sgRefuse('Choose the VAT type for this order: 12% VAT, zero-rated or VAT-exempt. The order\'s amounts are before VAT.');
     if (sgVat === 'VAT-0' && !sgZero) return _sgRefuse('A zero-rated order needs its zero-rating reference (the certificate or ruling). Add it to the order or to the client.');
+    if (!_sgClientRow(p.customer) && _settingOn('soClientFromMaster')) return _soNeedsClient(p.customer);   // A432
     var sgBlock = _sgResolve(_sgClientRow(p.customer) ? [] : [{ rule: 'unknownCustomer', ref: p.soNo || '',
       expected: 'a customer on the Clients list', entered: String(p.customer),
       message: '"' + p.customer + '" is not on the Clients list, so its VAT and EWT defaults are unknown. Add the client first, or choose its existing spelling.' }],
@@ -5712,6 +5831,7 @@ function updateSalesOrder(p) {
       if (dlBlock) return dlBlock;
     }
     if (p.customer && !_sgSameClient(p.customer, cur['Customer'])) {
+      if (!_sgClientRow(p.customer) && _settingOn('soClientFromMaster')) return _soNeedsClient(p.customer);   // A432
       var sgBlock = _sgResolve(_sgClientRow(p.customer) ? [] : [{ rule: 'unknownCustomer', ref: String(no),
         expected: 'a customer on the Clients list', entered: String(p.customer),
         message: '"' + p.customer + '" is not on the Clients list. Add the client first, or choose its existing spelling.' }],
@@ -12570,7 +12690,12 @@ function _clientRegistry() {
     if (raw && key) byRaw[raw] = key;
     if (key && disp && !byKey[key]) byKey[key] = disp;
   });
-  _CLIENT_REG_CACHE = { byRaw: byRaw, byKey: byKey };
+  var mergedTo = {};   // A432 — a decided merge outranks every alias row
+  _clientMergesActive().forEach(function (m) {
+    var raw = _rawKey(m.from), key = _canonKey(m.into);
+    if (raw && key) { byRaw[raw] = key; mergedTo[raw] = m.into; }
+  });
+  _CLIENT_REG_CACHE = { byRaw: byRaw, byKey: byKey, mergedTo: mergedTo };
   return _CLIENT_REG_CACHE;
 }
 
@@ -16224,7 +16349,7 @@ var _FLOW_SETTING_DEFAULTS = {
      o2cDirectorBillUnreceived: the director (only) may bill new-way goods not yet received, with a reason.
      poNeedsPurpose: a purchase order names its sales order or says what it is for (stock, office use, ...).
      rcvNeedsPO: a receiving with no purchase order needs a reason. */
-  prPaidNeedsRef: 'on', soDeliveredReason: 'on', itemNoUnique: 'on', zeroCostWarn: 'on', o2cDirectorBillUnreceived: 'on',
+  prPaidNeedsRef: 'on', soClientFromMaster: 'on', soDeliveredReason: 'on', itemNoUnique: 'on', zeroCostWarn: 'on', o2cDirectorBillUnreceived: 'on',
   poNeedsPurpose: 'on', rcvNeedsPO: 'on'
 };
 function getFlowSettings() {
@@ -19096,6 +19221,7 @@ var _MODULE_MAP = {
   saveSalesPlanTarget: ['Sales plan', 'Target set'], saveSalesPlanAccount: ['Sales plan', 'Account updated'], saveSalesOpp: ['Sales plan', 'Pipeline updated'],
   archiveSalesOpp: ['Sales plan', 'Lead archived'],   // A403
   saveClientHubTier: ['Client hub', 'Major / Minor set'],   // A404
+  mergeClientNames: ['Clients', 'Names merged'], undoClientMerge: ['Clients', 'Merge undone'],   // A432
   linkOrderQuotations: ['Sales Order', 'Quotation won'],   // A407 — the director connects orders to their quotations
   voidCollection: ['Collection', 'Voided'],
   voidInvoice: ['Invoice', 'Voided'],
@@ -22171,8 +22297,150 @@ function getClients() {
       updatedBy: r['Updated By'] || '', updatedAt: r['Updated At'] || '', stage: r['Stage'] || '',   // A277
       vatType: _sgVatType(r['Default VAT Type']), zeroRatingRef: String(r['Zero Rating Ref'] || ''),        // A331
       ewtRate: String(r['EWT Rate'] == null ? '' : r['EWT Rate']), tin: String(r['TIN'] || ''),
+      mergedInto: _clientMergedInto(r['Customer']),   // A432 — '' unless this spelling was merged into another client
       rowIndex: r.rowIndex };
   }) };
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   A432 — THE CLIENT MASTER: what is missing, which names are one client, and a merge that rewrites nothing.
+   ════════════════════════════════════════════════════════════════════════ */
+function _clientMergesActive() {
+  return _o2cRowsIf('ClientMerges').filter(function (r) { return String(r['From'] || '').trim() && String(r['Into'] || '').trim() && !String(r['Undone At'] || ''); })
+    .map(function (r) { return { from: String(r['From']).trim(), into: String(r['Into']).trim(), reason: String(r['Reason'] || ''),
+      by: String(r['By'] || ''), at: _dateStr(r['At']), rowIndex: r.rowIndex }; });
+}
+function _clientMergedInto(name) {
+  var raw = _rawKey(name); if (!raw) return '';
+  var reg = null;
+  try { reg = _clientRegistry(); } catch (e) { reg = null; }
+  return (reg && reg.mergedTo && reg.mergedTo[raw]) || '';
+}
+var _CLIENT_FIELDS_TO_COMPLETE = [['Default VAT Type', 'VAT type'], ['Payment Terms', 'payment terms'], ['TIN', 'TIN'], ['EWT Rate', 'EWT rate'], ['Address', 'address']];
+var _CLIENT_FILLABLE = ['Address', 'Contact Person', 'Designation', 'Email', 'Phone', 'Payment Terms', 'Default VAT Type', 'Zero Rating Ref', 'EWT Rate', 'TIN'];
+/** Words a name shares with another, for "closest on the list" (suggestions only; a person decides). */
+function _clientWords(name) { return _canonKey(name).split(' ').filter(function (w) { return w.length >= 3; }); }
+function _clientSimilar(a, b) {
+  var wa = _clientWords(a), wb = _clientWords(b);
+  if (!wa.length || !wb.length) return 0;
+  var shared = wa.filter(function (w) { return wb.indexOf(w) >= 0; }).length;
+  return shared / Math.max(wa.length, wb.length);
+}
+/** Every customer name the books use, with how often and when last: orders, live invoices, receivables. */
+function _clientNamesInUse() {
+  var by = {};
+  var add = function (name, kind, day) {
+    var n = String(name || '').trim(); if (!n) return;
+    var k = n.toLowerCase(), e = by[k] || (by[k] = { name: n, salesOrders: 0, invoices: 0, receivables: 0, last: '' });
+    e[kind]++; if (day && day > e.last) e.last = day;
+  };
+  _rows('SalesOrders').forEach(function (r) { add(r['Customer'], 'salesOrders', _dateStr(r['Date'])); });
+  _rows('Invoices').forEach(function (r) { if (String(r['Voided'] || '') !== 'true') add(r['Customer'], 'invoices', _dateStr(r['Date'])); });
+  _rows('ARAging').forEach(function (r) { add(r['Customer'], 'receivables', _dateStr(r['Created At'])); });
+  return Object.keys(by).map(function (k) { return by[k]; });
+}
+/** The review of the client master. Read-only: it lists, a person decides. */
+function _clientReview() {
+  var rows = _rows('Clients').filter(function (r) { return String(r['Customer'] || '').trim(); });
+  var masters = rows.filter(function (r) { return !_clientMergedInto(r['Customer']); });
+  var inUse = _clientNamesInUse(), useBy = {};
+  inUse.forEach(function (u) { useBy[u.name.toLowerCase()] = u; });
+  var toComplete = [];
+  masters.forEach(function (r) {
+    var missing = _CLIENT_FIELDS_TO_COMPLETE.filter(function (f) { return !String(r[f[0]] == null ? '' : r[f[0]]).trim(); }).map(function (f) { return f[1]; });
+    if (!missing.length) return;
+    var u = useBy[String(r['Customer']).trim().toLowerCase()] || {};
+    toComplete.push({ customer: String(r['Customer']).trim(), missing: missing, salesOrders: u.salesOrders || 0, last: u.last || '' });
+  });
+  toComplete.sort(function (a, b) { return (b.salesOrders - a.salesOrders) || (a.customer < b.customer ? -1 : 1); });
+  var notInMaster = inUse.filter(function (u) { return !_sgClientRow(u.name); }).map(function (u) {
+    var sugg = masters.map(function (m) { return { name: String(m['Customer']).trim(), score: _clientSimilar(u.name, m['Customer']) }; })
+      .filter(function (x) { return x.score >= 0.5; }).sort(function (a, b) { return b.score - a.score; }).slice(0, 3)
+      .map(function (x) { return x.name; });
+    return { name: u.name, salesOrders: u.salesOrders, invoices: u.invoices, receivables: u.receivables, last: u.last, suggest: sugg };
+  }).sort(function (a, b) { return (b.salesOrders + b.invoices) - (a.salesOrders + a.invoices) || (a.name < b.name ? -1 : 1); });
+  var byKey = {};
+  masters.forEach(function (r) { var k = _canonKey(r['Customer']); if (k) (byKey[k] = byKey[k] || []).push(String(r['Customer']).trim()); });
+  var sameClient = Object.keys(byKey).filter(function (k) { return byKey[k].length > 1; }).map(function (k) { return { names: byKey[k] }; });
+  return { toComplete: toComplete, notInMaster: notInMaster, sameClient: sameClient, merges: _clientMergesActive(),
+    masters: masters.length, total: rows.length };
+}
+function _clientMayMerge(p) { return ['accounting', 'admin', 'director'].indexOf(String((p && p.actorRole) || '').trim().toLowerCase()) >= 0; }
+function getClientReview(p) {
+  if (!_booksMayView(p)) return { success: false, message: 'The client review is for accounting, admin, management and the director.' };
+  var r = _clientReview();
+  r.success = true; r.mayMerge = _clientMayMerge(p);
+  return r;
+}
+/** What a merge would do, before it is done. Nothing is written. */
+function _clientMergePlan(p) {
+  var from = String(p.from || '').trim(), into = String(p.into || '').trim();
+  if (!from || !into) return { error: 'Choose the name to merge and the client it belongs to.' };
+  if (from.toLowerCase() === into.toLowerCase()) return { error: 'That is the same name.' };
+  var rows = _rows('Clients');
+  var intoRow = rows.filter(function (r) { return String(r['Customer'] || '').trim().toLowerCase() === into.toLowerCase(); })[0];
+  if (!intoRow) return { error: '"' + into + '" is not on the Clients list. Merge into a client on the list.' };
+  if (_clientMergedInto(into)) return { error: '"' + into + '" was itself merged into "' + _clientMergedInto(into) + '". Merge into that client.' };
+  if (_clientMergedInto(from)) return { error: '"' + from + '" is already merged into "' + _clientMergedInto(from) + '". Undo that first.' };
+  var fromRow = rows.filter(function (r) { return String(r['Customer'] || '').trim().toLowerCase() === from.toLowerCase(); })[0] || null;
+  var low = from.toLowerCase(), count = function (sheet, col, skip) {
+    return _rows(sheet).filter(function (r) { return String(r[col] || '').trim().toLowerCase() === low && !(skip && skip(r)); }).length;
+  };
+  var counts = { salesOrders: count('SalesOrders', 'Customer'), invoices: count('Invoices', 'Customer', function (r) { return String(r['Voided'] || '') === 'true'; }),
+    receivables: count('ARAging', 'Customer'), collections: count('Collections', 'Customer') };
+  var fills = [];
+  if (fromRow) _CLIENT_FILLABLE.forEach(function (f) {
+    var have = String(intoRow[f] == null ? '' : intoRow[f]).trim(), give = String(fromRow[f] == null ? '' : fromRow[f]).trim();
+    if (!have && give) fills.push({ field: f, value: give });
+  });
+  return { from: from, into: into, intoRow: intoRow, fromRow: fromRow, counts: counts, fills: fills };
+}
+function previewClientMerge(p) {
+  if (!_booksMayView(p)) return { success: false, message: 'The client review is for accounting, admin, management and the director.' };
+  var plan = _clientMergePlan(p);
+  if (plan.error) return { success: false, message: plan.error };
+  var c = plan.counts;
+  return { success: true, from: plan.from, into: plan.into, counts: c, hasOwnRow: !!plan.fromRow,
+    fills: plan.fills.map(function (f) { return { field: f.field, value: f.value }; }),
+    message: '"' + plan.from + '" will read as "' + plan.into + '": its ' + c.salesOrders + ' sales order(s), ' + c.invoices + ' invoice(s), ' +
+      c.receivables + ' receivable(s) and ' + c.collections + ' collection(s) take that client\'s VAT, terms and EWT. ' +
+      'Nothing on those records is rewritten, and Undo puts it back.' };
+}
+function mergeClientNames(p) {
+  if (!_clientMayMerge(p)) return { success: false, message: 'Only accounting, admin or the director can merge client names.' };
+  var dup = _refSeen('mergeClientNames', p.clientRef);
+  if (dup) return { success: true, duplicate: true, from: String(p.from || ''), into: dup, message: 'Merged.' };
+  var reason = String(p.reason || '').trim();
+  if (reason.length < 4) return { success: false, needsReason: 'clientMerge', message: 'Say why these are one client (for example "same TIN" or "same company, short name").' };
+  var plan = _clientMergePlan(p);
+  if (plan.error) return { success: false, message: plan.error };
+  var filled = [];
+  if (String(p.fillBlanks || '') === 'true' || p.fillBlanks === true) {
+    var sh = _sheet('Clients'), cols = SCHEMA.Clients;
+    plan.fills.forEach(function (f) {
+      var ci = cols.indexOf(f.field); if (ci < 0) return;
+      if (f.field === 'Default VAT Type' && !_sgVatType(f.value)) return;
+      sh.getRange(plan.intoRow.rowIndex, ci + 1, 1, 1).setValues([[f.field === 'Default VAT Type' ? _sgVatType(f.value) : f.value]]);
+      filled.push(f.field);
+    });
+  }
+  _append('ClientMerges', [plan.from, plan.into, (reason + (filled.length ? ' [filled on the client: ' + filled.join(', ') + ']' : '')).slice(0, 400),
+    String(p.actorName || ''), _now(), '', '']);
+  _CLIENT_REG_CACHE = null; _DISPLAY_CACHE = null;
+  _refStore('mergeClientNames', p.clientRef, plan.into);
+  return { success: true, from: plan.from, into: plan.into, filled: filled,
+    message: '"' + plan.from + '" now reads as "' + plan.into + '".' + (filled.length ? ' Filled on the client: ' + filled.join(', ') + '.' : '') };
+}
+function undoClientMerge(p) {
+  if (!_clientMayMerge(p)) return { success: false, message: 'Only accounting, admin or the director can undo a merge.' };
+  var from = String(p.from || '').trim().toLowerCase();
+  var hit = _clientMergesActive().filter(function (m) { return m.from.toLowerCase() === from; }).pop();
+  if (!hit) return { success: false, message: 'That name is not merged.' };
+  var sh = _sheet('ClientMerges'), cols = SCHEMA.ClientMerges;
+  sh.getRange(hit.rowIndex, cols.indexOf('Undone By') + 1, 1, 2).setValues([[String(p.actorName || ''), _now()]]);
+  _CLIENT_REG_CACHE = null; _DISPLAY_CACHE = null;
+  return { success: true, from: hit.from, into: hit.into,
+    message: '"' + hit.from + '" is its own name again. Fields filled on "' + hit.into + '" stay; change them on the client if needed.' };
 }
 function saveClient(p) {
   var name = String(p.customer || '').trim();
@@ -26664,6 +26932,8 @@ var HANDLERS = {
   setInvoiceReceived: setInvoiceReceived, previewDueDates: previewDueDates,   // A426 D4
   previewInvoiceCost: previewInvoiceCost,   // A427 F2
   getBankDetails: getBankDetails,   // A432 — the whole account number, paying roles only
+  getClientReview: getClientReview, previewClientMerge: previewClientMerge, getReviewLists: getReviewLists,   // A432
+  mergeClientNames: mergeClientNames, undoClientMerge: undoClientMerge,                                      // A432
   previewCleanup: previewCleanup, applyCleanup: applyCleanup, undoCleanup: undoCleanup, getCleanups: getCleanups,   // A426 section 6
   recordCashPurchase: recordCashPurchase,                                     // A426 F3
   recordCollectionBatch: recordCollectionBatch, recordCustomerAdvance: recordCustomerAdvance,   // A426 G
@@ -26948,6 +27218,7 @@ var MUTATIONS = {
   saveCandidateEval: 1, archiveCandidateEval: 1,   // A400 — recruitment evaluation forms
   saveSalesPlanTarget: 1, saveSalesPlanAccount: 1, saveSalesOpp: 1, archiveSalesOpp: 1,   // A403 — the Sales plan
   saveClientHubTier: 1,   // A404 — Major / Minor from the client hub (the Client Book rows)
+  mergeClientNames: 1, undoClientMerge: 1,   // A432 — the client master
   savePfInquiry: 1,
   createPricingRequest: 1, updatePRSourcing: 1, submitForPricing: 1, setMgmtPricing: 1,
   rejectMgmtPricing: 1,

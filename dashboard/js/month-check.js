@@ -21,8 +21,30 @@ const MC_WHERE = {   // where each kind of record is corrected
   no2307: 'flow-collections.html', partialOld: 'flow-ar-aging.html', overrides: '', demo: '',
   // A426 H4
   deliveredNotInvoiced: 'flow-invoices.html', beyondReceived: 'flow-sales-orders.html', costVsPO: 'flow-sales-orders.html',
-  provisional: 'flow-sales-orders.html', shipmentsOpen: 'flow-shipments.html', legacyOpen: 'flow-sales-orders.html'
+  provisional: 'flow-sales-orders.html', shipmentsOpen: 'flow-shipments.html', legacyOpen: 'flow-sales-orders.html',
+  // A432 — the review lists (all months)
+  clientsToComplete: 'flow-clients.html', customersNotInMaster: 'flow-clients.html', sameClient: 'flow-clients.html',
+  stockNoCost: 'flow-inventory.html', stockDupNumbers: 'flow-inventory.html', invoiceZeroCost: 'flow-invoices.html',
+  invoiceCostAbovePrice: 'flow-invoices.html', receivablesOdd: 'flow-ar-aging.html', paidNoRef: 'flow-payment-requests.html',
+  poNoSO: 'flow-purchase-orders.html', receivingNoPO: 'flow-receiving.html', deliveredNotInvoicedOld: 'flow-invoices.html'
 };
+/* A432 — 5.9: records to review across ALL months (getReviewLists, FlowAPI 210). Read-only: each says where it is
+   corrected. Rows before the cutover are labelled history by the server, so old migrated rows do not read as new mistakes. */
+const MC_REVIEW = [
+  ['clientsToComplete', 'Clients to complete', 'Missing VAT type, terms, TIN, EWT rate or address. Orders and payments are checked against these.'],
+  ['customersNotInMaster', 'Names not on the Clients list', 'Used on orders, invoices or receivables but matching no client. Add the client, or merge the name (Clients page, Not on the list).'],
+  ['sameClient', 'One client listed twice', 'Two rows on the Clients list read as one company. Merge one into the other on the Clients page.'],
+  ['stockNoCost', 'Stock with no cost', 'Invoicing these books no cost of goods, so profit reads too high. Enter the cost or receive the goods against their PO.'],
+  ['stockDupNumbers', 'Item numbers used twice', 'Two items share a number, so a line can land on the wrong one. Give one of them its own number.'],
+  ['invoiceZeroCost', 'Invoices with no cost of goods', 'A stock line on these invoices was costed at zero.'],
+  ['invoiceCostAbovePrice', 'Cost above the sale', 'The cost of goods booked is more than the sale. Check the cost or the price.'],
+  ['receivablesOdd', 'Receivables to check', 'A negative amount, or no due date, so aging and follow-ups cannot place them.'],
+  ['paidNoRef', 'Paid with no reference or value date', 'The bank reference (or cheque or voucher number) and the date the money left say what paid them. New ones cannot be marked paid without both.'],
+  ['poNoSO', 'POs with no sales order and no purpose', 'Nothing says what these were bought for. New POs state a purpose.'],
+  ['receivingNoPO', 'Receivings with no PO', 'Nothing says what was ordered or what it cost. Most are the migrated history.'],
+  ['deliveredNotInvoicedOld', 'Delivered, not invoiced (old way)', 'Marked Delivered with no invoice. Bill them, or correct the status.']
+];
+let mcReview = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
   mcSession = requireOversight();
@@ -49,9 +71,13 @@ async function load() {
     return;
   }
   try {
-    const r = await postFlow('getMonthCheck', {});
+    let at210 = false;
+    try { at210 = await flowVersionAtLeast(210); } catch (e) { at210 = false; }
+    const [r, rv] = await Promise.all([postFlow('getMonthCheck', {}),
+      at210 ? postFlow('getReviewLists', {}).catch(() => null) : Promise.resolve(null)]);   // A432 — side by side, one wait
     if (!r || !r.success) throw new Error((r && r.message) || 'Could not load the month check.');
     mcData = r;
+    mcReview = rv && rv.success ? rv : null;
   } catch (e) {
     body.innerHTML = `<div class="mc-banner bad">${mcE(e.message)}</div>`;
     return;
@@ -91,7 +117,20 @@ function render() {
     <li class="${c.items.length ? 'hit' : 'zero'}"><a href="#mc-${mcE(c.key)}"><span>${mcE(c.title)}</span>
       <span class="n">${c.items.length ? c.items.length : 'none'}</span></a></li>`).join('')}</ul>`;
   const sections = res.checks.map(sectionHtml).join('');
-  document.getElementById('mcBody').innerHTML = banner + index + sections;
+  document.getElementById('mcBody').innerHTML = banner + index + sections + reviewHtml();
+}
+
+/* A432 — the review lists, after the month's checks: their own index, the same sections, not filtered by month. */
+function reviewHtml() {
+  if (!mcReview || !mcReview.lists) return '';
+  const checks = MC_REVIEW.map(([key, title, why]) => ({ key, title, why, items: mcReview.lists[key] || [] }));
+  const n = checks.reduce((t, c) => t + c.items.length, 0);
+  const cut = mcReview.cutover ? new Date(mcReview.cutover + 'T00:00:00').toLocaleDateString('en-PH', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  return `<div class="mc-group" id="mc-review"><h2 class="mc-group-t">Records to review <span class="c">${n || 'none'}</span></h2>
+    <p class="mc-why">All months, not only the one picked above. Read-only: nothing here changes a record.${cut ? ` Rows dated before ${mcE(cut)} are marked history (the migrated records).` : ''}</p></div>
+    <ul class="mc-index" aria-label="Records to review">${checks.map(c => `
+    <li class="${c.items.length ? 'hit' : 'zero'}"><a href="#mc-${mcE(c.key)}"><span>${mcE(c.title)}</span>
+      <span class="n">${c.items.length ? c.items.length : 'none'}</span></a></li>`).join('')}</ul>` + checks.map(sectionHtml).join('');
 }
 
 function sectionHtml(c) {
@@ -100,22 +139,26 @@ function sectionHtml(c) {
   const head = `<h2>${mcE(c.title)} <span class="c">${n ? n : 'none'}</span></h2>
     <p class="mc-why">${mcE(c.why)}${n && where ? ` Correct it on <a href="${mcE(where)}">${mcE(pageName(where))}</a>.` : ''}</p>`;
   if (!n) return `<section class="mc-sec" id="mc-${mcE(c.key)}">${head}<p class="mc-none">Nothing found.</p></section>`;
-  const isOv = c.key === 'overrides';
+  const isOv = c.key === 'overrides' || !c.items.some(it => it.amount != null);   // A432 — lists with no amounts drop the column
   const rows = c.items.map(it => `<tr>
       <td>${mcE(it.ref)}</td>
       <td>${mcE(it.customer)}</td>
       <td class="when">${mcE(it.date)}</td>
       ${isOv ? '' : `<td class="num">${it.amount == null ? '' : mcM(it.amount)}</td>`}
-      <td class="detail${isOv ? ' reason' : ''}">${mcE(it.detail)}</td></tr>`).join('');
+      <td class="detail${c.key === 'overrides' ? ' reason' : ''}">${mcE(it.detail)}</td></tr>`).join('');
   const sum = isOv ? '' : c.items.reduce((t, it) => t + (Number(it.amount) || 0), 0);
   return `<section class="mc-sec" id="mc-${mcE(c.key)}">${head}
     <div class="mc-wrap"><table class="flow-table mc-table"><thead><tr>
-      <th>${isOv ? 'Record' : 'Ref'}</th><th>${isOv ? 'Who' : 'Customer'}</th><th>Date</th>${isOv ? '' : '<th class="num">Amount</th>'}<th>${isOv ? 'What and why' : 'What to look at'}</th>
+      <th>${c.key === 'overrides' ? 'Record' : 'Ref'}</th><th>${c.key === 'overrides' ? 'Who' : (c.key in MC_PARTY ? MC_PARTY[c.key] : 'Customer')}</th><th>Date</th>${isOv ? '' : '<th class="num">Amount</th>'}<th>${c.key === 'overrides' ? 'What and why' : 'What to look at'}</th>
     </tr></thead><tbody>${rows}</tbody>
     ${isOv ? '' : `<tfoot><tr><td colspan="3">${n} listed</td><td class="num">${mcM(sum)}</td><td></td></tr></tfoot>`}
     </table></div></section>`;
 }
 
+const MC_PARTY = { stockNoCost: 'Item', stockDupNumbers: 'Item', paidNoRef: 'Paid to', poNoSO: 'Supplier', receivingNoPO: 'Supplier',
+  clientsToComplete: '', customersNotInMaster: '', sameClient: '' };   // A432 — what the second column holds
 function pageName(href) {
-  return { 'flow-ar-aging.html': 'AR Aging', 'flow-collections.html': 'Collections', 'flow-invoices.html': 'Invoices', 'flow-sales-orders.html': 'Sales Orders' }[href] || href;
+  return { 'flow-ar-aging.html': 'AR Aging', 'flow-collections.html': 'Collections', 'flow-invoices.html': 'Invoices', 'flow-sales-orders.html': 'Sales Orders',
+    'flow-clients.html': 'Clients', 'flow-inventory.html': 'Inventory', 'flow-payment-requests.html': 'Payment Requests',
+    'flow-purchase-orders.html': 'Purchase Orders', 'flow-receiving.html': 'Receiving', 'flow-shipments.html': 'Shipments' }[href] || href;
 }

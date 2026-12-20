@@ -181,7 +181,10 @@ const EXCEPTIONS = {
     peGetTables:                   'A340 — a secured READ (the director\'s pricing tables)',
     peListRecords:                 'A340 — a secured READ (the director\'s priced quotations)',
     peGetRecord:                   'A340 — a secured READ (one priced quotation)',
-    getBankDetails:                'A432 — a secured READ (one whole bank account number, paying roles only)'
+    getBankDetails:                'A432 — a secured READ (one whole bank account number, paying roles only)',
+    getClientReview:               'A432 — a secured READ (the client master review)',
+    previewClientMerge:            'A432 — a secured READ (what a merge would do; nothing is written)',
+    getReviewLists:                'A432 — a secured READ (the Month check review lists)'
   }
 };
 

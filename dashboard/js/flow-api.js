@@ -280,6 +280,8 @@ const FLOW_SECURED_ACTIONS = [
   'createShipment', 'voidShipment', 'deleteShipment', 'createDelivery', 'voidDelivery',   // A426 B
   'setInvoiceReceived', 'previewDueDates',   // A426 D4
   'getBankDetails',   // A432 — whole account numbers, paying roles only
+  'getClientReview', 'previewClientMerge', 'getReviewLists',   // A432 — secured reads
+  'mergeClientNames', 'undoClientMerge',   // A432 — the client master
   'previewInvoiceCost',   // A427 F2 — a read, secured
   'recordCashPurchase',   // A426 F3
   'recordCollectionBatch', 'recordCustomerAdvance', 'applyCustomerAdvance', 'voidCustomerAdvance',   // A426 G
@@ -1869,6 +1871,22 @@ function flowOrderLink(pick, msgId) {
 
 /* A428 — the portal's own question window (hxConfirm / hxPrompt in hx-feedback.js), with the browser's box when that
    script is not on the page. Always a promise: await it. */
+/* A432 — 5.5: where every payment request stands, in one line, for the director and management homes. A link to the
+   list; nothing to decide here. `list` is getPaymentRequests' data. Empty string when nothing is open. */
+function flowPrWaitingLine(list) {
+  const n = { admin: 0, mgmt: 0, dir: 0, unpaid: 0 };
+  (list || []).forEach(x => {
+    const s = String((x && x.status) || '');
+    if (s === 'Pending Admin' || s === 'Pending Accounting') n.admin++;
+    else if (s === 'Pending Management' || (s === 'Pending Final' && !x.mgmtApprovedBy)) n.mgmt++;
+    else if (s === 'Pending Director' || s === 'Pending Final') n.dir++;
+    else if (s === 'Approved') n.unpaid++;
+  });
+  const parts = [n.admin && n.admin + ' with admin', n.mgmt && n.mgmt + ' with management', n.dir && n.dir + ' with the director',
+    n.unpaid && n.unpaid + ' approved, not paid yet'].filter(Boolean);
+  if (!parts.length) return '';
+  return `<p class="flow-pr-line"><a href="flow-payment-requests.html">Payment requests</a>: ${parts.join(' \u00b7 ')}</p>`;
+}
 function flowConfirm(text, o) { return typeof hxConfirm === 'function' ? hxConfirm(text, o) : Promise.resolve(confirm(text)); }
 function flowPrompt(text, o) { return typeof hxPrompt === 'function' ? hxPrompt(text, o) : Promise.resolve(prompt(text, (o && o.value) || '')); }
 

@@ -77,8 +77,9 @@ async function daLoad() {
     daItinByNo = {}; itins.forEach(x => { daItinByNo[String(x.itineraryNo)] = x; });
     daCommByNo = {}; comms.forEach(x => { daCommByNo[String(x.commNo)] = x; });
 
+    const prLine = typeof flowPrWaitingLine === 'function' ? flowPrWaitingLine((pr && pr.data) || []) : '';   // A432 — 5.5
     if (!itins.length && !prs.length && !comms.length && !visits.length) {
-      c.innerHTML = '<div class="da-empty">Nothing waiting on you.</div>';
+      c.innerHTML = prLine + '<div class="da-empty">Nothing waiting on you.</div>';
       return;
     }
 
@@ -139,7 +140,7 @@ async function daLoad() {
         <button class="link-btn" onclick="daApprove('approveCommissionRequest','${_dae(x.commNo)}','commNo')">Approve</button>
         <button class="link-btn del-btn" onclick="daReject('rejectCommissionRequest','${_dae(x.commNo)}','commNo')">Reject</button></td></tr>`).join('');
 
-    c.innerHTML = `<div class="da-wrap"><table class="flow-table">
+    c.innerHTML = prLine + `<div class="da-wrap"><table class="flow-table">
       <thead><tr><th>Type</th><th>No</th><th>Who</th><th>Detail</th><th>Waiting</th><th>Decide</th></tr></thead>
       <tbody>${iRows}${vRows}${pRows}${cRows}</tbody></table></div>`;
   } catch (e) {
