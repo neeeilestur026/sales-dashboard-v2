@@ -201,15 +201,15 @@ async function qPark(no) {
   const parked = !!until && until >= flowToday();
   try {
     if (parked) {
-      if (!confirm('Put ' + no + ' back on your list?')) return;
+      if (!await flowConfirm('Put ' + no + ' back on your list?')) return;
       const r = await postFlow('snoozeQuotation', { quotationNo: no });
       if (!r.success) throw new Error(r.message);
       flowMsg('qMsg', r.message, true);
     } else {
-      const until = prompt('Park ' + no + ' until when? (YYYY-MM-DD)\n\n' +
+      const until = await flowPrompt('Park ' + no + ' until when? (YYYY-MM-DD)\n\n' +
         'It leaves the follow-up lists and comes back on that date.', qDefaultPark());
       if (!until) return;
-      const why = prompt('Why? One line — future you will want to know.');
+      const why = await flowPrompt('Why? One line — future you will want to know.');
       if (!why || !why.trim()) return;
       const r = await postFlow('snoozeQuotation', { quotationNo: no, until: until.trim(), reason: why.trim() });
       if (!r.success) throw new Error(r.message);
@@ -235,7 +235,7 @@ async function qOpenBackfill() {
     if (!pv.count) { flowMsg('qMsg', pv.message, true); return; }
     const sample = (pv.data || []).slice(0, 8)
       .map(r => `  ${r.quotationNo} → ${r.estimatedSentAt}  (${r.basis})`).join('\n');
-    const ok = confirm(pv.message + '\n\n' + sample +
+    const ok = await flowConfirm(pv.message + '\n\n' + sample +
       (pv.count > 8 ? `\n  …and ${pv.count - 8} more` : '') +
       '\n\nThese are ESTIMATES, and each one is stored saying so. Quotations that already have a real ' +
       'send date are not touched.\n\nApply?');
@@ -576,19 +576,19 @@ async function _qAction(action, no, extra) {
        to win a deal is legitimate, so this is surfaced for an explicit decision rather than blocked —
        the point is that an approver can no longer sign it off without being told. */
     if (!res.success && res.needsConfirm === 'prDeviation') {
-      if (!confirm(res.message)) return;
+      if (!await flowConfirm(res.message)) return;
       res = await postFlow(action, Object.assign({ quotationNo: no, acknowledgeDeviation: true }, extra || {}));
     }
     if (!res.success) throw new Error(res.message);
     await loadQuotations(); if (typeof flowRefreshKpis === 'function') flowRefreshKpis();
   } catch (e) { alert(e.message); }
 }
-function submitQuotationAction(no) {
-  if (!confirm('Submit quotation ' + no + ' for approval?')) return;
+async function submitQuotationAction(no) {
+  if (!await flowConfirm('Submit quotation ' + no + ' for approval?')) return;
   _qAction('submitQuotationApproval', no);
 }
-function sendQuotationAction(no) {
-  if (!confirm('Mark quotation ' + no + ' as sent to the client?')) return;
+async function sendQuotationAction(no) {
+  if (!await flowConfirm('Mark quotation ' + no + ' as sent to the client?')) return;
   _qAction('sendQuotation', no);
 }
 
@@ -616,8 +616,8 @@ async function confirmCloseQuotation() {
   } catch (e) { alert(e.message); }
   finally { btn.disabled = false; btn.textContent = 'Close quotation'; }
 }
-function reopenQuotationAction(no) {
-  if (!confirm(`Reopen ${no}?\n\nIt returns to Draft so you can revise and re-send it (the client came back).`)) return;
+async function reopenQuotationAction(no) {
+  if (!await flowConfirm(`Reopen ${no}?\n\nIt returns to Draft so you can revise and re-send it (the client came back).`)) return;
   _qAction('reopenQuotation', no);
 }
 
@@ -625,8 +625,8 @@ function reopenQuotationAction(no) {
  *  one action rather than "unlock, then go find it again". Re-priced quotations go back through
  *  approval before they can be re-sent. */
 async function reviseQuotationAction(no) {
-  if (!confirm(`Reopen ${no} for revision?\n\nIt returns to Draft so you can change the items, prices or discount. It will need approval again before it can be sent.`)) return;
-  const reason = prompt('Reason for the revision (optional — e.g. "client requested re-pricing"):', '');
+  if (!await flowConfirm(`Reopen ${no} for revision?\n\nIt returns to Draft so you can change the items, prices or discount. It will need approval again before it can be sent.`)) return;
+  const reason = await flowPrompt('Reason for the revision (optional — e.g. "client requested re-pricing"):', '');
   if (reason === null) return;
   try {
     const r = await postFlow('reviseQuotation', { quotationNo: no, reason });
@@ -761,8 +761,8 @@ function qrRegenerate(no) { closeReviewModal(); qcOpen(no, 'document'); }
    descriptions) is replaced by the visual banner + tick the approver just cleared. Harmless when
    nothing deviates: the server only consults it to skip the deviation gate. */
 function qrApprove(no) { closeReviewModal(); _qAction('approveQuotation', no, { acknowledgeDeviation: true }); }
-function qrReject(no) {
-  const reason = prompt('Reason for rejecting ' + no + ' (optional):', '');
+async function qrReject(no) {
+  const reason = await flowPrompt('Reason for rejecting ' + no + ' (optional):', '');
   if (reason === null) return;
   closeReviewModal();
   _qAction('rejectQuotation', no, { reason });
@@ -807,7 +807,7 @@ function editQuotation(no) {
 }
 
 async function deleteQuotation(no) {
-  if (!confirm('Delete quotation ' + no + '?')) return;
+  if (!await flowConfirm('Delete quotation ' + no + '?')) return;
   try {
     const res = await postFlow('deleteQuotation', { quotationNo: no });
     if (!res.success) throw new Error(res.message);
@@ -1082,7 +1082,7 @@ async function qeDismiss(messageId) {
 }
 
 async function qeUnlink(linkId) {
-  if (!confirm('Detach this email from ' + qeQuotationNo + '?')) return;
+  if (!await flowConfirm('Detach this email from ' + qeQuotationNo + '?')) return;
   try {
     const res = await postFlow('unlinkQuotationEmail', { linkId: linkId });
     if (!res.success) throw new Error(res.message);

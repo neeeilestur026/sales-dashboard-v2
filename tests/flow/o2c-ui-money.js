@@ -64,7 +64,7 @@ const ADV = [
     applications: [{ collectionNo: 'COL-9', arNo: 'AR-0', invNo: 'INV-0', amount: 100, date: '2026-11-02' }] },
   { advNo: 'ADV-3', customer: 'BETA', soNo: '', date: '2026-10-01', amount: 50, method: 'Cash', ref: '', status: 'Void', applied: 0, remaining: 0, voidReason: 'typed twice by mistake', applications: [] }
 ];
-const AR_JS = ['js/flow-docs.js', 'js/flow-reason.js', 'js/flow-ledger-view.js', 'js/collection-details-model.js', 'js/flow-ar-aging.js'];
+const AR_JS = ['js/flow-docs.js', 'js/flow-reason.js', 'js/flow-ledger-view.js', 'js/collection-details-model.js', 'js/hx-list.js', 'js/flow-ar-aging.js'];
 async function arPage(role, o2c) {
   const p = boot('flow-ar-aging.html', AR_JS, role, o2c, { getARAging: o2c ? AR_ON : AR_OFF, getInvoices: [], getCustomerAdvances: ADV });
   await p.boot(); await tick();
@@ -77,8 +77,8 @@ async function arPage(role, o2c) {
     const p = await arPage('accounting', false);
     const html = p.els.container.innerHTML;
     ok('AR aging: no Client received, Days late, payment or advance tools', !/Client received|Days late|Record one payment|Record an advance|Customer advances|f-recv|30 days assumed/.test(html), html.slice(0, 600));
-    ok('  the same 11 columns, Status then Due Date then Notes, at the old width', thCount(html) === 11 &&
-       /<th>Status<\/th><th style="width:140px;">Due Date<\/th><th style="width:150px;">Notes<\/th>/.test(theadOf(html)) && /min-width:880px;/.test(html), theadOf(html));
+    ok('  six columns (A432): the rest is in the details; no field in a row, no fixed width', thCount(html) === 6 &&
+       /<th>Status<\/th><th>Due date<\/th><th class="hx-l-act">/.test(theadOf(html)) && !/min-width:/.test(html) && !/<input/.test(html), theadOf(html));
     ok('  nothing more is read and no script is fetched', p.calls.indexOf('getCustomerAdvances') < 0 && p.ctx.__libs.length === 0, [p.calls, p.ctx.__libs]);
   }
 
@@ -87,11 +87,12 @@ async function arPage(role, o2c) {
   {
     const html = acct.els.container.innerHTML, head = theadOf(html);
     ok('the new script is fetched once and the advances are read', acct.ctx.__libs.join() === 'js/flow-ar-o2c.js' && acct.calls.indexOf('getCustomerAdvances') >= 0, [acct.ctx.__libs, acct.calls]);
-    ok('  13 columns: Client received after Status, Days late after Due Date', thCount(html) === 13 &&
-       /<th>Status<\/th><th style="width:140px;">Client received<\/th><th style="width:140px;">Due Date<\/th><th class="num">Days late<\/th>/.test(head), head);
-    ok('  the totals row spans the 13 columns', /<tr class="lv-foot">(<td[^>]*>[^<]*<\/td>){13}<\/tr>/.test(html.replace(/₱[\d,.]+/g, 'x')), (html.match(/<tr class="lv-foot">[\s\S]*?<\/tr>/) || [''])[0]);
-    ok('accounting enters the received date: a date box per invoice, today at most', /<input type="date" class="f-recv" value="" max="\d{4}-\d{2}-\d{2}" data-inv="INV-1"/.test(html) &&
-       /class="f-recv" value="2026-11-30"[^>]*data-inv="INV-2"/.test(html), html.slice(0, 2000));
+    ok('  seven columns: Days late after Due date (A432: client received is in the details)', thCount(html) === 7 &&
+       /<th>Status<\/th><th>Due date<\/th><th class="num">Days late<\/th>/.test(head), head);
+    ok('  the totals row spans the 7 columns', /<tr class="lv-foot">(<td[^>]*>[^<]*<\/td>){7}<\/tr>/.test(html.replace(/₱[\d,.]+/g, 'x')), (html.match(/<tr class="lv-foot">[\s\S]*?<\/tr>/) || [''])[0]);
+    const det = (no) => acct.run('arDetailHtml')(acct.run('arData').filter(r => r.arNo === no)[0]);
+    ok('accounting enters the received date in the details: a date box per invoice, today at most', /<input type="date" class="f-recv" value="" max="\d{4}-\d{2}-\d{2}" data-inv="INV-1"/.test(det('AR-1')) &&
+       /class="f-recv" value="2026-11-30"[^>]*data-inv="INV-2"/.test(det('AR-2')) && !/<input/.test(html), det('AR-1'));
     ok('the due flag as a quiet note in plain words, on an open receivable only',
        /Counted from the invoice date: received date not entered · 30 days assumed: no terms on file<\/div>/.test(html) && (html.match(/30 days assumed/g) || []).length === 1, html.slice(0, 2400));
     ok('  days late as a chip, red past 30; nothing for a paid one', /<span class="ar-follow missed">41 days<\/span>/.test(html));
@@ -113,9 +114,10 @@ async function arPage(role, o2c) {
   {
     const m = await arPage('management', true);
     const html = m.els.container.innerHTML;
+    const det = (no) => m.run('arDetailHtml')(m.run('arData').filter(r => r.arNo === no)[0]);
     ok('management sees the columns and the advances, read only: no date box, no tools, no Apply or Void',
-       /Client received/.test(html) && /Customer advances/.test(html) && !/f-recv|arBatchOpen|arAdvOpen|arAdvApply|arAdvVoid/.test(html) &&
-       />2026-11-30<\/td>/.test(html) && /not entered/.test(html), html.slice(0, 1500));
+       /Days late/.test(html) && /Customer advances/.test(html) && !/f-recv|arBatchOpen|arAdvOpen|arAdvApply|arAdvVoid/.test(html) &&
+       /<dd>2026-11-30<\/dd>/.test(det('AR-2')) && /not entered/.test(det('AR-1')) && !/f-recv/.test(det('AR-1')), det('AR-1') + det('AR-2'));
   }
 
   sec('3 · one payment over several invoices');
@@ -156,7 +158,7 @@ async function arPage(role, o2c) {
   ];
   /* off, the server sends neither the computed status nor the overpayment, and AP-1 keeps the status it was saved with */
   const AP_OFF = AP_ON.map(r => { const o = clone(r); if (o.statusSaved) o.status = o.statusSaved; ['statusComputed', 'statusSaved', 'overpaid'].forEach(k => delete o[k]); return o; });
-  const AP_JS = ['js/flow-docs.js', 'js/flow-ledger-view.js', 'js/flow-ap-aging.js'];
+  const AP_JS = ['js/flow-docs.js', 'js/flow-ledger-view.js', 'js/hx-list.js', 'js/flow-ap-aging.js'];
   async function apPage(role, o2c) {
     const p = boot('flow-ap-aging.html', AP_JS, role, o2c, { getAPAging: o2c ? AP_ON : AP_OFF, getPaymentRequests: [], previewAPAgingAnomalies: [] });
     await p.boot(); await tick();
@@ -164,8 +166,11 @@ async function arPage(role, o2c) {
   }
   {
     const off = await apPage('accounting', false), html = off.els.container.innerHTML;
-    ok('OFF: the totals as before (an overpayment still nets off), every row a status picker and "outside…"',
-       off.els.kpiUnpaid.textContent === '₱1,100.00' && (html.match(/class="f-status"/g) || []).length === 3 && (html.match(/>outside…<\/button>/g) || []).length === 3 &&
+    /* A432 — the status picker and "Paid outside…" are in each payable's details (no field in a row) */
+    const apDet = (pg, no) => pg.run('apDetailHtml')(pg.run('apData').filter(r => r.apNo === no)[0]);
+    const pickers = (pg) => ['AP-1', 'AP-2', 'AP-3'].filter(no => /class="f-status/.test(apDet(pg, no))).length;
+    ok('OFF: the totals as before (an overpayment still nets off), every payable a status picker and "Paid outside…" in its details',
+       off.els.kpiUnpaid.textContent === '₱1,100.00' && pickers(off) === 3 && off.run('apOutsideOk()') === true && !/<input|<select/.test(html) &&
        !/overpaid|paid more than they owe/.test(html), [off.els.kpiUnpaid.textContent, html.slice(0, 600)]);
 
     const on = await apPage('accounting', true), h = on.els.container.innerHTML;
@@ -178,14 +183,14 @@ async function arPage(role, o2c) {
        /Kept out of the totals/.test(h), h.slice(0, 700));
     ok('  and a chip on each such row', /overpaid ₱500\.00<\/span>/.test(h) && /overpaid ₱400\.00<\/span>/.test(h));
     ok('a new order\'s PO shows the status its payments give, read only; the old-way row keeps its picker',
-       (h.match(/class="f-status"/g) || []).length === 1 && /title="Worked out from what was paid on this order's PO \(saved as Unpaid\)"><span class="flow-badge b-draft">Partial<\/span>/.test(h) &&
+       pickers(on) === 1 && /title="Worked out from what was paid on this order's PO \(saved as Unpaid\)"><span class="flow-badge b-draft">Partial<\/span>/.test(h) &&
        /<span class="flow-badge b-draft">Overpaid<\/span>/.test(h), h.slice(0, 3000));
     ok('"outside…" is gone for accounting while o2c is on', !/>outside…</.test(h));
     on.run(`apExternalPayment('AP-2', 3, 2400)`); await tick();
     ok('  and the handler refuses it too, saying who can', /Only the director or admin records a payment made outside the system/.test(on.els.msg.textContent) &&
        !on.calls.includes('POST:updateAPAging'));
     const adm = await apPage('admin', true), dir = await apPage('director', true);
-    ok('  the director and admin keep it', (adm.els.container.innerHTML.match(/>outside…<\/button>/g) || []).length === 3 && (dir.els.container.innerHTML.match(/>outside…<\/button>/g) || []).length === 3);
+    ok('  the director and admin keep it', adm.run('apOutsideOk()') === true && dir.run('apOutsideOk()') === true && on.run('apOutsideOk()') === false);
 
     on.ctx.__post = () => ({ success: true, message: 'AP entry updated.' });
     const tr = { dataset: { apno: 'AP-3' }, querySelector: (s) => ({ '.f-php': { value: '3000' }, '.f-due': { value: '' }, '.f-notes': { value: 'n' } })[s] || null };
@@ -199,7 +204,7 @@ async function arPage(role, o2c) {
   const COLS = [{ collectionNo: 'COL-1', arNo: 'AR-1', invNo: 'INV-1', soNo: 'SO-1', customer: 'ACME', date: '2026-12-10', amount: 400, method: 'Cheque', reference: 'OR-1', notes: '', daysLate: 39 },
                 { collectionNo: 'COL-2', arNo: 'AR-2', invNo: 'INV-2', soNo: 'SO-1', customer: 'ACME', date: '2026-12-10', amount: 100, method: 'Cash', reference: '', notes: '', daysLate: 0 }];
   async function colPage(o2c) {
-    const p = boot('flow-collections.html', ['js/flow-collections.js'], 'accounting', o2c,
+    const p = boot('flow-collections.html', ['js/hx-list.js', 'js/flow-collections.js'], 'accounting', o2c,
       { getCollections: o2c ? COLS : COLS.map(c => { const o = clone(c); delete o.daysLate; return o; }), getARAging: o2c ? AR_ON : AR_OFF },
       (pp) => { pp.run('requireFlowOperations = function () { return __session; }; isFlowViewerRole = function () { return false; };');
         pp.run('flowFitScroll = function () {};');   // layout only: the stub DOM has no geometry
@@ -209,11 +214,11 @@ async function arPage(role, o2c) {
   }
   {
     const off = await colPage(false);
-    ok('OFF: no Days late in either list, and the totals row spans 5 as before', !/Days late/.test(off.els.container.innerHTML + off.els.arContainer.innerHTML) &&
-       /<td colspan="5">Total \(2\)<\/td>/.test(off.els.container.innerHTML));
+    ok('OFF: no Days late in either list, and the totals row spans 4 (A432: SO, reference and notes are in the details)', !/Days late/.test(off.els.container.innerHTML + off.els.arContainer.innerHTML) &&
+       /<td colspan="4">Total \(2\)<\/td>/.test(off.els.container.innerHTML));
     const on = await colPage(true), led = on.els.container.innerHTML, ars = on.els.arContainer.innerHTML;
     ok('ON: the ledger says how late each payment came', /<th>Date<\/th><th class="num">Days late<\/th><th>AR \/ INV<\/th>/.test(led) && /<b>39 days<\/b>/.test(led) && /on time/.test(led) &&
-       /<td colspan="6">Total \(2\)<\/td>/.test(led), led.slice(0, 900));
+       /<td colspan="5">Total \(2\)<\/td>/.test(led), led.slice(0, 900));
     ok('  and the receivables how late each open one is (nothing on a paid one)', /<th>Status<\/th><th class="num">Days late<\/th>/.test(ars) && /<b>41 days<\/b>/.test(ars) &&
        /<td colspan="2"><\/td><\/tr>/.test(ars), ars.slice(0, 900));
   }

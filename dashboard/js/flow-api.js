@@ -45,7 +45,8 @@ function _flowCacheSet(key, data) {
    them) for the lists that are slow to read: shown greyed and labelled "as of …, updating" while the fresh read runs,
    never used to fill a form or to save anything. */
 const _FLOW_LAST_PREFIX = 'flowLast:';
-const _FLOW_LAST_ACTIONS = { getARAging: 1, getShipments: 1 };
+const _FLOW_LAST_ACTIONS = { getARAging: 1, getShipments: 1,
+  getPaymentRequests: 1, getInvoices: 1, getCollections: 1, getAPAging: 1, getPurchaseOrders: 1, getReceiving: 1, getSalesOrders: 1 };   // A432 — 4.4
 function flowLastKnown(action, params) {
   try {
     const raw = sessionStorage.getItem(_FLOW_LAST_PREFIX + new URLSearchParams(Object.assign({ action }, params || {})).toString());
@@ -432,6 +433,7 @@ var _flowViewerOnly = false;
 function flowSetViewerOnly(on) { _flowViewerOnly = !!on; }
 function flowIsViewerOnly() { return _flowViewerOnly; }
 
+const _flowSaving = {};   // A432 — the saves on their way, by action and values
 async function postFlow(action, params = {}) {
   if (!_flowConfigured()) throw new Error('Flow backend not configured. Set FLOW_API_URL in js/flow-api.js.');
   /* Reads pass. A viewer page exists to SHOW the data, so refusing its reads would break the very
@@ -446,7 +448,17 @@ async function postFlow(action, params = {}) {
      loads this file); Flask's /flow/secure refuses the same deletes on the server. */
   const refusedDel = (typeof hxDeleteRefusal === 'function') ? hxDeleteRefusal(action) : null;
   if (refusedDel) return refusedDel;
-  if (_flowIsSecured(action)) return _postFlowSecured(action, params);
+  if (_flowIsSecured(action)) {
+    /* A432 — 4.4: no save is sent twice. The same change (same action, same values) pressed again while the first is
+       still on its way gets the first one's answer instead of a second write. Reads are not held. */
+    if (/^get[A-Z]/.test(action)) return _postFlowSecured(action, params);
+    let key = '';
+    try { key = action + '|' + JSON.stringify(params || {}); } catch (e) { key = ''; }
+    if (key && _flowSaving[key]) return _flowSaving[key];
+    const p = _postFlowSecured(action, params);
+    if (key) { _flowSaving[key] = p; const done = () => { delete _flowSaving[key]; }; p.then(done, done); }
+    return p;
+  }
   /* A432 — every FlowAPI write is secured, so what is left here is a plain read sent as a POST: it goes through the
      portal's read door like any other read (never cached, as before). Nothing reaches /exec from the browser. */
   if (/^(get|preview|find|suggest|verify)[A-Z]/.test(action)) {

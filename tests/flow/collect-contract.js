@@ -104,7 +104,7 @@ console.log('\n4 · accounting and admin are told');
     ok('admin too', has(adm));
     ok('management does not get the nudge', !has(mgmt));
     ok('nothing when nothing is waiting', !none.some(i => /recorded by/.test(i.text)));
-    ok('flowRefreshActions recomputes the bell and the strip', /function flowRefreshActions\(stripId\) \{\s+_faOnce = null;\s+loadNotifications\(\);/.test(AUTH));
+    ok('flowRefreshActions recomputes the bell and the strip', /function flowRefreshActions\(stripId\) \{\s+_faOnce = null;\s+(try \{ sessionStorage\.removeItem[^\n]*\n\s*)?loadNotifications\(\);/.test(AUTH));
     return alertTests();
   }).then(() => finish());
 }

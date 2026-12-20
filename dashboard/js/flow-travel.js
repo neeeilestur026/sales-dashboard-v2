@@ -417,7 +417,7 @@ async function tvSubmit() {
       alert(why);
       return;
     }
-    const waive = prompt(why + '\n\nYou can still let this week through — record why:');
+    const waive = await flowPrompt(why + '\n\nYou can still let this week through — record why:');
     if (!waive || !waive.trim()) return;
     tvReceiptWaiver = waive.trim();
   } else {
@@ -425,7 +425,7 @@ async function tvSubmit() {
   }
 
   const spent = flowMoney(tvRecord.totalSpent, 'PHP');
-  if (!confirm('Submit this week for ' + spent + '?\n\nOnce accounting signs it you will not be able ' +
+  if (!await flowConfirm('Submit this week for ' + spent + '?\n\nOnce accounting signs it you will not be able ' +
                'to edit it without asking them to reopen it.')) return;
   /* A238 — a receipt waiver travels as the SAME waiverReason the itinerary one uses. The server
      records both in the one Waiver By / Waiver Reason pair, deliberately: they are the same fact
@@ -435,7 +435,7 @@ async function tvSubmit() {
   if (tvReceiptWaiver) base.waiverReason = 'Receipts waived: ' + tvReceiptWaiver;
   await tvAct('submitTravelReplenishment', base, async (res) => {
     if (res.needsWaiver && tvIsApprover()) {
-      const why = prompt('There is no approved weekly itinerary or approved client visit for this week (itinerary: ' +   // A369
+      const why = await flowPrompt('There is no approved weekly itinerary or approved client visit for this week (itinerary: ' +   // A369
         (res.itineraryStatus || 'none') + ').\n\nYou can still let it through — record why:');
       if (!why || !why.trim()) return false;
       return Object.assign({}, base, {
@@ -444,7 +444,7 @@ async function tvSubmit() {
     /* The server half of the receipt gate (A238-G), for a browser that has not been reloaded since
        the paste — or an approver whose client-side prompt was bypassed some other way. */
     if (res.needsReceiptWaiver && tvIsApprover()) {
-      const why = prompt((res.message || 'Some legs have no receipt.') +
+      const why = await flowPrompt((res.message || 'Some legs have no receipt.') +
                          '\n\nYou can still let it through — record why:');
       if (!why || !why.trim()) return false;
       return Object.assign({}, base, { waiverReason: 'Receipts waived: ' + why.trim() });
@@ -458,7 +458,7 @@ async function tvApprove(travNo) {
   if (!no) return;
   await tvAct('approveTravelReplenishment', { travNo: no }, async (res) => {
     if (res.needsConfirm === 'floatChanged') {
-      return confirm(res.message) ? { travNo: no, confirmFloatChanged: true } : false;
+      return await flowConfirm(res.message) ? { travNo: no, confirmFloatChanged: true } : false;
     }
     return false;
   });
@@ -466,14 +466,14 @@ async function tvApprove(travNo) {
 
 async function tvReject() {
   if (!tvRecord || !tvRecord.travNo) return;
-  const why = prompt('Send this back to ' + (tvRecord.user || 'the rep') + '. What needs correcting?');
+  const why = await flowPrompt('Send this back to ' + (tvRecord.user || 'the rep') + '. What needs correcting?');
   if (!why || !why.trim()) return;
   await tvAct('rejectTravelReplenishment', { travNo: tvRecord.travNo, reason: why.trim() });
 }
 
 async function tvReopen() {
   if (!tvRecord || !tvRecord.travNo) return;
-  if (!confirm('Reopen this week as a draft?\n\nEvery signature on it will be cleared.')) return;
+  if (!await flowConfirm('Reopen this week as a draft?\n\nEvery signature on it will be cleared.')) return;
   await tvAct('reviseTravelReplenishment', { travNo: tvRecord.travNo });
 }
 
@@ -509,7 +509,7 @@ function tvEditable() {
   return ['Draft', 'Rejected', ''].indexOf(st) >= 0;
 }
 
-function tvRenderLegs() {
+async function tvRenderLegs() {
   const body = document.getElementById('tvLegBody');
   const wk = tvWeek();
   const dis = tvEditable() ? '' : ' disabled';
@@ -542,7 +542,7 @@ function tvRenderLegs() {
      change is deliberate — a rep who corrects Bus to Tricycle means the whole treatment, not just
      the label — and it is visible immediately, so a deliberate override is simply re-applied after. */
   body.querySelectorAll('select[data-f="means"]').forEach(sel => {
-    sel.addEventListener('change', ev => {
+    sel.addEventListener('change', async ev => {
       const l = tvLegs[Number(ev.target.closest('tr').getAttribute('data-i'))];
       if (!l) return;
       const was = l.means;
@@ -551,7 +551,7 @@ function tvRenderLegs() {
          the leg onto the certificate, which discards its photo; doing that without asking destroys a
          filed receipt on what looks like a harmless relabel. */
       if (spec && spec.cert && (l.dataUrl || l.receiptDocId)) {
-        if (!confirm(spec.v + ' goes on the certificate, which means certifying that no receipt ' +
+        if (!await flowConfirm(spec.v + ' goes on the certificate, which means certifying that no receipt ' +
                      'exists for this leg — so the photo attached to it will be removed when you ' +
                      'save.\n\nChange the transport and remove the photo?')) {
           ev.target.value = was;           // put the control back; nothing was touched
@@ -570,7 +570,7 @@ function tvRenderLegs() {
   });
 
   body.querySelectorAll('select[data-f="noReceipt"]').forEach(sel => {
-    sel.addEventListener('change', ev => {
+    sel.addEventListener('change', async ev => {
       const l = tvLegs[Number(ev.target.closest('tr').getAttribute('data-i'))];
       if (!l) return;
       const want = ev.target.value === 'yes';
@@ -581,7 +581,7 @@ function tvRenderLegs() {
          and the next save trashed the Drive file, so one mis-click on a dropdown destroyed a
          photograph the rep had already filed, with no way back. */
       if (want && (l.dataUrl || l.receiptDocId)) {
-        if (!confirm('This leg has a receipt photo attached.\n\nPutting it on the certificate means ' +
+        if (!await flowConfirm('This leg has a receipt photo attached.\n\nPutting it on the certificate means ' +
                      'certifying that NO receipt exists for it, so the photo will be removed when you ' +
                      'save.\n\nRemove the photo and certify this leg?')) {
           ev.target.value = 'no';          // put the control back; nothing was touched

@@ -200,7 +200,7 @@ async function boot(o) {
 
   sec('3 · AR aging');
   async function ar(session, book) {
-    const a = page(['js/flow-docs.js', 'js/flow-reason.js', 'js/flow-ledger-view.js', 'js/collection-details-model.js', 'js/flow-ar-aging.js'], 'flow-ar-aging.html', session,
+    const a = page(['js/flow-docs.js', 'js/flow-reason.js', 'js/flow-ledger-view.js', 'js/collection-details-model.js', 'js/hx-list.js', 'js/flow-ar-aging.js'], 'flow-ar-aging.html', session,
                    { data: { getARAging: AR, getInvoices: [] } });
     a.ctx.__book = clone(book || BOOK);
     a.ctx.document.head = { appendChild() {} };   // the ledger view adds its stylesheet
@@ -213,7 +213,8 @@ async function boot(o) {
   }
   const acct = await ar({ username: 'acct1', name: 'Maria Santos', role: 'accounting' });
   ok('accounting: the book is read once, and each receivable gets a Details button', acct.run('__posted').filter(a => a !== 'getPaymentGuide').join() === 'getCollectionBook' && acct.run('__posted').filter(a => a === 'getPaymentGuide').length <= 1 &&   // A428: the EWT guides, read once in the background
-     /data-cd="PHILCEMENT CORP\." style="margin-left:0\.4rem;">Details<\/button>/.test(acct.els.container.innerHTML), [acct.run('__posted'), acct.els.container.innerHTML.slice(0, 300)]);
+     /arBook \? \{ label: 'Collection details', run: \(\) => arCdSheet\(r\.customer/.test(read('js/flow-ar-aging.js')) && /onclick="event\.stopPropagation\(\);arOpen\(&quot;AR-202610-001&quot;\)"/.test(acct.els.container.innerHTML),   // A432 — in each receivable's details
+     [acct.run('__posted'), acct.els.container.innerHTML.slice(0, 300)]);
   acct.els.collectMethod.value = 'Bank Transfer';
   acct.run('openCollect("AR-202610-001")');
   const cd = acct.els.collectCd.innerHTML;
@@ -237,7 +238,7 @@ async function boot(o) {
   const oldAr = await ar({ username: 'acct1', name: 'Maria Santos', role: 'accounting' }, { success: false, message: 'Unknown action: getCollectionBook' });
   ok('  and before FlowAPI 192, AR aging is exactly as it was', !/data-cd=/.test(oldAr.els.container.innerHTML) && (oldAr.run('openCollect("AR-202610-001")'), oldAr.els.collectCd.hidden === true));
   const ARH = read('flow-ar-aging.html');
-  ok('AR aging loads the model before its own script, and the stylesheet before ledger.css and apple.css', /collection-details-model\.js"><\/script>\s*<script src="js\/flow-ar-aging\.js">/.test(ARH) &&
+  ok('AR aging loads the model before its own script, and the stylesheet before ledger.css and apple.css', /collection-details-model\.js"><\/script>\s*(<script src="js\/hx-list\.js"><\/script>\s*)?<script src="js\/flow-ar-aging\.js">/.test(ARH) &&
      /css\/collection-details\.css">\s*<link rel="stylesheet" href="css\/ledger\.css">\s*<link rel="stylesheet" href="css\/apple\.css">/.test(ARH) && /<div id="collectCd" hidden><\/div>/.test(ARH));
 
   sec('4 · who sees it, and the site rules');

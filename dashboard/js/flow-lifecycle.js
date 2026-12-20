@@ -71,7 +71,7 @@ async function llBackfill(action, label) {
      invoice numbers, and a re-run after that creates a SECOND receivable for the same sale.
      A confirm that overstates safety is worse than one that says nothing, because it is read
      as permission. */
-  if (!confirm('Run ' + label + ' backfill now?\n\nIt only creates what is missing, but it does '
+  if (!await flowConfirm('Run ' + label + ' backfill now?\n\nIt only creates what is missing, but it does '
       + 'write to the ledger — check the result before running it again.')) return;
   msg.textContent = 'Running ' + label + '…'; msg.style.color = '';
   try {

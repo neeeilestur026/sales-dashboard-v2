@@ -27,7 +27,8 @@ document.addEventListener('DOMContentLoaded', async () => {
      whether the button exists; two would eventually disagree. */
   if (colViewer) colCanVoid = false;
   if (colViewer) { const nb = document.getElementById('colNewBtn'); if (nb) nb.hidden = true; }   // A429 — management only looks
-  ['fSO', 'fClient', 'fYear', 'fMonth'].forEach(id => document.getElementById(id).addEventListener('change', render));
+  ['fSO', 'fClient', 'fYear', 'fMonth'].forEach(id => document.getElementById(id).addEventListener('change', () => { if (typeof hxPageReset === 'function') { hxPageReset('colAr'); hxPageReset('colLed'); } render(); }));
+  colTab(null);   // A432 — the tab last opened
   document.getElementById('fcList').addEventListener('click', (e) => { const b = e.target.closest('[data-ack]'); if (b) ackField(b); });
   loadField();
   await loadCollections();
@@ -74,12 +75,13 @@ function _fcCard(b, canAck) {
     ${b.noProof ? '<div class="fc-warn">No proof of collection on file yet — ask for the official receipt or a photo.</div>' : ''}
     ${b.notes ? `<div class="fc-line">Note: ${flowEsc(b.notes)}</div>` : ''}
     ${state}
-    ${canAck && b.status === 'New' ? `<div class="fc-act"><input type="text" class="fc-note" maxlength="200" placeholder="Note (optional), e.g. cheque in the office" aria-label="Note for ${flowEsc(b.batchNo)}">
-      <button type="button" class="btn btn-sm btn-primary" data-ack="${flowEsc(b.batchNo)}">Acknowledge</button></div>` : ''}
+    ${canAck && b.status === 'New' ? `<div class="fc-act"><button type="button" class="btn btn-sm btn-primary primary" data-ack="${flowEsc(b.batchNo)}">Acknowledge…</button></div>` : ''}
   </div>`;
 }
 async function ackField(btn) {
-  const card = btn.closest('.fc-card'), note = (card.querySelector('.fc-note') || {}).value || '';
+  /* A432 — the note is asked in the portal's window (no field on the card). Cancel leaves it unacknowledged. */
+  const note = await flowPrompt('Acknowledge ' + btn.dataset.ack + '. A note, if any (for example: cheque in the office):', '');
+  if (note === null) return;
   btn.disabled = true;
   try {
     const r = await postFlow('acknowledgeFieldCollection', { batchNo: btn.dataset.ack, note: note.trim() });
@@ -174,30 +176,68 @@ function _renderLists() {
     const tAmt = ars.reduce((s, a) => s + flowNum(a.amountPHP), 0);
     const tCol = ars.reduce((s, a) => s + flowNum(a.collectedPHP), 0);
     const tOut = ars.reduce((s, a) => s + flowNum(a.outstanding), 0);
-    arC.innerHTML = `<table class="flow-table" style="min-width:820px;"><thead><tr>
-      <th>AR No</th><th>INV</th><th>SO</th><th>Customer</th><th class="num">Amount</th><th class="num">Collected</th>
-      <th class="num">Outstanding</th><th>Status</th>${colO2C ? '<th class="num">Days late</th>' : ''}</tr></thead><tbody>${ars.map(a => `
-      <tr><td>${flowEsc(a.arNo)}</td><td>${flowEsc(a.invNo)}</td><td>${flowEsc(a.soNo)}</td><td>${flowEsc(a.customer)}</td>
+    /* A432 — open ones first, then newest; 25 a page; the totals cover every receivable the filters keep. The invoice,
+       order and amounts are in the details a row click opens. */
+    const sorted = ars.slice().sort((a, b) => (flowNum(b.outstanding) > 0.005) - (flowNum(a.outstanding) > 0.005)
+      || String(flowDate(b.createdAt) || '').localeCompare(String(flowDate(a.createdAt) || '')) || String(b.arNo).localeCompare(String(a.arNo), undefined, { numeric: true }));
+    const pg = hxPage('colAr', sorted, 'render');
+    colArShown = pg.rows;
+    arC.innerHTML = `<table class="flow-table hx-l-table"><thead><tr>
+      <th>AR No</th><th>Customer</th><th class="num">Amount</th><th class="num">Collected</th>
+      <th class="num">Outstanding</th><th>Status</th>${colO2C ? '<th class="num">Days late</th>' : ''}</tr></thead><tbody>${pg.rows.map((a, i) => `
+      <tr class="hx-l-row" tabindex="0" onclick="colArOpen(${i})" onkeydown="if(event.key==='Enter'){colArOpen(${i})}"><td>${flowEsc(a.arNo)}<div class="ar-sub">${flowEsc(a.invNo)}</div></td><td>${flowEsc(a.customer)}</td>
       <td class="num">${flowMoney(a.amountPHP, 'PHP')}</td><td class="num">${flowMoney(a.collectedPHP, 'PHP')}</td>
       <td class="num">${flowMoney(a.outstanding, 'PHP')}</td><td>${flowStatusBadge(a.status)}</td>${colO2C ? `<td class="num">${flowNum(a.outstanding) > 0.005 ? colLate(a.daysLate) : ''}</td>` : ''}</tr>`).join('')}
-      <tr style="font-weight:700;"><td colspan="4">Total (${ars.length})</td><td class="num">${flowMoney(tAmt, 'PHP')}</td>
+      <tr style="font-weight:700;"><td colspan="2">Total (${ars.length})</td><td class="num">${flowMoney(tAmt, 'PHP')}</td>
       <td class="num">${flowMoney(tCol, 'PHP')}</td><td class="num">${flowMoney(tOut, 'PHP')}</td><td${colO2C ? ' colspan="2"' : ''}></td></tr>
-      </tbody></table>`;
+      </tbody></table>${pg.pager}`;
   }
 
   // ── Collection ledger ──
   const c = document.getElementById('container');
   if (!cols.length) { c.innerHTML = '<p class="flow-empty">No collections match the filters.</p>'; return; }
-  c.innerHTML = `<table class="flow-table" style="min-width:880px;"><thead><tr>
-    <th>Collection No</th><th>Date</th>${colO2C ? '<th class="num">Days late</th>' : ''}<th>AR / INV</th><th>SO</th><th>Customer</th>
-    <th class="num">Amount</th><th>Method</th><th>Reference</th><th>Notes</th><th></th></tr></thead><tbody>${cols.map(r => `
-    <tr><td>${flowEsc(r.collectionNo)}</td><td>${flowDate(r.date)}</td>${colO2C ? `<td class="num">${colLate(r.daysLate)}</td>` : ''}<td>${flowEsc(r.arNo)} · ${flowEsc(r.invNo)}</td>
-    <td>${flowEsc(r.soNo)}</td><td>${flowEsc(r.customer)}</td>
-    <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${flowEsc(r.method)}</td><td>${flowEsc(r.reference)}</td>
-    <td>${flowEsc(r.notes)}</td>
-    <td class="num">${colCanVoid ? `<button class="link-btn del-btn" onclick='voidCollectionAction(${JSON.stringify(String(r.collectionNo))})'>Void</button>` : ''}</td></tr>`).join('')}
-    <tr style="font-weight:700;"><td colspan="${colO2C ? 6 : 5}">Total (${cols.length})</td><td class="num">${flowMoney(collected, 'PHP')}</td><td colspan="4"></td></tr>
-    </tbody></table>`;
+  /* A432 — newest first, 25 a page; the order, reference and notes are in the details (where Void is). */
+  const sorted = cols.slice().sort((a, b) => String(flowDate(b.date) || '').localeCompare(String(flowDate(a.date) || ''))
+    || String(b.collectionNo).localeCompare(String(a.collectionNo), undefined, { numeric: true }));
+  const pg = hxPage('colLed', sorted, 'render');
+  colLedShown = pg.rows;
+  c.innerHTML = `<table class="flow-table hx-l-table"><thead><tr>
+    <th>Collection No</th><th>Date</th>${colO2C ? '<th class="num">Days late</th>' : ''}<th>AR / INV</th><th>Customer</th>
+    <th class="num">Amount</th><th>Method</th></tr></thead><tbody>${pg.rows.map((r, i) => `
+    <tr class="hx-l-row" tabindex="0" onclick="colLedOpen(${i})" onkeydown="if(event.key==='Enter'){colLedOpen(${i})}"><td>${flowEsc(r.collectionNo)}</td><td>${flowDate(r.date)}</td>${colO2C ? `<td class="num">${colLate(r.daysLate)}</td>` : ''}<td>${flowEsc(r.arNo)} · ${flowEsc(r.invNo)}</td>
+    <td>${flowEsc(r.customer)}</td>
+    <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${flowEsc(r.method)}</td></tr>`).join('')}
+    <tr style="font-weight:700;"><td colspan="${colO2C ? 5 : 4}">Total (${cols.length})</td><td class="num">${flowMoney(collected, 'PHP')}</td><td></td></tr>
+    </tbody></table>${pg.pager}`;
+}
+
+/* A432 — 4.7: the two lists as two tabs; the last one opened is remembered. */
+let colArShown = [], colLedShown = [];
+function colTab(which) {
+  if (!which) { try { which = localStorage.getItem('colTab') || 'ar'; } catch (e) { which = 'ar'; } }
+  try { localStorage.setItem('colTab', which); } catch (e) {}
+  const ar = which !== 'ledger';
+  const set = (id, on) => { const el = document.getElementById(id); if (el) { el.classList.toggle('on', on); el.setAttribute('aria-selected', on ? 'true' : 'false'); } };
+  set('colTabAr', ar); set('colTabLed', !ar);
+  const a = document.getElementById('colCardAr'), l = document.getElementById('colCardLed');
+  if (a) a.hidden = !ar; if (l) l.hidden = ar;
+  setTimeout(() => flowFitScroll(['arContainer', 'container'], { share: 0.4 }), 0);
+}
+function colArOpen(i) {
+  const a = colArShown[i]; if (!a) return;
+  hxDetail('Receivable ' + a.arNo, hxListDL([
+    ['Invoice', flowEsc(a.invNo)], ['Sales order', flowEsc(a.soNo)], ['Customer', flowEsc(a.customer)],
+    ['Amount', flowMoney(a.amountPHP, 'PHP')], ['Collected', flowMoney(a.collectedPHP, 'PHP')], ['Outstanding', flowMoney(a.outstanding, 'PHP')],
+    ['Status', flowEsc(a.status)], ['Due date', a.dueDate ? flowDate(a.dueDate) : ''], ['Notes', flowEsc(a.notes)]
+  ]), [{ label: 'Open in AR aging', primary: true, run: () => { location.href = 'flow-ar-aging.html'; } }]);
+}
+function colLedOpen(i) {
+  const r = colLedShown[i]; if (!r) return;
+  hxDetail('Collection ' + r.collectionNo, hxListDL([
+    ['Date', flowDate(r.date)], ['Receivable', flowEsc(r.arNo)], ['Invoice', flowEsc(r.invNo)], ['Sales order', flowEsc(r.soNo)],
+    ['Customer', flowEsc(r.customer)], ['Amount', flowMoney(r.amount, 'PHP')], ['Method', flowEsc(r.method)],
+    ['Reference', flowEsc(r.reference)], ['Notes', flowEsc(r.notes)]
+  ]), [colCanVoid ? { label: 'Void', danger: true, run: () => voidCollectionAction(String(r.collectionNo)) } : null]);
 }
 
 /* A158 — reverse a collection entered in error (wrong receivable, wrong amount, duplicate).
@@ -205,7 +245,7 @@ function _renderLists() {
    tax, but not un-record it, so the only remedy was editing the sheet by hand. The row is kept and
    marked, and the parent receivable's collected total and status are recomputed. */
 async function voidCollectionAction(collectionNo) {
-  const reason = prompt(`Void collection ${collectionNo}?\n\nThe row is kept for the audit trail and the receivable is recalculated.\n\nReason:`, '');
+  const reason = await flowPrompt(`Void collection ${collectionNo}?\n\nThe row is kept for the audit trail and the receivable is recalculated.\n\nReason:`, '');
   if (reason === null) return;
   if (!reason.trim()) { alert('A reason is required to void a collection.'); return; }
   try {
@@ -220,7 +260,7 @@ async function voidCollectionAction(collectionNo) {
        for the user to tell the difference between "confirm this" and "you cannot do this".
        flow-ar-aging.js:200 has always done this correctly for its own overCollect confirm. */
     if (res && !res.success && res.needsConfirm === 'commissionClaimed') {
-      if (!confirm(res.message + '\n\nVoid it anyway?')) return;
+      if (!await flowConfirm(res.message + '\n\nVoid it anyway?')) return;
       res = await postFlow('voidCollection', Object.assign({}, payload, { confirmCommissionImpact: true }));
     }
     if (!res || !res.success) throw new Error((res && res.message) || 'Could not void this collection.');

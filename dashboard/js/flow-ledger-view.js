@@ -89,12 +89,12 @@ function flowLedgerHistoryBlock(opts) {
 }
 
 /** Totals footer for an open table: the on-screen proof that the column equals the KPI. */
-function flowLedgerFootRow(cells, colCount) {
-  // cells: [{ at: <0-based column index>, value: '<html>' }]
+function flowLedgerFootRow(cells, colCount, label) {
+  // cells: [{ at: <0-based column index>, value: '<html>' }]; label: A432 — "Total (all 43 open)" when the list is paged
   const tds = [];
   for (let i = 0; i < colCount; i++) {
     const hit = cells.find(c => c.at === i);
-    tds.push(hit ? `<td class="num lv-foot-v">${hit.value}</td>` : (i === 0 ? '<td class="lv-foot-l">Total (listed above)</td>' : '<td></td>'));
+    tds.push(hit ? `<td class="num lv-foot-v">${hit.value}</td>` : (i === 0 ? `<td class="lv-foot-l">${label ? _lvEsc(label) : 'Total (listed above)'}</td>` : '<td></td>'));
   }
   return `<tr class="lv-foot">${tds.join('')}</tr>`;
 }

@@ -262,7 +262,7 @@ async function flowDocsUpload() {
 }
 
 async function flowDocsDelete(docId) {
-  if (!confirm('Remove this document?')) return;
+  if (!await flowConfirm('Remove this document?')) return;
   try {
     const res = await postFlow('deleteDocument', { docId });
     if (!res.success) throw new Error(res.message);

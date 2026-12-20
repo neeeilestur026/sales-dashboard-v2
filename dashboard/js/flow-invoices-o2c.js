@@ -330,6 +330,7 @@ async function ivSetReceived(el) {
     const res = await postFlow('setInvoiceReceived', { invNo, date: day });
     if (!res || !res.success) throw new Error((res && res.message) || 'The received date was not saved.');
     ivRcvd[invNo] = res.receivedDate || day;
+    if (typeof hxListRedraw === 'function') hxListRedraw('listContainer');   // A432 — the row shows the new date
     ivToast(invNo + ': ' + res.message, 'ok');           // "Received 2027-01-11; due 2027-02-10." when the due date followed
   } catch (e) { el.value = was; ivToast(e.message, 'error'); }
   finally { el.disabled = false; }

@@ -57,7 +57,7 @@ async function invToggleTracking(itemId) {
   const on = !(invTracked && invTracked[itemId]);
   const it = invData.filter(r => String(r.itemId) === itemId)[0];
   const name = it ? (it.description || it.itemNo || itemId) : itemId;
-  if (!confirm(on
+  if (!await flowConfirm(on
     ? 'Track ' + name + ' piece by piece?\n\nEvery piece received from now on gets its own label, and the scanner dispatches it by each piece\'s label. Pieces already on the shelf are registered from the scanner\'s Look up.'
     : 'Stop tracking ' + name + ' piece by piece? Pieces already registered keep their labels.')) return;
   try {
@@ -297,7 +297,7 @@ async function submitItem(e) {
 }
 
 async function deleteItem(rowIndex, itemNo) {
-  if (!confirm('Delete this item?')) return;
+  if (!await flowConfirm('Delete this item?')) return;
   try {
     // A158: send the item number too — deleting by row position alone removes whatever has since
     // shifted into that slot if another user changed the list.

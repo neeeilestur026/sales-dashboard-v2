@@ -284,7 +284,7 @@ async function saveClientRec() {
 }
 
 async function deleteClientRec(name) {
-  if (!confirm('Delete client ' + name + '?')) return;
+  if (!await flowConfirm('Delete client ' + name + '?')) return;
   try {
     const res = await postFlow('deleteClient', { customer: name });
     if (!res.success) throw new Error(res.message);

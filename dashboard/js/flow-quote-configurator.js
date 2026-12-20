@@ -781,7 +781,7 @@ async function qcRefreshPricesFromPR() {
       + '\n\nQuotation total  ' + M(oldTotal) + '  →  ' + M(newTotal)
       + '\n           change  ' + M(newTotal - oldTotal)
       + '\n\nNothing is saved yet — review it, then press Finalize.';
-    if (!confirm(msg)) return;
+    if (!await flowConfirm(msg)) return;
 
     hits.forEach(h => {
       qcItems[h.n].price = h.nowP; qcItems[h.n].qty = h.nowQ;
@@ -2005,7 +2005,7 @@ async function qcFinalize() {
       res = await postFlow('createQuotationFromPR', base);
       // A158: a ₱0 line is a real freebie, not a mistake — confirm, then repeat with the override.
       if (res && !res.success && res.needsConfirm === 'zeroPrice') {
-        if (!confirm(res.message + '\n\nCreate the quotation with those items as free?')) {
+        if (!await flowConfirm(res.message + '\n\nCreate the quotation with those items as free?')) {
           btn.disabled = false; btn.textContent = qcFinalizeLabel(); return;
         }
         res = await postFlow('createQuotationFromPR', Object.assign({}, base, { confirmZero: true }));

@@ -314,11 +314,16 @@ function render() {
   const { open, history } = flowLedgerSplit(rows, arIsOpen);
   open.sort(arNewestFirst); history.sort(arNewestFirst);
 
+  /* A432 — 4.1: 25 a page, most overdue first (the order the groups show); the totals row still covers every open
+     receivable of the period, so it keeps matching the figures above. No field in a row: a row opens its details. */
+  open.sort(arLateFirst);
+  const pg = hxPage('arOpen', open, 'render'), hp = hxPage('arHist', history, 'render');
+  arShown = {}; pg.rows.concat(hp.rows).forEach(r => { arShown[String(r.arNo)] = r; });
   const openTable = open.length
-    ? `<table class="flow-table flow-items" style="min-width:${arO2C ? 1100 : 880}px;">${arHead()}${flowLedgerGroupedBody(open, rowHtml, { due: r => r.dueDate, owed: r => flowNum(r.outstanding), cols: arCols(), foot: arFoot(open) })}</table>`
+    ? `<table class="flow-table flow-items hx-l-table">${arHead()}${flowLedgerGroupedBody(pg.rows, rowHtml, { due: r => r.dueDate, owed: r => flowNum(r.outstanding), cols: arCols(), foot: arFoot(open) })}</table>${pg.pager}`
     : '<p class="flow-empty">No open receivables in this period.</p>';
   const histTable = history.length
-    ? `<table class="flow-table flow-items" style="min-width:${arO2C ? 1100 : 880}px;">${arHead()}<tbody>${history.map(rowHtml).join('')}</tbody></table>` : '';
+    ? `<table class="flow-table flow-items hx-l-table">${arHead()}<tbody>${hp.rows.map(rowHtml).join('')}</tbody></table>${hp.pager}` : '';
 
   c.innerHTML =
     arReconcileBanner()
@@ -341,19 +346,23 @@ function arIsOpen(r) { return String(r.status || '').toLowerCase() !== 'paid'; }
 /** Collected more than the amount due — always worth explaining rather than quietly excluding. */
 function arOverCollected(r) { return Math.max(0, flowNum(r.collectedPHP) - flowNum(r.amountPHP)); }
 
+/* A432 — six columns (seven with Days late); the invoice, order, amount, collected, client-received date and notes are in
+   the details a row click opens, where the due date and notes are edited. */
 function arHead() {
   return `<thead><tr>
-    <th>AR No</th><th>INV</th><th>SO</th><th>Customer</th><th class="num">Amount</th><th class="num">Collected</th>
-    <th class="num">Outstanding</th><th>Status</th>${arO2C ? '<th style="width:140px;">Client received</th>' : ''}<th style="width:140px;">Due Date</th>${arO2C ? '<th class="num">Days late</th>' : ''}<th style="width:150px;">Notes</th><th></th></tr></thead>`;
+    <th>AR No</th><th>Customer</th><th class="num">Outstanding</th><th>Status</th><th>Due date</th>${arO2C ? '<th class="num">Days late</th>' : ''}<th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead>`;
+}
+let arShown = {};   // A432 — the receivables on screen, by AR No (the details read from it)
+function arLateFirst(a, b) {
+  const da = a.dueDate ? flowDate(a.dueDate) : '9999', db = b.dueDate ? flowDate(b.dueDate) : '9999';
+  return da < db ? -1 : da > db ? 1 : arNewestFirst(a, b);
 }
 
 /** Totals footer — the Outstanding column visibly adds to the Outstanding KPI. */
 function arFoot(open) {
   return flowLedgerFootRow([
-    { at: 4, value: flowMoney(open.reduce((t, r) => t + flowNum(r.amountPHP), 0), 'PHP') },
-    { at: 5, value: flowMoney(open.reduce((t, r) => t + flowNum(r.collectedPHP), 0), 'PHP') },
-    { at: 6, value: flowMoney(open.reduce((t, r) => t + flowNum(r.outstanding), 0), 'PHP') }
-  ], arCols());
+    { at: 2, value: flowMoney(open.reduce((t, r) => t + flowNum(r.outstanding), 0), 'PHP') }
+  ], arCols(), open.length > HX_LIST_PAGE ? 'Total (all ' + open.length + ' open)' : '');
 }
 
 /* A323 — the director's latest "not collected" from his phone (collect.html): the reason, when, and
@@ -376,20 +385,43 @@ function rowHtml(r) {
         receivable was booked NET while the client paid GROSS, so a correct full payment looked
         over-collected by 12%. On a receivable raised before A278, the fix is the VAT repair. */
     ? ` <span class="lv-warn" title="Collected ${flowMoney(over, 'PHP')} more than the amount due. If this receivable was raised before VAT was recorded on invoices, its amount is net of VAT — run the invoice VAT repair. Otherwise it is a genuine overpayment or a mis-split collection.">⚠ over ${flowMoney(over, 'PHP')}</span>` : '';
-  return `<tr data-ar="${flowEsc(r.arNo)}">
-    <td>${flowEsc(r.arNo)}</td><td>${flowEsc(r.invNo)}</td><td>${flowEsc(r.soNo)}</td><td>${flowEsc(r.customer)}${arFollowUpChip(r.followUp)}</td>
-    <td class="num">${flowMoney(r.amountPHP, 'PHP')}</td>
-    <td class="num">${flowMoney(r.collectedPHP, 'PHP')}${warn}</td>
-    <td class="num">${flowMoney(r.outstanding, 'PHP')}</td>
-    <td>${flowStatusBadge(r.status)}</td>${arO2C ? `<td>${arRecvCell(r)}</td>` : ''}
-    <td><input type="date" class="f-due" value="${flowDate(r.dueDate)}">${arO2C && !done && r.dueFlag ? `<div style="font-size:11.5px;color:var(--hx-ink-3);margin-top:2px;"${r.dueByRule ? ` title="By the rule it is due ${flowEsc(r.dueByRule)}"` : ''}>${flowEsc(arDueNote(r.dueFlag))}</div>` : ''}</td>${arO2C ? `<td class="num">${done ? '' : arLate(r.daysLate)}</td>` : ''}
-    <td><input type="text" class="f-notes" value="${flowEsc(r.notes)}"></td>
-    <td style="white-space:nowrap;">
-      ${done || !arMayCollect() ? '' : `<button class="link-btn" onclick='openCollect("${flowEsc(r.arNo)}")'>Collect</button>`}
-      <button class="link-btn" onclick="saveRow('${flowEsc(r.arNo)}', this)" style="margin-left:0.4rem;">Save</button>
-      <button class="link-btn" onclick='openDocsModal("AR Aging","${flowEsc(r.arNo)}")' style="margin-left:0.4rem;">Docs</button>
-      ${arBook ? `<button type="button" class="link-btn" data-cd="${flowEsc(r.customer)}" style="margin-left:0.4rem;">Details</button>` : ''}
-    </td></tr>`;
+  const id = JSON.stringify(String(r.arNo)).replace(/"/g, '&quot;');
+  return `<tr data-ar="${flowEsc(r.arNo)}" class="hx-l-row" tabindex="0" onclick="arOpen(${id})" onkeydown="if(event.key==='Enter'){arOpen(${id})}">
+    <td>${flowEsc(r.arNo)}${r.invNo ? `<div class="ar-sub">${flowEsc(r.invNo)}</div>` : ''}</td><td>${flowEsc(r.customer)}${arFollowUpChip(r.followUp)}</td>
+    <td class="num">${flowMoney(r.outstanding, 'PHP')}${warn}</td>
+    <td>${flowStatusBadge(r.status)}</td>
+    <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}${arO2C && !done && r.dueFlag ? `<div style="font-size:11.5px;color:var(--hx-ink-3);margin-top:2px;"${r.dueByRule ? ` title="By the rule it is due ${flowEsc(r.dueByRule)}"` : ''}>${flowEsc(arDueNote(r.dueFlag))}</div>` : ''}</td>${arO2C ? `<td class="num">${done ? '' : arLate(r.daysLate)}</td>` : ''}
+    <td class="hx-l-act">${done || !arMayCollect()
+      ? `<button type="button" class="hx-l-main" onclick='event.stopPropagation();openDocsModal("AR Aging","${flowEsc(r.arNo)}")'>Docs</button>`
+      : `<button type="button" class="hx-l-main" onclick='event.stopPropagation();openCollect("${flowEsc(r.arNo)}")'>Collect</button>`}<button type="button" class="hx-l-more" aria-label="More for ${flowEsc(r.arNo)}" onclick="event.stopPropagation();arOpen(${id})">•••</button></td></tr>`;
+}
+
+/* A432 — the details of one receivable: everything the row leaves out, the due date and notes to edit (with Save), the
+   client-received date on the new way, and the actions. */
+function arDetailHtml(r) {
+  const over = arOverCollected(r);
+  const mayEdit = !(typeof _flowViewerOnly !== 'undefined' && _flowViewerOnly);
+  return `<div data-ar-edit="${flowEsc(r.arNo)}">` + hxListDL([
+    ['Invoice', flowEsc(r.invNo)], ['Sales order', flowEsc(r.soNo)], ['Customer', flowEsc(r.customer) + arFollowUpChip(r.followUp)],
+    ['Amount', flowMoney(r.amountPHP, 'PHP')],
+    ['Collected', flowMoney(r.collectedPHP, 'PHP') + (over > 0.005 ? ` <span class="lv-warn">over by ${flowMoney(over, 'PHP')}</span>` : '')],
+    ['Outstanding', flowMoney(r.outstanding, 'PHP')], ['Status', flowEsc(r.status)],
+    arO2C ? ['Client received', arRecvCell(r)] : null,
+    arO2C && r.dueFlag ? ['Why this due date', flowEsc(arDueNote(r.dueFlag))] : null,
+    ['Due date', mayEdit ? `<input type="date" class="f-due hx-ask-f" value="${flowDate(r.dueDate)}" aria-label="Due date">` : (r.dueDate ? flowDate(r.dueDate) : '')],
+    ['Notes', mayEdit ? `<input type="text" class="f-notes hx-ask-f" value="${flowEsc(r.notes)}" aria-label="Notes">` : flowEsc(r.notes)]
+  ]) + '</div>';
+}
+function arOpen(arNo) {
+  const r = arShown[String(arNo)] || arData.filter(x => String(x.arNo) === String(arNo))[0];
+  if (!r) return;
+  const done = r.status === 'Paid', mayEdit = !(typeof _flowViewerOnly !== 'undefined' && _flowViewerOnly);
+  hxDetail('Receivable ' + r.arNo, arDetailHtml(r), [
+    { label: 'Docs', run: () => openDocsModal('AR Aging', String(r.arNo)) },
+    arBook ? { label: 'Collection details', run: () => arCdSheet(r.customer, null) } : null,
+    !done && arMayCollect() ? { label: 'Collect', run: () => openCollect(String(r.arNo)) } : null,
+    mayEdit ? { label: 'Save', primary: true, keepOpen: true, run: (btn) => saveRow(String(r.arNo), btn) } : null
+  ]);
 }
 
 /* A157: computed from the SAME open rows the table lists, so the Outstanding KPI is by construction
@@ -431,13 +463,14 @@ function updateKpis(open) {
 function arApplyFilter() { render(); }
 
 async function saveRow(arNo, btn) {
-  const tr = btn.closest('tr');
+  const tr = (btn.closest('.hx-ask-in') && btn.closest('.hx-ask-in').querySelector('[data-ar-edit]')) || btn.closest('tr');   // A432 — the details window
   btn.disabled = true; btn.textContent = '...';
   try {
     const res = await postFlow('updateARAging', {
       arNo, dueDate: tr.querySelector('.f-due').value, notes: tr.querySelector('.f-notes').value
     });
     if (!res.success) throw new Error(res.message);
+    const dlg = document.getElementById('hxListDetail'); if (dlg && dlg.open) dlg.close();
     flowMsg('msg', 'AR entry saved.', true);
     await loadAR();
   } catch (e) { flowMsg('msg', e.message, false); btn.disabled = false; btn.textContent = 'Save'; }
@@ -847,7 +880,7 @@ function arRefCheck() {
 /* A426 — the columns, and the script that draws everything new. flow-ar-o2c.js is fetched only once the server says o2c
    is on, so with the switch off this page loads and draws exactly what it did. If it cannot load, the page stays the old
    way and says so rather than drawing half a table. */
-function arCols() { return arO2C ? 13 : 11; }
+function arCols() { return arO2C ? 7 : 6; }   // A432
 function arO2CLoad() {
   if (typeof arAdvHtml === 'function') return Promise.resolve(true);
   return (typeof loadLib === 'function' ? loadLib('js/flow-ar-o2c.js') : Promise.reject(new Error('no loader'))).then(() => true, () => false);

@@ -649,7 +649,7 @@ async function loadRequests() {
 // Admin maintenance: after deleting PR rows in the sheet, resync the monotonic numbering counter so the
 // next PR resumes from the current highest number (fills the gap left by the deletion).
 async function resyncNumbering() {
-  if (!confirm('Resync PR numbering to the current sheet?\n\nDo this only AFTER deleting the unwanted PR rows in the sheet — the next purchase request will then continue from the highest remaining PR number.')) return;
+  if (!await flowConfirm('Resync PR numbering to the current sheet?\n\nDo this only AFTER deleting the unwanted PR rows in the sheet — the next purchase request will then continue from the highest remaining PR number.')) return;
   const btn = document.getElementById('resyncBtn');
   const orig = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Resyncing…'; }
@@ -1678,7 +1678,7 @@ async function savePricing() {
     return;
   }
   if (comm + marg + 2 >= 90 &&
-      !confirm(`Commission ${comm}% + margin ${marg}% + 2% local tax = ${(comm + marg + 2).toFixed(1)}%.\n\n` +
+      !await flowConfirm(`Commission ${comm}% + margin ${marg}% + 2% local tax = ${(comm + marg + 2).toFixed(1)}%.\n\n` +
                'That multiplies the cost by roughly ' + (1 / (1 - (comm + marg + 2) / 100)).toFixed(1) + '×. Continue?')) {
     return;
   }
@@ -1792,7 +1792,7 @@ async function savePricing() {
    to admin for re-sourcing; the request itself is kept. Only enabled for a For-Mgmt-Pricing request. */
 async function rejectPricing() {
   if (!pePrNo) { flowMsg('peMsg', 'Load a request to reject first.', false); return; }
-  const reason = prompt('Reject this pricing and send it back to admin for re-sourcing?\n\n' +
+  const reason = await flowPrompt('Reject this pricing and send it back to admin for re-sourcing?\n\n' +
     'The sourced supplier prices will be CLEARED and admin must re-enter them. The request is kept.\n\n' +
     'Reason (optional):');
   if (reason === null) return;                          // cancelled

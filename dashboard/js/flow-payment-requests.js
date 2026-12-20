@@ -20,6 +20,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   prCanCreate = prSession.role === 'admin' || prSession.role === 'accounting';
   renderNavbar('flow-payment-requests');
   if (typeof renderFlowNav === 'function') renderFlowNav('flow-payment-requests.html');
+  /* A432 — 4.4: the list no longer waits for the form's three rounds (PO options, version checks, the pay gate): it is
+     read at once, shown from the last-known copy while it comes, and drawn again once the pay gate is known. */
+  const prListP = loadPRs();
   if (!prCanCreate) document.getElementById('formCard').style.display = 'none';
   else {
     document.getElementById('dueDate').value = '';
@@ -33,7 +36,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     prSyncCreateGate();       // A225: the version gate has resolved, so apply it
   }
   await prInitPayGate();   // A156: Mark Paid only once the backend is v92
-  await loadPRs();
+  await prListP;
+  if (prList.length) renderPRs();   // A432 — again, now that Mark Paid knows whether it may show
   if (String(prSession.role || '').toLowerCase() === 'director') prCashInit();   // A426 F3
   hxDeepLink(() => flowOpenNew('loadPO'));   // A378 — the phone app's + button
 });
@@ -547,12 +551,15 @@ function resetForm() {
 
 async function loadPRs() {
   const c = document.getElementById('listContainer');
-  c.innerHTML = '<div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div>';
+  const lk = !prList.length ? flowLastKnown('getPaymentRequests', { type: 'PO' }) : null;   // A432 — the last copy first
+  if (lk) { try { prList = lk.data.data || []; renderPRs(); flowStale('listContainer', lk.t); } catch (e) { prList = []; flowStale('listContainer', 0); } }
+  else c.innerHTML = '<div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div>';
   try {
     const res = await fetchFlow('getPaymentRequests', { type: 'PO' });
     prList = (res && res.data) || [];
     renderPRs();
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }
+  finally { flowStale('listContainer', 0); }
 }
 
 /** Still in play: everything before it is paid or rejected. */
@@ -696,7 +703,7 @@ async function prSubmit(no) {
     openDocsModal('Payment Request', no, 'Supporting documents · ' + no, 'proof of payment');
     return;
   }
-  if (!confirm('Submit ' + no + ' for approval (Admin → Management → Director)?')) return;
+  if (!await flowConfirm('Submit ' + no + ' for approval (Admin → Management → Director)?')) return;
   /* A332 — the server names what is still missing (missingDocs, as rule labels). Say it plainly and
      open this request's own Docs window on the first missing type, instead of an alert that pointed
      at "the shipment" and left the person to type the document's name themselves. */
@@ -713,15 +720,15 @@ async function prSubmit(no) {
   } catch (e) { alert(e.message); }
 }
 function prApprove(no) { _prAct('approvePaymentRequest', no); }
-function prReject(no) { const reason = prompt('Reason for rejecting ' + no + ' (optional):', ''); if (reason === null) return; _prAct('rejectPaymentRequest', no, { reason }); }
-function prDelete(no) { if (confirm('Delete payment request ' + no + '?')) _prAct('deletePaymentRequest', no); }
+async function prReject(no) { const reason = await flowPrompt('Reason for rejecting ' + no + ' (optional):', ''); if (reason === null) return; _prAct('rejectPaymentRequest', no, { reason }); }
+async function prDelete(no) { if (await flowConfirm('Delete payment request ' + no + '?')) _prAct('deletePaymentRequest', no); }
 
 /* A158: the way back into a submitted or approved request. Editing one in flight is refused by the
    server — deliberately, since silently rewriting an approved payment's bank account is exactly the
    thing approvals exist to prevent — so correcting one means reopening it and re-approving. */
 async function prRevise(no) {
-  if (!confirm(`Reopen ${no} for revision?\n\nIt returns to Draft and ALL approvals (Admin, Management, Director) are cleared — it must be approved again before payment.`)) return;
-  const reason = prompt('Reason for the revision (optional — e.g. "wrong account number"):', '');
+  if (!await flowConfirm(`Reopen ${no} for revision?\n\nIt returns to Draft and ALL approvals (Admin, Management, Director) are cleared — it must be approved again before payment.`)) return;
+  const reason = await flowPrompt('Reason for the revision (optional — e.g. "wrong account number"):', '');
   if (reason === null) return;
   try {
     const res = await postFlow('revisePaymentRequest', { prNo: no, reason });

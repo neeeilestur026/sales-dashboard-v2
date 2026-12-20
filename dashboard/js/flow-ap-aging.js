@@ -142,11 +142,15 @@ function render() {
   const rows = flowLedgerFilterPeriod(apData, 'createdAt', 'apYear', 'apMonth');
   const { open, history } = flowLedgerSplit(rows, apIsOpen);
 
+  /* A432 — 4.1: 25 a page, most overdue first; the totals row still covers every open payable of the period. */
+  open.sort(apLateFirst);
+  const pg = hxPage('apOpen', open, 'render'), hp = hxPage('apHist', history, 'render');
+  apShown = {}; pg.rows.concat(hp.rows).forEach(r => { apShown[String(r.apNo)] = r; });
   const openTable = open.length
-    ? `<table class="flow-table flow-items">${apHead()}${flowLedgerGroupedBody(open, rowHtml, { due: r => r.dueDate, owed: r => Math.max(0, flowNum(r.amountPHP) - flowNum(r.paidPHP)), cols: 13, foot: apFoot(open) })}</table>`
+    ? `<table class="flow-table flow-items hx-l-table">${apHead()}${flowLedgerGroupedBody(pg.rows, rowHtml, { due: r => r.dueDate, owed: r => Math.max(0, flowNum(r.amountPHP) - flowNum(r.paidPHP)), cols: AP_COLS, foot: apFoot(open) })}</table>${pg.pager}`
     : '<p style="color:var(--text-muted,#64748b);">No open payables in this period.</p>';
   const histTable = history.length
-    ? `<table class="flow-table flow-items">${apHead()}<tbody>${history.map(rowHtml).join('')}</tbody></table>` : '';
+    ? `<table class="flow-table flow-items hx-l-table">${apHead()}<tbody>${hp.rows.map(rowHtml).join('')}</tbody></table>${hp.pager}` : '';
 
   c.innerHTML =
     apAnomalyBanner()
@@ -182,25 +186,29 @@ function apOverpaidNote(rows) {
     Kept out of the totals, which count each payable up to its amount. Ask the supplier for it back or use it on their next bill.</div>`;
 }
 
+/* A432 — six columns; the currency, foreign amount, implied rate, notes and payment request are in the details a row click
+   opens, where the peso amount, status, due date and notes are edited (no field in a row). */
+const AP_COLS = 7;
 function apHead() {
   return `<thead><tr>
-    <th>AP No</th><th>PO</th><th>Supplier</th><th>Cur</th><th class="num">Amount (FC)</th>
-    <th class="num" style="width:130px;">Amount (PHP)</th>
-    <th class="num" style="width:96px;" title="Amount (PHP) ÷ Amount (FC) — nobody needs today's rate to see that ₱1,539/USD is wrong, but only if it is on screen">Implied rate</th>
-    <th style="width:110px;">Status</th>
-    <th style="width:140px;">Due Date</th><th class="num" style="width:120px;">Paid (PHP)</th>
-    <th style="width:160px;">Notes</th><th style="width:150px;">Payment Request</th><th></th></tr></thead>`;
+    <th>AP No</th><th>Supplier</th><th class="num">Amount (PHP)</th><th class="num">Paid (PHP)</th><th>Status</th><th>Due date</th>
+    <th class="hx-l-act"><span class="sr-only">Actions</span></th></tr></thead>`;
+}
+let apShown = {};   // A432 — the payables on screen, by AP No
+function apLateFirst(a, b) {
+  const da = a.dueDate ? flowDate(a.dueDate) : '9999', db = b.dueDate ? flowDate(b.dueDate) : '9999';
+  return da < db ? -1 : da > db ? 1 : String(b.apNo || '').localeCompare(String(a.apNo || ''), undefined, { numeric: true });
 }
 
 /** The on-screen proof that the Unpaid KPI is the sum of the Outstanding actually listed. */
 function apFoot(open) {
   const amt = open.reduce((t, r) => t + flowNum(r.amountPHP), 0);
   const paid = open.reduce((t, r) => t + apPaidIn(r), 0);   // A426: an overpayment is not counted here
-  // A221: the Implied-rate column was inserted at index 6, so Paid moved 8 -> 9 and the span 12 -> 13.
+  // A432: Amount (PHP) and Paid (PHP) are the 3rd and 4th columns of seven.
   return flowLedgerFootRow([
-    { at: 5, value: flowMoney(amt, 'PHP') },
-    { at: 9, value: flowMoney(paid, 'PHP') }
-  ], 13);
+    { at: 2, value: flowMoney(amt, 'PHP') },
+    { at: 3, value: flowMoney(paid, 'PHP') }
+  ], AP_COLS, open.length > HX_LIST_PAGE ? 'Total (all ' + open.length + ' open)' : '');
 }
 
 /* A221 — the implied exchange rate, shown rather than validated.
@@ -271,23 +279,54 @@ function rowHtml(r) {
   const computed = apO2C && r.statusComputed !== undefined && r.statusComputed !== null;
   const over = apO2C && flowNum(r.overpaid) > 0
     ? ` <span class="ar-follow" title="Paid ${flowMoney(r.overpaid, 'PHP')} more than this payable. Not in the totals.">overpaid ${flowMoney(r.overpaid, 'PHP')}</span>` : '';
-  return `<tr data-row="${r.rowIndex}" data-apno="${flowEsc(r.apNo)}">
-    <td>${flowEsc(r.apNo)}</td><td>${flowEsc(r.poNo)}</td><td>${flowEsc(r.supplier)}</td><td>${flowEsc(r.currency)}</td>
-    <td class="num">${flowMoney(r.amountFC, r.currency)}</td>
-    <td class="num"><input type="number" step="any" min="0" class="f-php" value="${r.amountPHP || ''}" placeholder="0.00"></td>
-    <td class="num">${apImpliedRate(r)}</td>
-    <td>${computed ? `<span title="Worked out from what was paid on this order's PO${r.statusSaved ? ' (saved as ' + flowEsc(r.statusSaved) + ')' : ''}">${flowStatusBadge(r.statusComputed)}</span>`
-      : `<select class="f-status">${['Unpaid','Partial','Paid'].map(s => `<option${s === r.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`}</td>
-    <td><input type="date" class="f-due" value="${flowDate(r.dueDate)}"></td>
-    <td class="num">${settled ? flowMoney(settled, 'PHP') : '<span style="color:var(--text-muted,#64748b);">—</span>'}${over}
-      ${apOutsideOk() ? `<button class="link-btn" style="display:block;font-size:0.68rem;margin-left:auto;"
-        onclick='apExternalPayment("${flowEsc(r.apNo)}", ${r.rowIndex}, ${settled})'
-        title="Only for a payment genuinely made outside the system — it asks for a reason and records it">outside…</button>` : ''}</td>
-    <td><input type="text" class="f-notes" value="${flowEsc(r.notes)}"></td>
-    <td>${apRequestCell(r)}</td>
-    <td style="white-space:nowrap;"><button class="link-btn" onclick="saveRow(${r.rowIndex}, this)">Save</button>
-    <button class="link-btn" onclick='openDocsModal("AP Aging","${flowEsc(r.apNo)}")' style="margin-left:0.4rem;">Docs</button>
-    ${apCanDelete ? `<button class="link-btn del-btn" onclick='deleteAP("${flowEsc(r.apNo)}")' style="margin-left:0.4rem;">Delete</button>` : ''}</td></tr>`;
+  const id = JSON.stringify(String(r.apNo)).replace(/"/g, '&quot;');
+  const pay = apMayPay(r);
+  return `<tr data-row="${r.rowIndex}" data-apno="${flowEsc(r.apNo)}" class="hx-l-row" tabindex="0" onclick="apOpen(${id})" onkeydown="if(event.key==='Enter'){apOpen(${id})}">
+    <td>${flowEsc(r.apNo)}${r.poNo ? `<div class="ar-sub">${flowEsc(r.poNo)}${r.currency && r.currency !== 'PHP' ? ' · ' + flowEsc(r.currency) : ''}</div>` : ''}</td><td>${flowEsc(r.supplier)}</td>
+    <td class="num">${r.amountPHP ? flowMoney(r.amountPHP, 'PHP') : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
+    <td class="num">${settled ? flowMoney(settled, 'PHP') : '<span style="color:var(--text-muted,#64748b);">—</span>'}${over}</td>
+    <td>${computed ? `<span title="Worked out from what was paid on this order's PO${r.statusSaved ? ' (saved as ' + flowEsc(r.statusSaved) + ')' : ''}">${flowStatusBadge(r.statusComputed)}</span>` : flowStatusBadge(r.status || 'Unpaid')}</td>
+    <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
+    <td class="hx-l-act">${pay
+      ? `<button type="button" class="hx-l-main" onclick='event.stopPropagation();prMarkPaid("${flowEsc(r.prNo)}")' title="The same Mark Paid window as the payment request">Pay</button>`
+      : `<button type="button" class="hx-l-main" onclick='event.stopPropagation();openDocsModal("AP Aging","${flowEsc(r.apNo)}")'>Docs</button>`}<button type="button" class="hx-l-more" aria-label="More for ${flowEsc(r.apNo)}" onclick="event.stopPropagation();apOpen(${id})">•••</button></td></tr>`;
+}
+
+/** A432 — the row's Pay: an approved request this person pays (the same rule apRequestCell shows). */
+function apMayPay(r) {
+  const req = r.prNo ? apReqByNo[String(r.prNo)] : null;
+  return !!(req && String(req.status || '') === 'Approved' && typeof prMarkPaid === 'function' && typeof prPayOwns === 'function'
+    && prPayOwns(req.paymentMethod, apSession.role) && (typeof prCanPay === 'undefined' || prCanPay));
+}
+
+/* A432 — the details of one payable: everything the row leaves out, and the fields to edit (Save). */
+function apDetailHtml(r) {
+  const mayEdit = !(typeof _flowViewerOnly !== 'undefined' && _flowViewerOnly);
+  const computed = apO2C && r.statusComputed !== undefined && r.statusComputed !== null;
+  const fx = r.currency && r.currency !== 'PHP';
+  return `<div data-ap-edit="1" data-apno="${flowEsc(r.apNo)}">` + hxListDL([
+    ['Purchase order', flowEsc(r.poNo)], ['Supplier', flowEsc(r.supplier)],
+    fx ? ['Amount (' + flowEsc(r.currency) + ')', flowMoney(r.amountFC, r.currency)] : null,
+    fx ? ['Implied rate', apImpliedRate(r)] : null,
+    ['Amount (PHP)', mayEdit ? `<input type="number" step="any" min="0" class="f-php hx-ask-f" value="${r.amountPHP || ''}" placeholder="0.00" aria-label="Amount in pesos">` : flowMoney(r.amountPHP, 'PHP')],
+    ['Paid (PHP)', flowMoney(flowNum(r.paidPHP), 'PHP') + (apO2C && flowNum(r.overpaid) > 0 ? ` <span class="ar-follow">overpaid ${flowMoney(r.overpaid, 'PHP')}</span>` : '')],
+    ['Status', computed || !mayEdit ? flowStatusBadge(computed ? r.statusComputed : (r.status || 'Unpaid'))
+      : `<select class="f-status hx-ask-f" aria-label="Status">${['Unpaid', 'Partial', 'Paid'].map(s => `<option${s === r.status ? ' selected' : ''}>${s}</option>`).join('')}</select>`],
+    ['Due date', mayEdit ? `<input type="date" class="f-due hx-ask-f" value="${flowDate(r.dueDate)}" aria-label="Due date">` : (r.dueDate ? flowDate(r.dueDate) : '')],
+    ['Payment request', apRequestCell(r)],
+    ['Notes', mayEdit ? `<input type="text" class="f-notes hx-ask-f" value="${flowEsc(r.notes)}" aria-label="Notes">` : flowEsc(r.notes)]
+  ]) + '</div>';
+}
+function apOpen(apNo) {
+  const r = apShown[String(apNo)] || apData.filter(x => String(x.apNo) === String(apNo))[0];
+  if (!r) return;
+  const mayEdit = !(typeof _flowViewerOnly !== 'undefined' && _flowViewerOnly);
+  hxDetail('Payable ' + r.apNo, apDetailHtml(r), [
+    { label: 'Docs', run: () => openDocsModal('AP Aging', String(r.apNo)) },
+    apOutsideOk() ? { label: 'Paid outside…', run: () => apExternalPayment(String(r.apNo), r.rowIndex, flowNum(r.paidPHP)) } : null,
+    apCanDelete ? { label: 'Delete', danger: true, run: () => deleteAP(String(r.apNo)) } : null,
+    mayEdit ? { label: 'Save', primary: true, keepOpen: true, run: (btn) => saveRow(r.rowIndex, btn) } : null
+  ]);
 }
 
 /* A157: every card is computed from the SAME open rows the table just rendered — one fetch, one rule.
@@ -319,7 +358,7 @@ function updateKpis(open) {
 function apApplyFilter() { render(); }
 
 async function saveRow(rowIndex, btn) {
-  const tr = btn.closest('tr');
+  const tr = (btn.closest('.hx-ask-in') && btn.closest('.hx-ask-in').querySelector('[data-ap-edit]')) || btn.closest('tr');   // A432 — the details window
   const payload = {
     rowIndex,
     // A158: the row NUMBER alone isn't a safe key — a row deleted above shifts everything up and this
@@ -340,12 +379,13 @@ async function saveRow(rowIndex, btn) {
     // A219: the backend returns needsConfirm 'apAmount' when the peso figure cannot be reconciled
     // with the payments on the PO. Nothing handled it, so it surfaced as a bare red string.
     if (!res.success && res.needsConfirm === 'apAmount') {
-      if (!confirm(res.message + '\n\nSave this amount anyway?')) {
+      if (!await flowConfirm(res.message + '\n\nSave this amount anyway?')) {
         flowMsg('msg', 'Not saved.', false); btn.disabled = false; btn.textContent = 'Save'; return;
       }
       res = await postFlow('updateAPAging', Object.assign({}, payload, { confirmAmount: true }));
     }
     if (!res.success) throw new Error(res.message);
+    const dlg = document.getElementById('hxListDetail'); if (dlg && dlg.open) dlg.close();
     flowMsg('msg', `AP entry saved.`, true);
     await loadAP();
   } catch (e) { flowMsg('msg', e.message, false); btn.disabled = false; btn.textContent = 'Save'; }
@@ -356,13 +396,13 @@ async function saveRow(rowIndex, btn) {
    reason is stamped into the row's Notes where it stays visible afterwards. */
 async function apExternalPayment(apNo, rowIndex, current) {
   if (!apOutsideOk()) { flowMsg('msg', 'Only the director or admin records a payment made outside the system.', false); return; }   // A426 F2
-  const raw = prompt('Payment recorded OUTSIDE the system for ' + apNo +
+  const raw = await flowPrompt('Payment recorded OUTSIDE the system for ' + apNo +
     '.\n\nNormally you mark the payment request paid instead — that checks the approval, the payment ' +
     'method and the proof of payment.\n\nTotal paid (PHP) for this payable:', String(current || 0));
   if (raw === null) return;
   const amt = Number(String(raw).replace(/,/g, '').trim());
   if (!isFinite(amt) || amt < 0) { flowMsg('msg', 'That is not a valid amount.', false); return; }
-  const why = (prompt('Why is this being recorded here rather than on the payment request?\n' +
+  const why = (await flowPrompt('Why is this being recorded here rather than on the payment request?\n' +
     '(e.g. "paid at the bank counter 2026-07-30, OR #12345 attached")') || '').trim();
   if (!why) { flowMsg('msg', 'A reason is required — nothing was saved.', false); return; }
   try {
@@ -371,7 +411,7 @@ async function apExternalPayment(apNo, rowIndex, current) {
       actorName: (apSession && apSession.name) || ''
     });
     if (!res.success && res.needsConfirm === 'apAmount') {
-      if (!confirm(res.message + '\n\nRecord it anyway?')) { flowMsg('msg', 'Not saved.', false); return; }
+      if (!await flowConfirm(res.message + '\n\nRecord it anyway?')) { flowMsg('msg', 'Not saved.', false); return; }
       res = await postFlow('updateAPAging', {
         rowIndex, apNo, paidPHP: amt, externalPayment: true, externalPaymentReason: why,
         actorName: (apSession && apSession.name) || '', confirmAmount: true
@@ -386,7 +426,7 @@ async function apExternalPayment(apNo, rowIndex, current) {
 // A145: remove a stale/duplicate AP row (the A114 cleanup, now reachable). The backend refuses when a
 // payment has been recorded, so a genuine payable can't be deleted out from under a payment request.
 async function deleteAP(apNo) {
-  if (!confirm('Delete AP entry ' + apNo + '? Use this only to clear a stale duplicate — a payable with a recorded payment cannot be deleted.')) return;
+  if (!await flowConfirm('Delete AP entry ' + apNo + '? Use this only to clear a stale duplicate — a payable with a recorded payment cannot be deleted.')) return;
   try {
     const res = await postFlow('deleteAPEntry', { apNo });
     if (!res.success) throw new Error(res.message);

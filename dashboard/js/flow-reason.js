@@ -53,6 +53,12 @@ const FLOW_REASON_RULES = {
 /* A429 — the example under the box fits the question (it always said “2307 to follow”, even for a date). */
 const FLOW_REASON_EG = [
   [/^ewt/, '“2307 to follow”, “withheld on gross per the 2307”'],
+  // A432 — the new questions (FlowAPI 210), each with an example of its own
+  [/^deliveredByHand/, '“delivered with DR 0815 on 11 Dec, signed copy filed”'],
+  [/^zeroCost/, '“supplier not paid yet, the cost follows”, “free replacement under warranty”'],
+  [/^unreceivedByDirector/, '“client pays on invoice; goods land on the 22nd”'],
+  [/^receivingNoPO/, '“free replacement sent by the supplier”, “return from the client”'],
+  [/^unknownCustomer/, '“new client, details to follow from sales”'],
   [/^(futureDate|dateBefore)/, '“delivered on the 3rd, recorded late”, “the client’s copy is dated ahead”'],
   [/^soDate/, '“client’s PO of 15 Nov, missed at month end; approved by the director”'],
   [/^(overCollect|zeroReceivable)/, '“client paid a round figure, refund to follow”'],

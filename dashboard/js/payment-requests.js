@@ -448,7 +448,7 @@ document.addEventListener('click', function(e) {
 async function approveFromPreview(idx, decision) {
   var r = filteredPR[idx];
   if (!r) return;
-  if (!confirm('Are you sure you want to ' + decision.toLowerCase() + ' this payment request for ' + (r.payeeName || '') + '?')) return;
+  if (!await hxConfirm('Are you sure you want to ' + decision.toLowerCase() + ' this payment request for ' + (r.payeeName || '') + '?')) return;
   await updatePRStatus(r.rowIndex, decision);
   // Refresh and re-open if still exists
   if (filteredPR[idx]) openPreview(idx);

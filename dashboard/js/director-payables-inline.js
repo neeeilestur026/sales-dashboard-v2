@@ -103,7 +103,7 @@
     return a ? a.name : code;
   }
 
-  function renderTable(rows) {
+  async function renderTable(rows) {
     var body = document.getElementById('dpBody');
     var count = document.getElementById('dpCount');
     count.textContent = 'Showing ' + rows.length + ' payable' + (rows.length === 1 ? '' : 's');
@@ -241,16 +241,16 @@
     }).catch(function (err) { alert('Mark Paid failed: ' + (err.message || err)); });
   };
 
-  window.unmarkPaid = function (id) {
-    if (!confirm('Reverse this payment? The bank debit will be removed.')) return;
+  window.unmarkPaid = async function (id) {
+    if (!await hxConfirm('Reverse this payment? The bank debit will be removed.')) return;
     apiUnmarkDirectorPayablePaid(id).then(function (res) {
       if (res && res.success === false) throw new Error(res.message || 'Unmark failed');
       return loadPayables();
     }).catch(function (err) { alert('Unmark failed: ' + (err.message || err)); });
   };
 
-  window.deletePayable = function (id) {
-    if (!confirm('Delete this payable? If it was paid, the bank debit will also be removed.')) return;
+  window.deletePayable = async function (id) {
+    if (!await hxConfirm('Delete this payable? If it was paid, the bank debit will also be removed.')) return;
     apiDeleteDirectorPayable(id).then(function (res) {
       if (res && res.success === false) throw new Error(res.message || 'Delete failed');
       return loadPayables();

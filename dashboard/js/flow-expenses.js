@@ -355,7 +355,7 @@ async function submitExpense() {
 
 // Fold any legacy G&A / Other expenses into the single Operating (OpEx) umbrella. Run-once, safe to repeat.
 async function reclassSalaries() {
-  if (!confirm('Fold ALL expenses into Operating (OpEx)? Legacy General & Administrative / Other rows move to OpEx. Safe to run once.')) return;
+  if (!await flowConfirm('Fold ALL expenses into Operating (OpEx)? Legacy General & Administrative / Other rows move to OpEx. Safe to run once.')) return;
   const btn = document.getElementById('reclassSalariesBtn');
   btn.disabled = true; btn.textContent = 'Folding…';
   try {
@@ -373,7 +373,7 @@ async function reclassSalaries() {
 async function delExpense(rowIndex) {
   const rec = allExp.find(r => String(r.rowIndex) === String(rowIndex));
   if (!rec) return;
-  if (!confirm(`Delete expense ${rec.expNo} (${rec.category} · ${flowMoney(rec.amount, 'PHP')})?`)) return;
+  if (!await flowConfirm(`Delete expense ${rec.expNo} (${rec.category} · ${flowMoney(rec.amount, 'PHP')})?`)) return;
   try {
     const res = await postFlow('deleteExpense', { rowIndex, expNo: rec.expNo });   // A325 — the row must still be this one
     if (!res || !res.success) throw new Error((res && res.message) || 'Delete failed.');

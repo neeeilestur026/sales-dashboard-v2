@@ -161,7 +161,7 @@ function cmRenderDiagnostic(r) {
    Both are secured POSTs, so the director's identity comes from the session — the button cannot be
    replayed by anyone else even with the URL. */
 async function cmSeedDemo() {
-  if (!confirm('Create a DEMO sales order attributed to you?\n\n' +
+  if (!await flowConfirm('Create a DEMO sales order attributed to you?\n\n' +
                'It writes one DEMO- prefixed row to Quotations, Sales Orders, Invoices, AR Aging ' +
                'and Collections. "Clear demo order" removes all of them.')) return;
   try {
@@ -173,7 +173,7 @@ async function cmSeedDemo() {
 }
 
 async function cmClearDemo() {
-  if (!confirm('Remove every DEMO- row from all nine sheets?\n\n' +
+  if (!await flowConfirm('Remove every DEMO- row from all nine sheets?\n\n' +
                'Any commission request filed against the demo order goes with it.')) return;
   try {
     const res = await postFlow('clearCommissionDemo', {});
@@ -414,7 +414,7 @@ async function cmSubmit(no, confirmBaseChanged) {
       /* The collections may have moved since the draft was saved — accounting corrects things. Show
          both figures and let the rep decide, rather than submitting a stale number silently. */
       if (res.needsConfirm === 'baseChanged') {
-        if (confirm(res.message)) return cmSubmit(no, true);
+        if (await flowConfirm(res.message)) return cmSubmit(no, true);
         return;
       }
       throw new Error(res.message);
@@ -425,7 +425,7 @@ async function cmSubmit(no, confirmBaseChanged) {
 }
 
 async function cmDelete(no) {
-  if (!confirm('Delete commission request ' + no + '?')) return;
+  if (!await flowConfirm('Delete commission request ' + no + '?')) return;
   try {
     const res = await postFlow('deleteCommissionRequest', { commNo: no });
     if (!res.success) throw new Error(res.message);

@@ -518,7 +518,7 @@ async function updateOrderField(rowIndex, field, value) {
 }
 
 async function deleteOrder(rowIndex) {
-  if (!confirm('Delete this order? This cannot be undone.')) return;
+  if (!await hxConfirm('Delete this order? This cannot be undone.')) return;
   try {
     var result = await apiDeleteOrder(rowIndex, _acctRowKey(ordersData, rowIndex, _orderKey));
     if (!result.success) throw new Error(result.message);
@@ -789,7 +789,7 @@ async function exportExpensesExcel() {
 }
 
 async function deleteExpense(rowIndex) {
-  if (!confirm('Delete this expense? This cannot be undone.')) return;
+  if (!await hxConfirm('Delete this expense? This cannot be undone.')) return;
   try {
     var result = await apiDeleteExpense(rowIndex, _acctRowKey(expensesData, rowIndex, _expenseKey));
     if (!result.success) throw new Error(result.message);
@@ -1177,7 +1177,7 @@ async function submitCollection(e) {
 }
 
 async function deleteCollection(rowIndex) {
-  if (!confirm('Delete this collection record? This cannot be undone.')) return;
+  if (!await hxConfirm('Delete this collection record? This cannot be undone.')) return;
   try {
     var result = await apiDeleteCollection(rowIndex, _acctRowKey(collectionsData, rowIndex, function (r) { return r.invoiceNo || ''; }));
     if (!result.success) throw new Error(result.message);

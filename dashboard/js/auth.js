@@ -1949,14 +1949,29 @@ function _flowActionIconSvg(icon) {
    within a second of each other: the cached reads deduplicated, the secured POSTs did not. One
    promise per page load; a later caller with a different session (never, in practice) recomputes. */
 let _faOnce = null, _faOnceKey = '';
+/* A432 — 4.4: the list is also kept for 60 seconds across pages (sessionStorage, under the flow cache's own prefix, so
+   any save clears it with the rest). Moving from page to page no longer re-asks the backend for up to nine lists just
+   to draw the bell; a page opened a minute later, or after a save, computes it fresh. */
+const _FA_TTL = 60000;
+function _faCacheKey(key) { return 'flowCache:actions:' + key; }
 function flowComputeActionsOnce(session) {
   const key = String((session && (session.username || session.name)) || '');
-  if (!_faOnce || _faOnceKey !== key) { _faOnceKey = key; _faOnce = flowComputeActions(session).catch(() => []); }
+  if (!_faOnce || _faOnceKey !== key) {
+    _faOnceKey = key;
+    let hit = null;
+    try { hit = JSON.parse(sessionStorage.getItem(_faCacheKey(key)) || 'null'); } catch (e) { hit = null; }
+    if (hit && Array.isArray(hit.items) && Date.now() - Number(hit.at || 0) < _FA_TTL) _faOnce = Promise.resolve(hit.items);
+    else _faOnce = flowComputeActions(session).then(items => {
+      try { sessionStorage.setItem(_faCacheKey(key), JSON.stringify({ at: Date.now(), items: items })); } catch (e) {}
+      return items;
+    }).catch(() => []);
+  }
   return _faOnce;
 }
 /** A323 — something changed (a collection arrived): recompute the list, then the bell and any strip. */
 function flowRefreshActions(stripId) {
   _faOnce = null;
+  try { sessionStorage.removeItem(_faCacheKey(_faOnceKey)); } catch (e) {}   // A432 — the minute's copy goes too
   loadNotifications();
   if (stripId && document.getElementById(stripId)) flowActionsStrip(stripId);
 }

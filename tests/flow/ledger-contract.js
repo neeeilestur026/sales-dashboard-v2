@@ -383,7 +383,7 @@ sec('8 · the aging lists: the same rows while off, grouped by lateness while on
   ok('on: oldest first, every row once (d, b over 60; c 1 to 30; then not yet due: the undated e, a due in 5 days)', order === 'dbcea', order);
   ok('  each group says its count and what it still owes; the late ones are marked late', /Over 60 days late<\/span><span class="l-grp-n">2<\/span><span class="l-grp-sum">P225\.00 outstanding/.test(on)
     && /l-late">1 to 30 days late/.test(on) && /class="l-grp-l">Not yet due/.test(on) && !/31 to 60/.test(on) && /<tbody><tr class=f><\/tr><\/tbody>$/.test(on), on.slice(0, 300));
-  ok('  the AR and AP pages hand their rows to it', /flowLedgerGroupedBody\(open, rowHtml/.test(read('js/flow-ar-aging.js')) && /flowLedgerGroupedBody\(open, rowHtml/.test(read('js/flow-ap-aging.js')));
+  ok('  the AR and AP pages hand their rows to it', /flowLedgerGroupedBody\((open|pg\.rows), rowHtml/.test(read('js/flow-ar-aging.js')) && /flowLedgerGroupedBody\((open|pg\.rows), rowHtml/.test(read('js/flow-ap-aging.js')));
 }
 function finish() {
 console.log('\n' + (FAIL ? 'FAIL — ' + FAIL + ' of ' + N : 'all ' + N + ' passed'));

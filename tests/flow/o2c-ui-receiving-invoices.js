@@ -32,7 +32,7 @@ const { page } = require('./pageload');
 const D = path.join(__dirname, '..', '..', 'dashboard') + '/';
 // A428 — flow-receiving.html loads flow-receiving-o2c.js itself, right after flow-receiving.js (it was fetched lazily)
 const RC = fs.readFileSync(D + 'js/flow-receiving.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-receiving-o2c.js', 'utf8');
-const IV = fs.readFileSync(D + 'js/flow-invoices.js', 'utf8');
+const IV = fs.readFileSync(D + 'js/hx-list.js', 'utf8') + '\n' + fs.readFileSync(D + 'js/flow-invoices.js', 'utf8');   // A432 — the shared list kit is on the page
 
 let FAIL = 0, N = 0;
 const ok = (l, c, e) => { N++; if (c) console.log('  ok   ' + l); else { FAIL++; console.log('  FAIL ' + l + (e === undefined ? '' : '\n     ' + JSON.stringify(e).slice(0, 600))); } };
@@ -309,9 +309,10 @@ function boot(html, src, session, srv) {
     const t = iv(false);
     await t.boot();
     ok('the switch is read from getSalesOrders: off, and js/flow-invoices-o2c.js is not fetched', t.run('ivO2c') === false && t.ctx.__libs.length === 0 && t.run('typeof ivDrLoad') === 'undefined');
+    t.run("hxListSet('listContainer', { period: 'all' })");   // A432 — the list opens on this month; the fixtures are in 2027
     const list = t.els.listContainer.innerHTML;
-    ok('the list has no "Client received" column and the receivables are not read', /<th>Items<\/th><th><\/th>/.test(list) && !/Client received/.test(list) && !t.calls.includes('getARAging'), t.calls);
-    ok('  each row ends as it did: the item count, then the actions', /<td>1<\/td>\n      <td style="white-space:nowrap;">/.test(list), list.slice(-700));
+    ok('the list has no "Client received" column and the receivables are not read', /<th class="num">Total due<\/th><th class="hx-l-act">/.test(list) && !/Client received/.test(list) && !t.calls.includes('getARAging'), t.calls);
+    ok('  each row ends with its one action (Docs) and the More menu; no field in a row (A432)', /<td class="hx-l-act"><button type="button" class="hx-l-main"[^>]*>Docs<\/button><button type="button" class="hx-l-more"/.test(list) && !/<input/.test(list.split('<tbody>')[1] || ''), list.slice(-900));
     await pickSO(t, SO_NEW);
     ok('even an order marked new: no deliveries read, no picker built', !t.calls.includes('getDeliveries') && !t.els.ivDrBlock && !t.els.ivO2cStyle);
     const sent = await issue(t);
@@ -430,11 +431,14 @@ function boot(html, src, session, srv) {
   {
     const t = iv(true);
     await t.boot();
+    t.run("hxListSet('listContainer', { period: 'all' })");
     const list = t.els.listContainer.innerHTML;
     ok('the receivables are read for it', t.calls.includes('getARAging'));
-    ok('a "Client received" column, before the actions', /<th>Items<\/th><th title="[^"]*">Client received<\/th><th><\/th>/.test(list), list.slice(0, 600));
+    ok('a "Client received" column, before the actions', /Client received<\/span><\/th><th class="hx-l-act">/.test(list), list.slice(0, 900));
+    ok('  the row shows the date as text (the field is in the detail view, A432)', /<td class=" hx-l-nophone">2027-01-09<\/td>/.test(list) && !/<input/.test(list.split('<tbody>')[1] || ''), list);
+    const cell = t.run('ivRcvdCell')(t.run('hxListRows')('listContainer').filter(v => v.invNo === 'INV-0101')[0]);
     ok('accounting gets a date field with the date on file, not before the invoice nor after today',
-       /<input type="date" class="ivrc" value="2027-01-09" min="2027-01-08" max="\d{4}-\d{2}-\d{2}" data-inv="INV-0101" aria-label="Client received INV-0101 on" onchange="ivSetReceived\(this\)">/.test(list), list);
+       /<input type="date" class="ivrc" value="2027-01-09" min="2027-01-08" max="\d{4}-\d{2}-\d{2}" data-inv="INV-0101" aria-label="Client received INV-0101 on" onchange="ivSetReceived\(this\)">/.test(cell), cell);
     t.ctx.__srv.setInvoiceReceived = (q) => ({ success: true, invNo: q.invNo, receivedDate: q.date, message: 'Received ' + q.date + '; due 2027-02-10.' });
     const el = { value: '2027-01-11', disabled: false, getAttribute: () => 'INV-0101' };
     await t.run('ivSetReceived')(el);
@@ -451,8 +455,10 @@ function boot(html, src, session, srv) {
   {
     const t = iv(true, MGT);
     await t.boot();
+    t.run("hxListSet('listContainer', { period: 'all' })");
     const list = t.els.listContainer.innerHTML;
-    ok('management reads the date, with no field', /<td>2027-01-09<\/td>/.test(list) && !/type="date"/.test(list), list);
+    const cell = t.run('ivRcvdCell')(t.run('hxListRows')('listContainer').filter(v => v.invNo === 'INV-0101')[0]);
+    ok('management reads the date, with no field', /<td class=" hx-l-nophone">2027-01-09<\/td>/.test(list) && !/type="date"/.test(list) && !/type="date"/.test(cell), list);
   }
 
   sec('I7 · switch on, but the module could not be fetched: the page works as before');

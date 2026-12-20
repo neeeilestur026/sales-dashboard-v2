@@ -93,7 +93,7 @@ async function saveSupplierRec() {
 }
 
 async function deleteSupplierRec(name) {
-  if (!confirm('Delete supplier ' + name + '?')) return;
+  if (!await flowConfirm('Delete supplier ' + name + '?')) return;
   try {
     const res = await postFlow('deleteSupplier', { supplier: name });
     if (!res.success) throw new Error(res.message);

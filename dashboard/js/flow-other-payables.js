@@ -199,11 +199,11 @@ async function prSubmit(no) {
     openDocsModal('Payment Request', no, 'Supporting documents · ' + no, 'proof of payment');
     return;
   }
-  if (confirm('Submit ' + no + ' for approval (Admin → Management → Director)?')) _prAct('submitPaymentRequest', no);
+  if (await flowConfirm('Submit ' + no + ' for approval (Admin → Management → Director)?')) _prAct('submitPaymentRequest', no);
 }
 function prApprove(no) { _prAct('approvePaymentRequest', no); }
-function prReject(no) { const reason = prompt('Reason for rejecting ' + no + ' (optional):', ''); if (reason === null) return; _prAct('rejectPaymentRequest', no, { reason }); }
-function prDelete(no) { if (confirm('Delete payment request ' + no + '?')) _prAct('deletePaymentRequest', no); }
+async function prReject(no) { const reason = await flowPrompt('Reason for rejecting ' + no + ' (optional):', ''); if (reason === null) return; _prAct('rejectPaymentRequest', no, { reason }); }
+async function prDelete(no) { if (await flowConfirm('Delete payment request ' + no + '?')) _prAct('deletePaymentRequest', no); }
 
 function prEdit(no) {
   const r = prList.find(x => x.prNo === no); if (!r) return;
@@ -227,8 +227,8 @@ function prEdit(no) {
 /** Reopen a submitted/approved request so it can be corrected. Every approval is cleared server-side,
  *  so the revised request must be approved again before it can be paid. */
 async function prRevise(no) {
-  if (!confirm(`Reopen ${no} for revision?\n\nIt returns to Draft and ALL approvals (Accounting, Management, Director) are cleared — it must be approved again before payment.`)) return;
-  const reason = prompt('Reason for the revision (optional — e.g. "wrong account number"):', '');
+  if (!await flowConfirm(`Reopen ${no} for revision?\n\nIt returns to Draft and ALL approvals (Accounting, Management, Director) are cleared — it must be approved again before payment.`)) return;
+  const reason = await flowPrompt('Reason for the revision (optional — e.g. "wrong account number"):', '');
   if (reason === null) return;
   try {
     const res = await postFlow('revisePaymentRequest', { prNo: no, reason });

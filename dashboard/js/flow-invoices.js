@@ -440,24 +440,47 @@ async function loadInvoices() {
     const res = await fetchFlow('getInvoices');
     const list = (res && res.data) || [];
     ivLive = list.filter(v => !v.voided);   // A331 — the billing panel's "already invoiced"
-    if (!list.length) { c.innerHTML = flowEmpty('No invoices yet.', ['New invoice', 'loadSO']); return; }
-    const rcv = ivO2c && typeof ivRcvdCell === 'function';   // A426 — the "Client received" column
-    if (rcv) await ivLoadReceived();
-    c.innerHTML = `<table class="flow-table"><thead><tr><th>INV No</th><th>SO</th><th>Date</th><th>Customer</th><th class="num">Net Sales</th><th class="num">VAT</th><th class="num">Total Due</th><th class="num">COGS</th><th class="num">Gross Profit</th><th>Items</th>${
-      rcv ? '<th title="The due date can count from it">Client received</th>' : ''}<th></th></tr></thead><tbody>${list.map(v => `
-      <tr><td>${flowEsc(v.invNo)}</td><td>${flowEsc(v.soNo)}</td><td>${flowDate(v.date)}</td><td>${flowEsc(v.customer)}</td>
-      <td class="num">${flowMoney(v.totalSales, 'PHP')}</td>
-      <td class="num">${flowMoney(v.vat || 0, 'PHP')}</td>
-      <td class="num">${flowMoney(v.totalDue != null ? v.totalDue : v.totalSales, 'PHP')}</td>
-      <td class="num">${flowMoney(v.totalCOGS, 'PHP')}</td>
-      <td class="num">${flowMoney(v.totalSales - v.totalCOGS, 'PHP')}</td><td>${v.items.length}</td>${rcv ? `<td>${ivRcvdCell(v)}</td>` : ''}
-      <td style="white-space:nowrap;"><button class="link-btn" onclick='openDocsModal("Invoice","${flowEsc(v.invNo)}")'>Docs</button>${
-        ivCanRename ? `<button class="link-btn" style="margin-left:0.4rem;" title="Put your own invoice number on this record" onclick='renameInvoiceAction(${JSON.stringify(String(v.invNo))})'>Edit No</button>` : ''
-      }${
-        ivCanVoid ? `<button class="link-btn del-btn" style="margin-left:0.4rem;" onclick='voidInvoiceAction(${JSON.stringify(String(v.invNo))})'>Void</button>` : ''
-      }</td></tr>`).join('')}</tbody></table>`;
+    const rcv = ivO2c && typeof ivRcvdCell === 'function';   // A426 — the "Client received" date
+    if (rcv && list.length) await ivLoadReceived();
+    ivListDraw(list, rcv);
   } catch (e) { c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`; }
   finally { setTimeout(() => flowFitScroll('listContainer'), 0); }   // A268: size the list to the window
+}
+
+/* A432 — 4.1: the shared list. Six columns; the rest (VAT, COGS, gross profit, items) is in the detail view a row click
+   opens, with the client-received date field there (no field in a row). Docs is the row's action; Edit No and Void are in
+   its More menu. This month first; the filter is remembered. */
+function ivListDraw(list, rcv) {
+  const money = n => flowMoney(n, 'PHP');
+  const due = v => v.totalDue != null ? v.totalDue : v.totalSales;
+  const rcvText = v => { const d = (typeof ivRcvd !== 'undefined' && ivRcvd[String(v.invNo)]) || ''; return d ? flowEsc(d) : '<span style="color:var(--hx-ink-3);">—</span>'; };
+  const cols = [
+    { h: 'INV No', v: v => flowEsc(v.invNo) + (v.voided ? ' <span class="flow-badge">Voided</span>' : '') },
+    { h: 'Date', v: v => flowDate(v.date) },
+    { h: 'Customer', v: v => flowEsc(v.customer) },
+    { h: 'SO', v: v => flowEsc(v.soNo), phone: false },
+    { h: 'Total due', v: v => money(due(v)), num: true }
+  ];
+  if (rcv) cols.push({ h: '<span title="The due date can count from it">Client received</span>', v: rcvText, phone: false });
+  hxList('listContainer', {
+    key: 'invoices', rows: list, ref: v => v.invNo, date: v => v.date, party: v => v.customer, partyLabel: 'Customer',
+    status: v => v.voided ? 'Voided' : 'Live', cols: cols,
+    empty: flowEmpty('No invoices yet.', ['New invoice', 'loadSO']),
+    title: v => 'Invoice ' + v.invNo,
+    detail: v => hxListDL([
+      ['Sales order', flowEsc(v.soNo)], ['Date', flowDate(v.date)], ['Customer', flowEsc(v.customer)],
+      ['Net sales', money(v.totalSales)], ['VAT', money(v.vat || 0)], ['Total due', money(due(v))],
+      ['COGS', money(v.totalCOGS)], ['Gross profit', money(v.totalSales - v.totalCOGS)],
+      ['Items', (v.items || []).map(it => flowEsc((it.qty != null ? it.qty + ' × ' : '') + (it.itemName || it.itemNo || ''))).join('<br>') || String((v.items || []).length)],
+      rcv ? ['Client received', ivRcvdCell(v)] : null,
+      v.voided ? ['Status', 'Voided'] : null
+    ]),
+    main: v => ({ label: 'Docs', run: () => openDocsModal('Invoice', String(v.invNo)) }),
+    more: v => [
+      ivCanRename ? { label: 'Edit No', run: () => renameInvoiceAction(String(v.invNo)) } : null,
+      ivCanVoid && !v.voided ? { label: 'Void', danger: true, run: () => voidInvoiceAction(String(v.invNo)) } : null
+    ]
+  });
 }
 
 /* A252 — put the business's own invoice number on the record. The number is a key, not a label:
