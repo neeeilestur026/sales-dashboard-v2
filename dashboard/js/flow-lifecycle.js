@@ -319,7 +319,7 @@ function llBody(m) {
   h += `<div class="acc-sec"><h4>Summary</h4><div class="acc-summary">
     <span><small>Sales</small>${flowMoney(m.totalSales, 'PHP')}</span>
     <span><small>COGS</small>${flowMoney(m.totalCOGS, 'PHP')}</span>
-    <span><small>Gross Profit</small>${flowMoney(m.grossProfit, 'PHP')}</span>
+    <span><small>Gross Profit</small>${m.invs.length ? flowMoney(m.grossProfit, 'PHP') : '<span style="color:var(--hx-ink-3);">not invoiced yet</span>'}</span>
     <span><small>AP Outstanding</small>${flowMoney(m.apOutstanding, 'PHP')}</span>
     <span><small>AR Outstanding</small>${flowMoney(m.arOutstanding, 'PHP')}</span></div></div>`;
   return h;

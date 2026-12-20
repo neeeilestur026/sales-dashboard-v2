@@ -174,6 +174,33 @@ sec('5 · choose, do not type (review 4.7, 4.8.1)');
     const SO = read('js/flow-sales-orders.js');
     ok('sales order lines typed by hand say so quietly (no question, nothing refused; hire lines never)', /function soLineMark\(input\)/.test(SO) && /onblur="soLineMark\(this\)"/.test(SO) &&
        /!tr\.dataset\.itemId && !tr\.dataset\.chargeKind/.test(SO) && !/soLineMark[\s\S]{0,900}flowConfirm/.test(SO.slice(SO.indexOf('function soLineMark'), SO.indexOf('function soLineMark') + 900)));
+    sec('6 · known fields, the page position, no early loss (review 4.8.2, 4.8.4, 4.8.5)');
+    ok('PO PDF: the vendor\'s address and TIN from the Suppliers list, its contact/email/terms remembered per supplier', /VendorAddress: sup\.address \|\| ds\.VendorAddress, VendorTin: sup\.tin \|\| ds\.VendorTin/.test(PO) &&
+       /flowSaveDefaults\('po', \{ DateNeeded: doc\.dateNeeded, InvoiceContact: doc\.invoiceContact, InvoiceEmail: doc\.invoiceEmail \}\)/.test(PO) &&
+       /flowSaveDefaults\(poPdfSupKey\(pdfPO\.supplier\), \{ VendorAddress/.test(PO));
+    {
+      const pc = { String };
+      vm.createContext(pc);
+      vm.runInContext(PO.slice(PO.indexOf('let poSupRows = {};'), PO.indexOf('function poSupFold')) + PO.slice(PO.indexOf('function poSupFold'), PO.indexOf('\n', PO.indexOf('function poSupFold'))), pc);
+      ok('  one key per supplier, whatever its spelling', pc.poPdfSupKey('Atlas Copco Phils., Inc.') === pc.poPdfSupKey(' atlas  copco phils inc') && pc.poPdfSupKey('A') !== pc.poPdfSupKey('B'));
+    }
+    const SCE = read('js/so-cost-editor.js'), LL = read('js/flow-lifecycle.js'), OR = read('js/order-recording.js');
+    {
+      const g = { style: {}, textContent: '' }, els = { sceCogsType: { value: 'local' }, sceTotalCogs: {}, sceGross: g };
+      const sc = { document: { getElementById: id => els[id], querySelectorAll: () => [] }, flowMoney: v => 'P' + v.toFixed(2), _sceRenderBank() {}, vals: {} };
+      sc._sceVal = id => sc.vals[id] || 0;
+      vm.createContext(sc);
+      vm.runInContext(SCE.slice(SCE.indexOf('function _sceRecalc'), SCE.indexOf('async function _sceSave')), sc);
+      sc.vals = { sce_deliveryToClient: 300 }; sc._sceRecalc();
+      const early = [g.textContent, g.style.color];
+      sc.vals = { sce_deliveryToClient: 300, sceSales: 200 }; sc._sceRecalc();
+      const loss = [g.textContent, g.style.color];
+      eq('the cost sheet: a delivery cost and no sales yet reads "not invoiced yet", not a red loss', early, ['not invoiced yet', 'var(--hx-ink-3)']);
+      eq('  a real loss after the invoice is still red', loss, ['P-100.00', 'var(--hx-red)']);
+    }
+    ok('  the lifecycle summary says it too while the order has no invoice', /m\.invs\.length \? flowMoney\(m\.grossProfit, 'PHP'\) : '<span style="color:var\(--hx-ink-3\);">not invoiced yet<\/span>'/.test(LL));
+    ok('Order recording: a move redraws the sheet at its height and puts the page back where it was', /host\.style\.minHeight = stay && !host\.hidden \? host\.offsetHeight \+ 'px' : '';/.test(OR) && /if \(stay\) window\.scrollTo\(0, y\);/.test(OR) &&
+       /role="combobox"/.test(OR));
     console.log('\n' + (FAIL ? FAIL + ' FAILED of ' + N : 'all ' + N + ' passed'));
     process.exit(FAIL ? 1 : 0);
   })().catch(e => { console.log('  FAIL ' + e.stack); process.exit(1); });

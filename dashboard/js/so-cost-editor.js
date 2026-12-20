@@ -216,8 +216,11 @@ function _sceRecalc() {
   document.getElementById('sceTotalCogs').textContent = flowMoney(total, 'PHP');
   const gp = sales - total;
   const g = document.getElementById('sceGross');
-  g.textContent = flowMoney(gp, 'PHP');
-  g.style.color = gp < 0 ? 'var(--hx-red)' : 'var(--hx-ok)';
+  /* A432 (review 4.8.5) — costs in, no sales yet: the goods went out and the invoice has not. That is not a loss,
+     so it is not shown as one in red (−₱300 for a delivery alone); it says "not invoiced yet" until sales are in. */
+  const notBilled = !(sales > 0.005) && total > 0.005;
+  g.textContent = notBilled ? 'not invoiced yet' : flowMoney(gp, 'PHP');
+  g.style.color = notBilled ? 'var(--hx-ink-3)' : gp < 0 ? 'var(--hx-red)' : 'var(--hx-ok)';
   _sceRenderBank();     // A224: the advice differs for a local order, so it follows the COGS Type
 }
 

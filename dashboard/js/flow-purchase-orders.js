@@ -294,6 +294,8 @@ function collectItems() {
    list could not be read nothing is checked, as before. */
 let poSupMaster = null;
 let poEditSupplier = '';
+let poSupRows = {};   // A432 — the Suppliers list by folded name: address, TIN, currency
+function poPdfSupKey(name) { return 'po:sup:' + poSupFold(name); }
 function poSupFold(v) { return String(v || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim(); }
 async function poSupplierFromList(name, editing) {
   if (!Array.isArray(poSupMaster) || !name) return name;
@@ -531,12 +533,16 @@ function openPdfModal(no) {
   document.getElementById('pdfModalSub').textContent = `${p.poNo} · ${p.supplier} · ${p.currency} · ${p.items.length} item(s)`;
   document.getElementById('pdfReferenceNo').value = p.soNo || '';
   document.getElementById('pdfBrochures').value = '';
-  // restore remembered defaults (vendor boilerplate, invoice contact, payment terms)
-  const d = flowLoadDefaults('po');
-  ['VendorAddress', 'VendorContact', 'VendorEmail', 'VendorTin', 'PaymentTerms', 'DateNeeded',
-   'InvoiceContact', 'InvoiceEmail'].forEach(f => {
+  /* A432 (review 4.8.2) — what the system knows is not typed again, and is never another supplier's. Our own invoice
+     contact and the date needed are remembered as before. The vendor's address and TIN come from the Suppliers list;
+     its contact, email and terms are remembered PER SUPPLIER. They used to be the last PO's, whoever it went to, so a
+     PO to one supplier could print another supplier's address and TIN. */
+  const d = flowLoadDefaults('po'), ds = flowLoadDefaults(poPdfSupKey(p.supplier)), sup = poSupRows[poSupFold(p.supplier)] || {};
+  const known = { VendorAddress: sup.address || ds.VendorAddress, VendorTin: sup.tin || ds.VendorTin, VendorContact: ds.VendorContact,
+    VendorEmail: ds.VendorEmail, PaymentTerms: ds.PaymentTerms, DateNeeded: d.DateNeeded, InvoiceContact: d.InvoiceContact, InvoiceEmail: d.InvoiceEmail };
+  Object.keys(known).forEach(f => {
     const el = document.getElementById('pdf' + f);
-    if (el && d[f] !== undefined && d[f] !== '') el.value = d[f];
+    if (el) el.value = known[f] !== undefined && known[f] !== null ? String(known[f]) : '';
   });
   document.getElementById('pdfModalMsg').style.display = 'none';
   document.getElementById('pdfModal').classList.add('open');
@@ -554,11 +560,9 @@ async function submitPdf() {
     invoiceContact: g('InvoiceContact'), invoiceEmail: g('InvoiceEmail'), referenceNo: g('ReferenceNo'),
     descriptionType: document.getElementById('pdfDescriptionType').value
   };
-  flowSaveDefaults('po', {
-    VendorAddress: doc.vendorAddress, VendorContact: doc.vendorContact, VendorEmail: doc.vendorEmail,
-    VendorTin: doc.vendorTin, PaymentTerms: doc.paymentTerms, DateNeeded: doc.dateNeeded,
-    InvoiceContact: doc.invoiceContact, InvoiceEmail: doc.invoiceEmail
-  });
+  flowSaveDefaults('po', { DateNeeded: doc.dateNeeded, InvoiceContact: doc.invoiceContact, InvoiceEmail: doc.invoiceEmail });   // A432 — ours
+  flowSaveDefaults(poPdfSupKey(pdfPO.supplier), { VendorAddress: doc.vendorAddress, VendorContact: doc.vendorContact,
+    VendorEmail: doc.vendorEmail, VendorTin: doc.vendorTin, PaymentTerms: doc.paymentTerms });                                   // A432 — this supplier's
   // optional brochures → base64
   const files = Array.from(document.getElementById('pdfBrochures').files || []);
   let brochures = [];
@@ -597,7 +601,8 @@ async function poSupLoad() {
   const dl = document.getElementById('poSupList');
   if (!dl) return;
   let names = [];
-  try { const r = await fetchFlow('getSuppliers', {}, { noStore: true }); names = ((r && r.data) || []).map(x => x.supplier); poSupMaster = names.filter(Boolean).slice(); } catch (e) { /* the POs' names still come */ }
+  try { const r = await fetchFlow('getSuppliers', {}, { noStore: true }); const rows = (r && r.data) || []; names = rows.map(x => x.supplier); poSupMaster = names.filter(Boolean).slice();
+        poSupRows = {}; rows.forEach(x => { if (x && x.supplier) poSupRows[poSupFold(x.supplier)] = x; }); } catch (e) { /* the POs' names still come */ }
   names = names.concat(poList.map(p => p.supplier));
   const seen = {}, out = [];
   names.forEach(n => {

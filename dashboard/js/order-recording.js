@@ -250,6 +250,10 @@ async function orOpenSheet(soNo, stay) {   // A430 — stay: drawn again in plac
     orPickedSay();
     await orOpenSheet(no, true);
   };
+  /* A432 (review 4.8.4) — after a move the sheet is drawn again in place: it keeps its height while it reads, so
+     the page does not jump up and the director stays where they were. */
+  const y = window.scrollY || 0;
+  host.style.minHeight = stay && !host.hidden ? host.offsetHeight + 'px' : '';
   host.hidden = false;
   document.getElementById('soItemsTitle').textContent = so.soNo;
   document.getElementById('soItemsSub').innerHTML = `${orE(so.customer || '')} · ${orE(flowDate(so.date))} · ${so.orderWay === 'new' ? o2cSOStatus(so.status) : orE(so.status || '')}${o2cWayTag(so.orderWay)}`;
@@ -259,6 +263,7 @@ async function orOpenSheet(soNo, stay) {   // A430 — stay: drawn again in plac
         `<tr><td>${orE(it.itemName || it.itemNo || '—')}</td><td class="num">${flowNum(it.qty)}</td><td class="num">${orM(it.price)}</td></tr>`).join('')}</tbody></table>`
     : '<p class="or-quiet">This order has no lines recorded.</p>';
   o2cOrderSheet(so);
+  if (stay) window.scrollTo(0, y);
   if (!stay && host.scrollIntoView) host.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
