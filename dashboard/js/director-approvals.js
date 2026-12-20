@@ -156,7 +156,7 @@ async function daApprove(action, no, key, extra) {
          refuses rather than approving a figure that has quietly gone stale; show what moved and let
          the director decide. */
       if (r && r.needsConfirm === 'evidenceChanged') {
-        if (confirm(r.message)) return daApprove(action, no, key, { confirmEvidenceChanged: true });
+        if ((await hxConfirm(r.message))) return daApprove(action, no, key, { confirmEvidenceChanged: true });
         return;
       }
       throw new Error((r && r.message) || 'Could not approve.');
@@ -192,7 +192,7 @@ function daViewCommission(no) {
 }
 
 async function daReject(action, no, key) {
-  const reason = prompt('Reason for sending ' + no + ' back (optional):', '');
+  const reason = (await hxPrompt('Reason for sending ' + no + ' back (optional):'));
   if (reason === null) return;
   try {
     const r = await postFlow(action, { [key]: no, reason });

@@ -1153,9 +1153,9 @@ async function decidePayrollApproval(decision) {
   if (rec.status !== 'For Approval') { alert('This submission has already been decided.'); return; }
   var notes = '';
   if (decision === 'Rejected') {
-    notes = prompt('Reason for rejection (optional):', '');
+    notes = (await hxPrompt('Reason for rejection (optional):'));
     if (notes === null) return;   // A325 — Cancel backs out; `|| ''` rejected the payroll anyway
-  } else if (!confirm('Approve ' + (rec.cutoffLabel || '') + ' ' + rec.period + '?')) {
+  } else if (!(await hxConfirm('Approve ' + (rec.cutoffLabel || '') + ' ' + rec.period + '?'))) {
     return;
   }
   var session = (typeof getSession === 'function') ? getSession() : null;

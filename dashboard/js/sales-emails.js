@@ -462,7 +462,7 @@ async function seUnlink(linkId, quotationNo, messageId) {
     seToast('This link has no id on record, so it cannot be detached from here — open the quotation and remove it there.', false);
     return;
   }
-  if (!confirm(`Detach this message from ${quotationNo}?\n\nThe quotation keeps its send date; only the link goes.`)) return;
+  if (!(await hxConfirm(`Detach this message from ${quotationNo}?\n\nThe quotation keeps its send date; only the link goes.`, { ok: 'Detach', danger: true }))) return;
   try {
     const res = await postFlow('unlinkQuotationEmail', {
       linkId: linkId, quotationNo: quotationNo, messageId: messageId

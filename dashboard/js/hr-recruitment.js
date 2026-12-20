@@ -113,7 +113,7 @@ async function submitCandidate(e) {
 }
 
 async function deleteCandidate(rowIndex, name) {
-  if (!confirm('Delete candidate "' + name + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete candidate "' + name + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteCandidate(rowIndex);
     if (!result.success) throw new Error(result.message);

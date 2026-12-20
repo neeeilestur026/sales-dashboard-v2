@@ -290,7 +290,11 @@ function arReconcileBanner() {
       <div style="color:var(--hx-ink-3);">Baseline ${esc(r.baseline)} is the earliest row in
         this ledger, derived rather than fixed.</div></div>`);
   }
-  return out.join('');
+  /* A432 — 4.3: one band that folds, with a count, so the notices never push the receivables down */
+  const n = r.unagedLive.length + r.viaSo.length;
+  const hint = [r.unagedLive.length ? r.unagedLive.length + ' invoice' + (r.unagedLive.length === 1 ? '' : 's') + ' with no receivable' : '',
+    r.viaSo.length ? r.viaSo.length + ' matched through the sales order' : ''].filter(Boolean).join(' · ');
+  return typeof hxWarnBand === 'function' ? hxWarnBand('arAging', out.join(''), n, { bad: r.unagedLive.length > 0, hint }) : out.join('');
 }
 
 function render() {

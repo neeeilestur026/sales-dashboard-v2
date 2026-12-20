@@ -44,7 +44,7 @@
 
   async function giveBack(el, rows, leadNo, session) {
     const l = rows.find(x => x.leadNo === leadNo); if (!l) return;
-    const why = prompt('Why is ' + l.company + ' coming back? (wrong territory, not a fit, no response…)');
+    const why = (await hxPrompt('Why is ' + l.company + ' coming back? (wrong territory, not a fit, no response…)'));
     if (why === null) return;
     if (!why.trim()) { alert('Say why — lead generation needs the reason to re-qualify or close it.'); return; }
     try {

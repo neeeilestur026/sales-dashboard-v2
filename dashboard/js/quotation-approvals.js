@@ -302,7 +302,7 @@ async function approveQuotation(idx, role, decision) {
   const record = filtered[idx];
   if (!record) return;
 
-  if (!confirm(`Are you sure you want to ${decision.toLowerCase()} this quotation for ${record.clientName}?`)) return;
+  if (!(await hxConfirm(`Are you sure you want to ${decision.toLowerCase()} this quotation for ${record.clientName}?`))) return;
 
   // Disable all approval buttons to prevent double-submit
   document.querySelectorAll('.btn-approve, .btn-reject').forEach(b => b.disabled = true);
@@ -335,7 +335,7 @@ async function approveQuotation(idx, role, decision) {
 async function finalizeQuotation(idx) {
   const record = getFilteredRecords()[idx];
   if (!record) return;
-  if (!confirm(`Finalize quotation ${record.refNo || record.rfqNo || ''} for ${record.clientName}?`)) return;
+  if (!(await hxConfirm(`Finalize quotation ${record.refNo || record.rfqNo || ''} for ${record.clientName}?`))) return;
   try {
     const res = await apiFinalizeQuotation(record.sheetId, record.rowIndex);
     if (res.success) {

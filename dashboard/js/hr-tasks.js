@@ -93,7 +93,7 @@ async function submitTask(e) {
 }
 
 async function deleteTask(rowIndex, title) {
-  if (!confirm('Delete task "' + title + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete task "' + title + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteHRTask(rowIndex);
     if (!result.success) throw new Error(result.message);

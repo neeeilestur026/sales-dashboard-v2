@@ -270,8 +270,7 @@ async function qbDrop(no, from, to) {
     /* The parameter is `outcome`, not `status` — closeQuotation (FlowAPI.gs:5356) silently falls back
        to 'Not Pursued' for anything it does not recognise, so sending the wrong key would close every
        lost deal as not-pursued and look like it worked. Same three outcomes the close modal offers. */
-    const why = prompt(`Close ${cust}'s quotation ${no}.\n\nType one of: Not Pursued · Lost · Cancelled`,
-                       'Not Pursued');
+    const why = (await hxPrompt(`Close ${cust}'s quotation ${no}.\n\nType one of: Not Pursued · Lost · Cancelled`, { value: 'Not Pursued' }));
     if (why === null) return;
     const clean = String(why).trim();
     if (['Not Pursued', 'Lost', 'Cancelled'].indexOf(clean) === -1) {
@@ -279,7 +278,7 @@ async function qbDrop(no, from, to) {
     }
     extra.outcome = clean;
     extra.reason = 'Closed from the board';
-  } else if (!confirm(`${move.verb}: ${cust} — ${no}?`)) return;
+  } else if (!(await hxConfirm(`${move.verb}: ${cust} — ${no}?`))) return;
 
   try {
     const res = await postFlow(move.action, Object.assign({ quotationNo: no }, extra));

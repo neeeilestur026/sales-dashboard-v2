@@ -447,7 +447,7 @@ async function submitToAdmin() {
   const msg = isUpdate
     ? 'Update this pricing submission? The previous version will be overwritten.'
     : 'Submit this pricing to admin? Admin will see model numbers, descriptions, and final prices.';
-  if (!confirm(msg)) return;
+  if (!(await hxConfirm(msg))) return;
 
   const p = getSelectedPrincipal();
   const d = getSelectedDestination();
@@ -520,8 +520,8 @@ async function submitToAdmin() {
 
 // ─── Clear All ──────────────────────────────────
 
-function clearAll() {
-  if (lineItems.length && !confirm('Clear all items and reset?')) return;
+async function clearAll() {
+  if (lineItems.length && !(await hxConfirm('Clear all items and reset?', { ok: 'Clear', danger: true }))) return;
   lineItems = [];
   results = [];
   nextId = 1;

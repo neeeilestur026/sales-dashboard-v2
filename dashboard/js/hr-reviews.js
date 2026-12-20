@@ -99,7 +99,7 @@ async function submitReview(e) {
 }
 
 async function deleteReview(rowIndex, name) {
-  if (!confirm('Delete performance review for "' + name + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete performance review for "' + name + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeletePerformanceReview(rowIndex);
     if (!result.success) throw new Error(result.message);

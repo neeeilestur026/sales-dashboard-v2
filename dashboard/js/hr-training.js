@@ -103,7 +103,7 @@ async function submitTraining(e) {
 }
 
 async function deleteTraining(rowIndex) {
-  if (!confirm('Delete this training program? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete this training program? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteTrainingProgram(rowIndex);
     if (!result.success) throw new Error(result.message);

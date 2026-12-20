@@ -86,7 +86,7 @@ async function saveCredentials() {
 }
 
 async function disconnect() {
-  if (!confirm('Disconnect your GoDaddy mailbox? Your daily report will no longer auto-populate.')) return;
+  if (!(await hxConfirm('Disconnect your GoDaddy mailbox? Your daily report will no longer auto-populate.', { ok: 'Disconnect', danger: true }))) return;
   const btn = document.getElementById('disconnectBtn');
   btn.disabled = true;
   try {

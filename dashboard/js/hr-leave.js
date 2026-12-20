@@ -128,7 +128,7 @@ async function submitLeave(e) {
 async function deleteLeave(rowIndex) {
   const item = leaveData.find(l => l.rowIndex === rowIndex);
   const name = item ? item.employee : '';
-  if (!confirm('Delete leave request for "' + name + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete leave request for "' + name + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteLeaveRequest(rowIndex);
     if (!result.success) throw new Error(result.message);

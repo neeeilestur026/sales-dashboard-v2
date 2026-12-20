@@ -241,13 +241,13 @@ async function mfApprove(action, no, key, extra) {
     // A183: was a dead-end — the server's deviation gate returns needsConfirm and this just alerted a
     // confusing error, so management could not approve a deviating quotation from their own page.
     if (!r.success && r.needsConfirm === 'prDeviation') {
-      if (!confirm(r.message)) return;
+      if (!(await hxConfirm(r.message))) return;
       r = await postFlow(action, Object.assign({ [key]: no, acknowledgeDeviation: true }, extra || {}));
     }
     /* A207 — a claimed collection can be voided or corrected between the director's signature and
        management's. The server refuses rather than approving a figure that has gone stale. */
     if (!r.success && r.needsConfirm === 'evidenceChanged') {
-      if (!confirm(r.message)) return;
+      if (!(await hxConfirm(r.message))) return;
       r = await postFlow(action, Object.assign({ [key]: no, confirmEvidenceChanged: true }, extra || {}));
     }
     if (!r.success) throw new Error(r.message);
@@ -281,7 +281,7 @@ function mfViewCommission(no) {
 }
 
 async function mfReject(action, no, key) {
-  const reason = prompt('Reason for rejecting ' + no + ' (optional):', '');
+  const reason = (await hxPrompt('Reason for rejecting ' + no + ' (optional):'));
   if (reason === null) return;
   try {
     const r = await postFlow(action, { [key]: no, reason });
@@ -600,7 +600,7 @@ function mfSubmissionHtml(sub) {
 }
 
 async function mfReviewReport(reportNo) {
-  const note = prompt('Optional comment for this report:', '');
+  const note = (await hxPrompt('Optional comment for this report:'));
   if (note === null) return;
   try {
     const r = await postFlow('reviewDailyReport', { reportNo, reviewNote: note });

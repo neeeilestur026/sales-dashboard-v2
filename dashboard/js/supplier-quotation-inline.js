@@ -485,7 +485,7 @@ function editQuotation(rowIndex) {
 }
 
 async function deleteSQ(rowIndex) {
-  if (!confirm('Delete this supplier quotation?')) return;
+  if (!(await hxConfirm('Delete this supplier quotation?', { ok: 'Delete', danger: true }))) return;
   try {
     var result = await apiDeleteSupplierQuotation(rowIndex);
     if (!result.success) throw new Error(result.message || 'Failed');

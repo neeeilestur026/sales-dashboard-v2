@@ -159,13 +159,13 @@ async function wrClick(e) {
     action = 'convertWebRequest';
     params = { ref, customer, salesperson: document.getElementById('wrSales').value.trim() };
   } else if (act === 'close') {
-    const note = window.prompt('Close ' + ref + '. Note (optional), e.g. "Replied by email":', '');
+    const note = (await hxPrompt('Close ' + ref + '. Note (optional), e.g. "Replied by email":'));
     if (note === null) return;
     action = 'setWebRequestStatus'; params = { ref, status: 'Closed', note: note.trim() };
   } else if (act === 'spam') { action = 'setWebRequestStatus'; params = { ref, status: 'Spam' }; }
   else if (act === 'reopen') { action = 'setWebRequestStatus'; params = { ref, status: 'New' }; }
   else if (act === 'erase') {
-    if (!window.confirm('Erase the personal data of ' + ref + '? Its reference and status stay. This cannot be undone.')) return;
+    if (!(await hxConfirm('Erase the personal data of ' + ref + '? Its reference and status stay. This cannot be undone.', { ok: 'Erase', danger: true }))) return;
     action = 'eraseWebRequest';
   } else return;
   b.disabled = true;

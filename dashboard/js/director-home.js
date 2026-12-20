@@ -775,7 +775,7 @@ async function loadRateChanges() {
 async function deleteEE(id) {
   const e = _employees.find(x => String(x.id) === String(id));
   const name = e ? e.lastName + ', ' + e.firstName : '';
-  if (!confirm('Delete ' + (name || 'this employee') + '?')) return;
+  if (!(await hxConfirm('Delete ' + (name || 'this employee') + '?', { ok: 'Delete', danger: true }))) return;
   const res = await apiDeletePayrollEmployee(id, name);   // A325 — the server checks the row is still this person
   if (!res.success) { alert('Error: ' + res.message); return; }
   await loadEmployees();
@@ -1637,7 +1637,7 @@ async function submitCutoffForApproval(cutoff) {
   }
   const built = _buildCutoffHtml(cutoff);
   if (!built) { if (btn) { btn.disabled = false; btn.textContent = 'Submit for Approval'; } return; }
-  if (!confirm('Submit ' + built.cutoffLabel + ' (' + built.period + ') to Management for approval?')) {
+  if (!(await hxConfirm('Submit ' + built.cutoffLabel + ' (' + built.period + ') to Management for approval?'))) {
     if (btn) { btn.disabled = false; btn.textContent = 'Submit for Approval'; }
     return;
   }
@@ -2106,7 +2106,7 @@ async function _refreshIncentives(cutoff) {
 
 async function voidIncentive(incentiveId, cutoff, expNo) {
   const warn = expNo ? '\n\nIt was already recorded in Expenses as ' + expNo + ' — ask admin or the director to remove that expense.' : '';
-  if (!confirm('Void this incentive?\n\nIt stops being paid, but stays in the employee\'s history as a record that it was given and then withdrawn.' + warn)) return;
+  if (!(await hxConfirm('Void this incentive?\n\nIt stops being paid, but stays in the employee\'s history as a record that it was given and then withdrawn.' + warn, { ok: 'Void', danger: true }))) return;
   try {
     const res = await apiVoidPayrollIncentive(incentiveId, _eeActor());
     if (!res || !res.success) throw new Error((res && res.message) || 'Void failed.');
@@ -2862,16 +2862,15 @@ async function sdSkipCutoff(dedNo) {
     const now = new Date();
     cur = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-A';
   }
-  const period = prompt('Which cutoff should ' + dedNo + ' sit out?\n\n' +
+  const period = (await hxPrompt('Which cutoff should ' + dedNo + ' sit out?\n\n' +
     'Use the cutoff key, e.g. ' + cur + ' (A = 1st cutoff, B = 2nd).\n' +
     (already.length ? '\nAlready sitting out: ' + already.join(', ') + '\n' : '') +
-    '\nNothing is collected that cutoff. The balance does not change and collection resumes on the next one.',
-    cur);
+    '\nNothing is collected that cutoff. The balance does not change and collection resumes on the next one.', { value: cur }));
   if (period === null) return;
   const key = String(period).trim().toUpperCase();
   if (!key) return;
   const putBack = already.indexOf(key) !== -1;
-  if (putBack && !confirm(key + ' is already being skipped.\n\nCollect it again?')) return;
+  if (putBack && !(await hxConfirm(key + ' is already being skipped.\n\nCollect it again?'))) return;
   const res = await apiSkipSalaryDeductionCutoff(dedNo, key, !putBack);
   if (!res.success) { alert(res.message || 'Could not change that cutoff.'); return; }
   await loadSalaryDeductions();
@@ -2885,9 +2884,9 @@ async function sdSkipCutoff(dedNo) {
 async function sdCancel(dedNo) {
   const d = _deductions.filter(x => x.deductionNo === dedNo)[0];
   const owed = d ? _sdPeso(d.remaining) : '';
-  const reason = prompt('Stop collecting ' + dedNo + '?' +
+  const reason = (await hxPrompt('Stop collecting ' + dedNo + '?' +
     (d && d.remaining > 0 ? '\n\n' + owed + ' is still outstanding and stays on the record as a balance owed.' : '') +
-    '\n\nReason:');
+    '\n\nReason:'));
   if (reason === null) return;
   const res = await apiCancelSalaryDeduction(dedNo, reason);
   if (!res.success) { alert(res.message || 'Could not cancel.'); return; }
@@ -2896,7 +2895,7 @@ async function sdCancel(dedNo) {
 }
 
 async function sdVoidPosting(postingId) {
-  const reason = prompt('Void this collection? The record is kept and struck out, and the balance re-opens.\n\nReason:');
+  const reason = (await hxPrompt('Void this collection? The record is kept and struck out, and the balance re-opens.\n\nReason:'));
   if (reason === null) return;
   const res = await apiVoidSalaryDeductionPosting(postingId, reason);
   if (!res.success) { alert(res.message || 'Could not void.'); return; }

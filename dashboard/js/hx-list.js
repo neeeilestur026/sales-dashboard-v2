@@ -288,3 +288,20 @@ function hxListDL(pairs) {
   return '<dl class="hx-l-dl">' + (pairs || []).filter(p => p && p[1] !== '' && p[1] != null && p[1] !== '—')
     .map(p => `<dt>${_hxlEsc(p[0])}</dt><dd>${p[1]}</dd>`).join('') + '</dl>';
 }
+
+/* A432 — review 4.3: a page's warnings sit in ONE band at the top that folds, with a count, so they never push the list
+   down. Closed by default; open or closed is remembered per page (localStorage hxWarn:<key>), so a list re-drawn by a
+   filter keeps it as it was. n = how many things need someone; o.bad = red (something is wrong, not just to know);
+   o.hint = the short line beside the count. Everything the page used to show stays inside, buttons included. */
+function hxWarnBand(key, html, n, o) {
+  o = o || {};
+  if (!html) return '';
+  let open = false;
+  try { open = localStorage.getItem('hxWarn:' + key) === '1'; } catch (e) { open = false; }
+  const what = n ? (n === 1 ? 'thing to check' : 'things to check') : 'notes on this list';
+  return '<details class="hx-warn-band' + (o.bad ? ' bad' : '') + '" data-k="' + _hxlEsc(key) + '"' + (open ? ' open' : '') + ' ontoggle="hxWarnBandSave(this)">' +
+    '<summary><span class="hx-wb-n">' + (n || 'i') + '</span><span class="hx-wb-t">' + _hxlEsc(what) + '</span>' +
+    (o.hint ? '<span class="hx-wb-hint">' + _hxlEsc(o.hint) + '</span>' : '') + '</summary>' +
+    '<div class="hx-wb-body">' + html + '</div></details>';
+}
+function hxWarnBandSave(el) { try { localStorage.setItem('hxWarn:' + el.getAttribute('data-k'), el.open ? '1' : '0'); } catch (e) {} }

@@ -573,7 +573,7 @@ async function viewDocs(soNo) {
 
 /* ─── Delete SO ─────────────────────────────────────── */
 async function deleteSO(soNo) {
-  if (!confirm('Delete all rows for ' + soNo + '? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete all rows for ' + soNo + '? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteSalesOrder(soNo);
     if (result.success) {

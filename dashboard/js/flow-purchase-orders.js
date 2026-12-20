@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const card = document.getElementById('formTitle');
     if (card && card.closest('.chart-card')) card.closest('.chart-card').style.display = 'none';
   } else {
+    flowFormFold({ label: 'New purchase order' });   // A432 — the list first, one New button
     document.getElementById('date').value = flowToday();
     document.getElementById('currency').innerHTML = FLOW_CURRENCIES.map(c => `<option>${c}</option>`).join('');
     document.getElementById('currency').addEventListener('change', recalc);

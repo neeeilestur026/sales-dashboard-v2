@@ -589,7 +589,7 @@ async function delRecord(entity, rowIndex) {
   const rec = (lgData[entity] || []).find(r => String(r.rowIndex) === String(rowIndex));
   if (!rec) return;
   const id = rec[{ plants: 'plantNo', contacts: 'contactNo', leads: 'leadNo', accred: 'accredNo', suppliers: 'supplierNo' }[entity]];
-  if (!confirm('Remove ' + id + '? It is kept on the sheet, marked removed, and drops out of every count.')) return;
+  if (!(await hxConfirm('Remove ' + id + '? It is kept on the sheet, marked removed, and drops out of every count.', { ok: 'Remove', danger: true }))) return;
   try {
     const res = await postFlow('deleteLeadgenRecord', { entity, id, rowIndex: rec.rowIndex });
     if (!res || !res.success) throw new Error((res && res.message) || 'Remove failed.');

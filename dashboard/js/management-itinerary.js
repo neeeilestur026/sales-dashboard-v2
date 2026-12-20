@@ -495,10 +495,10 @@ async function miDecide(action, r) {
   const approve = action === 'approveWeeklyItinerary';
   let reason = '';
   if (approve) {
-    if (!confirm(`Approve ${r.rep}'s plan for ${r.itinerary.weekStart} – ${r.itinerary.weekEnd}` +
-                 ` (${r.counts.planned} planned stop${r.counts.planned === 1 ? '' : 's'})?`)) return;
+    if (!(await hxConfirm(`Approve ${r.rep}'s plan for ${r.itinerary.weekStart} – ${r.itinerary.weekEnd}` +
+                 ` (${r.counts.planned} planned stop${r.counts.planned === 1 ? '' : 's'})?`))) return;
   } else {
-    reason = prompt('Send this plan back to the rep. What needs changing?', '');
+    reason = (await hxPrompt('Send this plan back to the rep. What needs changing?'));
     if (reason === null) return;
   }
   const btn = document.getElementById(approve ? 'miApprove' : 'miReject');

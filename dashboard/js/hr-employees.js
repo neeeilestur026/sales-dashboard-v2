@@ -102,7 +102,7 @@ async function submitEmployee(e) {
 }
 
 async function deleteEmployee(rowIndex, name) {
-  if (!confirm('Delete employee "' + name + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete employee "' + name + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const _del = employeesData.find(e => e.rowIndex === rowIndex);
     const result = await apiDeleteEmployee(rowIndex, _del ? (_del.employeeName || '') : undefined);

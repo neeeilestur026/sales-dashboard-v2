@@ -37,6 +37,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   renderNavbar('flow-invoices');
   renderFlowNav('flow-invoices.html');
+  if (!ivViewer) flowFormFold({ label: 'New invoice' });   // A432 — the list first, one New button
   // A158: voiding an invoice needs the v94 backend — gate it so it can't fail with 'Unknown action'.
   try { ivCanVoid = (typeof flowVersionAtLeast === 'function') ? await flowVersionAtLeast(94) : false; }
   catch (e) { ivCanVoid = false; }

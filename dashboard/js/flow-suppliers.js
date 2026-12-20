@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (supViewer) { const fc = document.getElementById('formCard'); if (fc) fc.style.display = 'none'; }
   renderNavbar('flow-suppliers');
   renderFlowNav('flow-suppliers.html');
+  if (!supViewer) flowFormFold({ label: 'New supplier' });   // A432 — the list first, one New button
   const s = document.getElementById('sSearch');
   if (s) s.addEventListener('input', render);
   await loadSuppliers();

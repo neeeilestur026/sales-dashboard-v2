@@ -31,6 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   renderNavbar('flow-receiving');
   renderFlowNav('flow-receiving.html');
+  if (!rcViewer) flowFormFold({ label: 'New receiving' });   // A432 — the list first, one New button
   document.getElementById('date').value = flowToday();
   await Promise.all([loadPOOptions(), loadAP()]);
   if (rcO2c) {   // A426 — the cost rule the server now uses, said above the table and followed by the preview

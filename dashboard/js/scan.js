@@ -881,7 +881,7 @@
     } catch (e) { box.innerHTML = ''; }
   }
   async function setTracking(it, on, code) {
-    if (on && !confirm('Track ' + (it.name || it.itemId) + ' piece by piece?\n\nFrom now on every piece received gets its own label, and dispatching it needs each piece\'s label. Pieces already on the shelf are registered with "Register pieces".')) return;
+    if (on && !(await hxConfirm('Track ' + (it.name || it.itemId) + ' piece by piece?\n\nFrom now on every piece received gets its own label, and dispatching it needs each piece\'s label. Pieces already on the shelf are registered with "Register pieces".'))) return;
     try {
       const res = await postFlow('setItemTracking', { itemId: it.itemId, track: on });
       if (!res || !res.success) throw new Error((res && res.message) || 'Could not change tracking.');
@@ -991,18 +991,18 @@
     const extra = {};
     let res = await postFlow('receiveByScan', payload);
     if (res && !res.success && res.missingDocs && res.missingDocs.length) {
-      if (!confirm(label + res.message + '\n\nReceive WITHOUT these documents? This is recorded against the order. ' +
-                   '(Cancel, then attach them from the shipment on the desktop.)')) return { success: false, stopped: true, message: 'Not posted. Attach the documents first.' };
+      if (!(await hxConfirm(label + res.message + '\n\nReceive WITHOUT these documents? This is recorded against the order. ' +
+                   '(Cancel, then attach them from the shipment on the desktop.)'))) return { success: false, stopped: true, message: 'Not posted. Attach the documents first.' };
       extra.confirmNoDocs = true;
       res = await postFlow('receiveByScan', Object.assign({}, payload, extra));
     }
     if (res && !res.success && res.partialPay) {
-      if (!confirm(label + res.message + '\n\nProceed with the reduced cost basis?')) return { success: false, stopped: true, message: 'Not posted. Record the balance in AP Aging first.' };
+      if (!(await hxConfirm(label + res.message + '\n\nProceed with the reduced cost basis?'))) return { success: false, stopped: true, message: 'Not posted. Record the balance in AP Aging first.' };
       extra.confirmPartialPay = true;
       res = await postFlow('receiveByScan', Object.assign({}, payload, extra));
     }
     if (res && !res.success && res.unpaid) {
-      if (!confirm(label + res.message + '\n\nProceed anyway with a zero landed cost?')) return { success: false, stopped: true, message: 'Not posted. Record the AP payment first.' };
+      if (!(await hxConfirm(label + res.message + '\n\nProceed anyway with a zero landed cost?'))) return { success: false, stopped: true, message: 'Not posted. Record the AP payment first.' };
       extra.confirmUnpaid = true;
       res = await postFlow('receiveByScan', Object.assign({}, payload, extra));
     }
@@ -1107,14 +1107,14 @@
     tone(true);
     view('done');
   }
-  function clearAll() {
+  async function clearAll() {
     if (S.mode === 'stockin') {
-      if (!S.basket.length || !confirm('Empty the basket?')) return;
+      if (!S.basket.length || !(await hxConfirm('Empty the basket?', { ok: 'Empty', danger: true }))) return;
       S.basket = []; S.groupRefs = {}; S.photos = {}; S.groupMsg = {}; saveDraft(); renderBasket();
     } else if (S.mode === 'return') {
-      if (!S.ret.length || !confirm('Clear the pieces scanned?')) return;
+      if (!S.ret.length || !(await hxConfirm('Clear the pieces scanned?', { ok: 'Clear', danger: true }))) return;
       S.ret = []; S.ref = ''; S.photos = {}; saveDraft(); renderReturn();
-    } else if (S.doc && confirm('Clear the count for ' + S.doc.docNo + '?')) {
+    } else if (S.doc && (await hxConfirm('Clear the count for ' + S.doc.docNo + '?', { ok: 'Clear', danger: true }))) {
       S.counts = {}; S.codes = {}; S.assets = {}; S.ref = ''; S.photos = {}; dropDraft(); renderLines();
     }
   }

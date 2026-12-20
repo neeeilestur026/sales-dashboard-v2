@@ -325,7 +325,7 @@ async function submitRecord() {
 const MKTG_ID = { leads: 'leadNo', campaigns: 'campaignNo', content: 'contentNo', enablement: 'assetNo', events: 'eventNo', principal: 'activityNo' };
 
 async function delRecord(entity, rowIndex) {
-  if (!confirm('Delete this record?')) return;
+  if (!(await hxConfirm('Delete this record?', { ok: 'Delete', danger: true }))) return;
   try {
     const was = (mData[entity] || []).find(r => String(r.rowIndex) === String(rowIndex));
     const id = was && MKTG_ID[entity] ? was[MKTG_ID[entity]] : '';

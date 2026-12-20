@@ -101,7 +101,7 @@ async function submitAccreditation(e) {
 /* ── Delete ─────────────────────────────────── */
 
 async function deleteAccreditation(rowIndex, name) {
-  if (!confirm('Delete accreditation "' + name + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete accreditation "' + name + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteAccreditation(rowIndex);
     if (!result.success) throw new Error(result.message);

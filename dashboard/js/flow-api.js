@@ -775,8 +775,13 @@ function renderFlowNav(active) {
 /** Standard toast/message into an element. */
 /* A427 E4 — opts.stay: the message carries a next step ("attach the signed receipt…"), so it also comes as a toast that
    stays until it is closed, whether or not the box is in view: forms clear their box when they reset after a save. */
+/* A432 — review 4.3: a message about a money record (an amount, or a PRF / INV / AR / AP / COL / EXP / PO / SO / MR / DR
+   number) stays until it is dismissed: the box gets a close button, and the toast that stands in for a box out of
+   sight does not fade. Other messages behave as before. */
+const FLOW_MONEY_MSG = /₱|\bPHP\s?[\d,]|\b(?:PRF|INV|AR|AP|COL|EXP|PO|SO|MR|DR|SHM|JV|CV)-[0-9A-Z]/;
 function flowMsg(elId, text, ok, opts) {
   const el = document.getElementById(elId);
+  if (text && FLOW_MONEY_MSG.test(String(text))) opts = Object.assign({}, opts || {}, { money: true });
   if (opts && opts.stay && text) {
     try { if (typeof window !== 'undefined' && typeof window.hxToast === 'function') window.hxToast(text, { tone: ok ? 'ok' : 'warn', sticky: true }); } catch (e) {}
   }
@@ -785,12 +790,18 @@ function flowMsg(elId, text, ok, opts) {
   if (el.classList) { el.classList.add('flow-msg'); el.classList.remove('ok', 'bad'); el.classList.add(ok ? 'ok' : 'bad'); }
   el.style.display = 'block';
   el.textContent = text;
+  if (opts && opts.money && text && typeof document.createElement === 'function' && typeof el.appendChild === 'function') {   // A432 — stays until dismissed
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'flow-msg-x'; x.setAttribute('aria-label', 'Dismiss this message');
+    x.addEventListener('click', () => { el.style.display = 'none'; el.textContent = ''; });
+    el.appendChild(x);
+  }
   /* A375 — the box can be out of sight (a long form scrolled away, a banner at the top of the page): then the same
      words also come as a toast (js/hx-feedback.js), so a save or a refusal is never silent. */
   try {
     if (typeof window !== 'undefined' && typeof window.hxToast === 'function' && text && !(opts && opts.stay) && !_flowInView(el)) {
       const t = window.hxFeedback && window.hxFeedback.tone ? window.hxFeedback.tone(text) : '';
-      window.hxToast(text, { tone: ok ? 'ok' : (t === 'error' ? 'error' : 'warn') });
+      window.hxToast(text, { tone: ok ? 'ok' : (t === 'error' ? 'error' : 'warn'), sticky: !!(opts && opts.money) || undefined });
     }
   } catch (e) {}
 }
@@ -1905,10 +1916,55 @@ function flowPrompt(text, o) { return typeof hxPrompt === 'function' ? hxPrompt(
 function flowOpenNew(focusId) {
   const f = focusId ? document.getElementById(focusId) : null;
   const card = (f && f.closest('.chart-card')) || document.getElementById('formCard');
+  if (card && card._flowFold && card.classList.contains('flow-folded')) card._flowFold(true);   // A432 — a folded form opens first
   if (!card || card.offsetParent === null) return;
   if (document.getElementById('formBody')) flowFormToggle(true);
   card.scrollIntoView({ block: 'start', behavior: 'smooth' });
   if (f && typeof f.focus === 'function') setTimeout(() => { try { f.focus({ preventScroll: true }); } catch (e) {} }, 350);
+}
+
+/* A432 — review 4.3: the list first, and one New button. The form card folds to a single "+ New …" button above the
+   list (the title and every field hidden), so the list is what the page opens on. It opens:
+     · on its button (which then reads Close);
+     · on flowOpenNew — the phone's + button, ?new=, and the order sheet's Receive / Invoice links all go through it;
+     · whenever the page puts a record in it: #formTitle changes from its "New …" text (Edit PO-…, Edit PRF-…).
+   It folds again when the title goes back to "New …" after an edit (saved or cancelled). A card the page hid for a
+   viewer is left alone. Returns the setter (true = open), or null when there is nothing to fold. */
+function flowFormFold(o) {
+  o = o || {};
+  const card = document.getElementById(o.card || 'formCard');
+  if (!card || card.dataset.fold || card.hidden || card.style.display === 'none') return null;
+  const title = card.querySelector('#formTitle') || card.querySelector('h3');
+  if (!title || !title.parentNode) return null;
+  card.dataset.fold = '1';
+  const newText = String(title.textContent || '').trim(), label = o.label || newText;
+  const bar = document.createElement('div'); bar.className = 'flow-fold-bar';
+  title.parentNode.insertBefore(bar, title); bar.appendChild(title);
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn btn-primary flow-fold-btn';
+  if (card.id) btn.setAttribute('aria-controls', card.id);
+  bar.appendChild(btn);
+  const set = (open) => {
+    card.classList.toggle('flow-folded', !open);
+    btn.textContent = open ? 'Close' : '+ ' + label;
+    btn.className = 'btn ' + (open ? 'btn-secondary' : 'btn-primary') + ' flow-fold-btn';
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  card._flowFold = set;
+  btn.addEventListener('click', () => {
+    const opening = card.classList.contains('flow-folded');
+    set(opening);
+    if (!opening) return;
+    const first = card.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    if (first) setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 30);
+  });
+  let last = newText;
+  if (typeof MutationObserver === 'function') new MutationObserver(() => {
+    const t = String(title.textContent || '').trim();
+    if (t !== newText) set(true); else if (last !== newText) set(false);
+    last = t;
+  }).observe(title, { childList: true, characterData: true, subtree: true });
+  set(!!o.open);
+  return set;
 }
 
 function flowFormToggle(force, onChange) {

@@ -195,7 +195,7 @@ function updateButtons() {
 async function migrate(list) {
   list = (list || []).filter(rec => !isMigrated(rec));
   if (!list.length) { flash('Nothing to migrate — all selected are already in the flow.', false); return; }
-  if (!confirm(`Migrate ${list.length} expense record(s) into the new system? Each is auto-classified into OpEx / G&A / Other, existing ones are skipped, and no journals are posted.`)) return;
+  if (!(await hxConfirm(`Migrate ${list.length} expense record(s) into the new system? Each is auto-classified into OpEx / G&A / Other, existing ones are skipped, and no journals are posted.`))) return;
 
   const box = document.getElementById('runBox');
   const bar = document.getElementById('progBar');

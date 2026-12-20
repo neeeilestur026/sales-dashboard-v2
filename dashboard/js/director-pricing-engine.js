@@ -84,8 +84,8 @@ function peLineFor(principal) {
   if (principal === 'Local') { l.origin = 'Local'; l.incoterm = 'EXW'; l.itemType = 'trading'; }
   return l;
 }
-function peNew() {
-  if (!window.confirm('Start a new quotation? The current one stays in Saved only if you saved it.')) return;
+async function peNew() {
+  if (!(await hxConfirm('Start a new quotation? The current one stays in Saved only if you saved it.'))) return;
   peQ = peFresh(); peRef = ''; peRev = 0; peRenderOrder(); peRenderLines(); peRecalc(); peTab('price');
 }
 const opt = (vals, cur, labels) => vals.map(v => `<option value="${flowEsc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${flowEsc(labels ? labels[v] || v : v)}</option>`).join('');

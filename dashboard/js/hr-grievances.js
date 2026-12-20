@@ -120,7 +120,7 @@ async function submitGrievance(e) {
 }
 
 async function deleteGrievance(rowIndex) {
-  if (!confirm('Delete this grievance? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete this grievance? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteGrievance(rowIndex);
     if (!result.success) throw new Error(result.message);

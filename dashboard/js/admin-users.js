@@ -104,7 +104,7 @@ async function submitUser(e) {
 }
 
 async function resetPassword(rowIndex, username) {
-  if (!confirm('Reset password for ' + username + '? A temporary password will be generated.')) return;
+  if (!(await hxConfirm('Reset password for ' + username + '? A temporary password will be generated.'))) return;
   try {
     const result = await fetchFromAPI({ action: 'resetUserPassword', rowIndex: String(rowIndex), username });   // A325 — the server checks the row still holds this user
     if (!result.success) throw new Error(result.message);
@@ -117,7 +117,7 @@ async function resetPassword(rowIndex, username) {
 }
 
 async function deleteUser(rowIndex, username) {
-  if (!confirm('Delete user "' + username + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete user "' + username + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await fetchFromAPI({ action: 'deleteUser', rowIndex: String(rowIndex), username });   // A325
     if (!result.success) throw new Error(result.message);

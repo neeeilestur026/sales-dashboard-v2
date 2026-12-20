@@ -25,6 +25,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const prListP = loadPRs();
   if (!prCanCreate) document.getElementById('formCard').style.display = 'none';
   else {
+    flowFormFold({ label: 'New payment request' });   // A432 — the list first, one New button
     document.getElementById('dueDate').value = '';
     prWatchAmount();          // A180: an overtyped amount marks the portion 'Custom'
     // A224: once someone picks a method deliberately, nothing defaults over it again.

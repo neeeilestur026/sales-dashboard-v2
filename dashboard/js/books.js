@@ -96,7 +96,7 @@
     if (!B.canSwitch || !B.status || mode === B.status.mode) return;
     const warn = mode === 'on' ? '\n\nOnly switch on once the shadow months agree with the bank statements, the agings and the filed returns.' :
                  mode === 'shadow' ? '\n\nThe books will need: VAT type on 0% invoices, "deposited to" on collections, "paid from" on payments and expenses.' : '';
-    if (!confirm('Switch the books engine to ' + mode.toUpperCase() + '?\n\n' + MODE_HINT[mode] + warn)) return;
+    if (!(await hxConfirm('Switch the books engine to ' + mode.toUpperCase() + '?\n\n' + MODE_HINT[mode] + warn))) return;
     try {
       const r = await postFlow('setFlowSettings', { settings: JSON.stringify({ booksEngine: mode }) });
       if (!r || !r.success) throw new Error((r && r.message) || 'Could not switch.');
@@ -159,7 +159,7 @@
     const say = (t, ok) => { m.textContent = t; m.className = 'flow-msg ' + (ok ? 'ok' : 'bad'); m.hidden = false; };
     const p = { itemId: card.dataset.id, resolution: action };
     if (action === 'ignore') {
-      const why = prompt('Why is this not posted? (e.g. "duplicate of INV-…", "rate confirmed")');
+      const why = (await hxPrompt('Why is this not posted? (e.g. "duplicate of INV-…", "rate confirmed")'));
       if (!why) return;
       p.reason = why;
     } else {

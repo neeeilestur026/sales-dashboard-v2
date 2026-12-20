@@ -109,7 +109,7 @@ async function submitCampaign(e) {
 }
 
 async function deleteCampaign(rowIndex) {
-  if (!confirm('Delete this campaign? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete this campaign? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteCampaign(rowIndex);
     if (!result.success) throw new Error(result.message);

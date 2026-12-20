@@ -384,7 +384,8 @@ function formErr(msg) {
   const m = document.getElementById('expFormMsg');
   m.style.display = 'block'; m.textContent = msg; m.style.color = 'var(--hx-warn)';
 }
-function flash(text, ok) {
+function flash(text, ok) {   // A432 — 4.3: the same message box as every other flow page
   const m = document.getElementById('msg');
-  m.style.display = 'block'; m.textContent = text; m.style.color = ok ? 'var(--hx-ok)' : 'var(--hx-warn)';
+  if (m) m.style.color = '';
+  flowMsg('msg', text, ok);
 }

@@ -12,6 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderNavbar('flow-other-payables');
   if (typeof renderFlowNav === 'function') renderFlowNav('flow-other-payables.html');
   if (!prCanCreate) document.getElementById('formCard').style.display = 'none';
+  else flowFormFold({ label: 'New other payable' });   // A432 — the list first, one New button
   await prInitPayGate();   // A156: Mark Paid only once the backend is v92
   await loadPRs();
 });

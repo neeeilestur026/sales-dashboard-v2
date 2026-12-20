@@ -126,7 +126,9 @@ function apAnomalyBanner() {
         Checked ${a.checked} payable(s). This looks at settled rows too, which is where a wrong figure
         hides — a settled payable sits inside the collapsed block below.</div>`);
   }
-  return out.join('');
+  /* A432 — 4.3: one band that folds, with a count, so the notices never push the payables down */
+  const hint = [typos.length ? typos.length + ' do not match what was paid' : '', fees.length ? fees.length + ' likely bank charge' + (fees.length === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+  return typeof hxWarnBand === 'function' ? hxWarnBand('apAging', out.join(''), typos.length + fees.length, { bad: typos.length > 0, hint }) : out.join('');
 }
 
 function render() {

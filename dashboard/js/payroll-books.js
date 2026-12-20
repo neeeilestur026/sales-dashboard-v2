@@ -83,7 +83,7 @@
   }
   async function undoPaid(btn) {
     const period = btn.dataset.period;
-    if (!confirm('Clear the paid mark on ' + period + '? Do this only if it was marked by mistake; the books reverse the payment on the next sync.')) return;
+    if (!(await hxConfirm('Clear the paid mark on ' + period + '? Do this only if it was marked by mistake; the books reverse the payment on the next sync.', { ok: 'Clear', danger: true }))) return;
     btn.disabled = true;
     try { const r = await need(apiMarkPayrollPaid(period, '', '', true), 'the answer'); msg('payMsg', r.message, true); await loadPay(); }
     catch (e) { msg('payMsg', e.message, false); btn.disabled = false; }
@@ -142,7 +142,7 @@
       return o;
     }).filter(o => COLS[a].some(c => o[c[0]]));
     if (!rows.length) return msg('tblMsg', 'Enter at least one row.', false);
-    if (versionsOf(a).includes(eff) && !confirm('A ' + a + ' table from ' + eff + ' is already on file. Replace it?')) return;
+    if (versionsOf(a).includes(eff) && !(await hxConfirm('A ' + a + ' table from ' + eff + ' is already on file. Replace it?'))) return;
     $('tblSave').disabled = true;
     try {
       const r = await need(apiSavePayrollContributionTables(a, eff, rows), 'the answer');

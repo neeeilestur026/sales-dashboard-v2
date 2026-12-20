@@ -174,7 +174,7 @@ function render() {
 // ── Step 1: wipe 2026 migrated records (version-gated) ──
 async function runWipe() {
   if (rsSystem.version < RS_MIN_VERSION) { _status('wipeMsg', 'Blocked: redeploy FlowAPI first.', false); return; }
-  if (!confirm('Remove ALL migrated 2026 records (sales orders, cost details, migrated invoices + receiving)?\nFlow-native records and other years are untouched.')) return;
+  if (!(await hxConfirm('Remove ALL migrated 2026 records (sales orders, cost details, migrated invoices + receiving)?\nFlow-native records and other years are untouched.', { ok: 'Remove', danger: true }))) return;
   const btn = document.getElementById('wipeBtn');
   btn.disabled = true; btn.textContent = 'Removing…';
   try {
@@ -194,7 +194,7 @@ async function runImport() {
     _status('importMsg', `Blocked: FlowAPI backend is version ${rsSystem.version || 'unknown'} — redeploy apps-script/FlowAPI.gs (v${RS_MIN_VERSION}) first so the import also repairs missing SO headers.`, false);
     return;
   }
-  if (!confirm('Import all ' + REPLACE_2026.length + ' sales orders from the reconciliation file?')) return;
+  if (!(await hxConfirm('Import all ' + REPLACE_2026.length + ' sales orders from the reconciliation file?'))) return;
   const btn = document.getElementById('importBtn');
   btn.disabled = true;
   let ok = 0; const errors = [];

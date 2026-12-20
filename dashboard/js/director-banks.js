@@ -284,9 +284,9 @@
   };
 
   // ----- Delete -----
-  window.deleteTransaction = function (id) {
+  window.deleteTransaction = async function (id) {
     if (!id) return;
-    if (!confirm('Delete this transaction? This cannot be undone.')) return;
+    if (!(await hxConfirm('Delete this transaction? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
     apiDeleteBankTransaction(id).then(function (res) {
       if (res && res.success === false) throw new Error(res.error || 'Delete failed');
       return loadBanks();

@@ -52,7 +52,7 @@ const gsSet = (name) => Object.keys(eval('(' + GS.match(new RegExp('var ' + name
 eq('who may change the books', ctx.__books.ACT_ROLES.slice().sort().join(','), gsSet('_BOOKS_ACT_ROLES'));
 eq('who may flip the engine (setFlowSettings)', ctx.__books.SWITCH_ROLES.slice().sort().join(','), 'director,management');
 ok('the page uses the oversight guard', /requireOversight\(\)/.test(JS));
-ok('the switch explains each mode before changing it', /confirm\('Switch the books engine to/.test(JS) && Object.keys(ctx.__books.MODE_HINT).join(',') === 'off,shadow,on');
+ok('the switch explains each mode before changing it', /hxConfirm\('Switch the books engine to/.test(JS) && Object.keys(ctx.__books.MODE_HINT).join(',') === 'off,shadow,on');
 
 console.log('\n4 · the navbar');
 const A = read('js/auth.js');

@@ -132,7 +132,7 @@ function renderSubmissions(subs) {
 }
 
 async function applyToPR(submissionId, btn) {
-  if (!confirm('Apply the VAT-exclusive unit prices from this submission to the original PR items?')) return;
+  if (!(await hxConfirm('Apply the VAT-exclusive unit prices from this submission to the original PR items?'))) return;
   btn.disabled = true;
   btn.textContent = 'Applying...';
   try {
@@ -157,7 +157,7 @@ async function forwardToSales(submissionId, btn) {
   try { prRefs = JSON.parse((sub && sub.prRefsJson) || '[]'); } catch {}
   const agents = [...new Set(prRefs.map(r => r.agentName).filter(Boolean))];
   const agentStr = agents.length ? agents.join(', ') : 'the sales agent';
-  if (!confirm(`Mark this submission as sent to ${agentStr}? The agent will see updated pricing in their Pending Items.`)) return;
+  if (!(await hxConfirm(`Mark this submission as sent to ${agentStr}? The agent will see updated pricing in their Pending Items.`))) return;
   btn.disabled = true;
   btn.textContent = 'Forwarding...';
   try {

@@ -159,7 +159,7 @@ async function crSave() {
 }
 
 async function crDelete(key) {
-  if (!confirm('Delete the rate "' + key + '"?\n\nClaims already approved keep the rate they were approved at.')) return;
+  if (!(await hxConfirm('Delete the rate "' + key + '"?\n\nClaims already approved keep the rate they were approved at.', { ok: 'Delete', danger: true }))) return;
   try {
     const res = await postFlow('deleteCommissionRate', { rateKey: key });
     if (!res.success) throw new Error(res.message);

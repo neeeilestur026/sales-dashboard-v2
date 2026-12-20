@@ -1077,8 +1077,8 @@ function smTlScrollToStage(key) {
 
 // ── Stage actions ─────────────────────────────────────────────
 
-function smTlSkipStage(stageKey) {
-  const reason = (prompt('Reason for skipping this stage (required, max 200 chars):') || '').trim();
+async function smTlSkipStage(stageKey) {
+  const reason = ((await hxPrompt('Reason for skipping this stage (required, max 200 chars):')) || '').trim();
   if (!reason) { alert('A reason is required to skip a stage.'); return; }
   if (reason.length > 200) { alert('Reason must be 200 characters or fewer.'); return; }
 
@@ -1087,7 +1087,7 @@ function smTlSkipStage(stageKey) {
   const userRole  = session ? (session.role || '') : '';
   const ownerRoles = _SM_OWNER_ROLES[def ? def.owner : ''] || [];
   const needsWarn  = ownerRoles.length > 0 && !ownerRoles.includes(userRole);
-  if (needsWarn && !confirm(`This stage is normally handled by ${def.owner}. Are you sure you want to skip it?`)) return;
+  if (needsWarn && !(await hxConfirm(`This stage is normally handled by ${def.owner}. Are you sure you want to skip it?`))) return;
 
   smTlMarkStage(stageKey, 'skipped', reason);
 }
@@ -1102,7 +1102,7 @@ async function smTlMarkStage(stageKey, stageAction, reason) {
     const userRole = session ? (session.role || '') : '';
     const ownerRoles = _SM_OWNER_ROLES[def ? def.owner : ''] || [];
     if (ownerRoles.length > 0 && !ownerRoles.includes(userRole)) {
-      if (!confirm(`This stage is normally handled by ${def.owner}. Proceed anyway?`)) return;
+      if (!(await hxConfirm(`This stage is normally handled by ${def.owner}. Proceed anyway?`))) return;
     }
   }
 
@@ -1136,7 +1136,7 @@ async function smTlUploadDoc(input, stageKey) {
 }
 
 async function smTlDeleteDoc(fileId, stageKey, fileName) {
-  if (!confirm('Remove this file?') || !_smTlData) return;
+  if (!(await hxConfirm('Remove this file?', { ok: 'Remove', danger: true })) || !_smTlData) return;
   const shipmentId = _smTlData.shipment.shipmentId;
   try {
     const r = await apiDeleteShipmentDoc(shipmentId, stageKey, fileId, fileName || '');

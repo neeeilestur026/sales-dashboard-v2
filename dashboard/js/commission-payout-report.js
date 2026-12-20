@@ -190,17 +190,17 @@ function cpCopy(name) {
 async function cpRelease(salesperson) {
   const g = (cpReport.data || []).filter(x => String(x.salesperson) === String(salesperson))[0];
   if (!g || !(g.payableClaims || []).length) return;
-  if (!confirm('Mark ' + flowMoney(g.payable, 'PHP') + ' for ' + salesperson +
+  if (!(await hxConfirm('Mark ' + flowMoney(g.payable, 'PHP') + ' for ' + salesperson +
                ' as entered into payroll for ' + cpReport.payoutPeriod + '?\n\n' +
-               'This is what stops it being paid again next cutoff.')) return;
+               'This is what stops it being paid again next cutoff.'))) return;
   await cpReleaseMany(g.payableClaims);
 }
 
 async function cpReleaseAll() {
   const all = (cpReport.data || []).reduce((a, g) => a.concat(g.payableClaims || []), []);
   if (!all.length) return;
-  if (!confirm('Mark all ' + all.length + ' commission(s) — ' + flowMoney(cpReport.totalPayable, 'PHP') +
-               ' — as entered into payroll for ' + cpReport.payoutPeriod + '?')) return;
+  if (!(await hxConfirm('Mark all ' + all.length + ' commission(s) — ' + flowMoney(cpReport.totalPayable, 'PHP') +
+               ' — as entered into payroll for ' + cpReport.payoutPeriod + '?'))) return;
   await cpReleaseMany(all);
 }
 

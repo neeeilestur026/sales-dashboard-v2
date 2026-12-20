@@ -278,7 +278,7 @@ async function approvePO(idx, role, decision) {
   const record = filtered[idx];
   if (!record) return;
 
-  if (!confirm(`Are you sure you want to ${decision.toLowerCase()} PO ${record.poNo} for ${record.vendorName}?`)) return;
+  if (!(await hxConfirm(`Are you sure you want to ${decision.toLowerCase()} PO ${record.poNo} for ${record.vendorName}?`))) return;
 
   try {
     const res = await apiApprovePO({

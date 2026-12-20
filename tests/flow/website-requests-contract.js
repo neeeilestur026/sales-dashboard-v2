@@ -173,13 +173,13 @@ async function render() {
   eq('Spam', sent.map(x => [x.action, x.params]), [['setWebRequestStatus', { ref: 'Q-261016-4821', status: 'Spam' }]]);
   sent = await click('reopen', 'Q-261016-4821');
   eq('Reopen', sent.map(x => [x.action, x.params]), [['setWebRequestStatus', { ref: 'Q-261016-4821', status: 'New' }]]);
-  sent = await click('close', 'Q-261016-4821', r => { r.ctx.prompt = () => '  Replied by email '; });
+  sent = await click('close', 'Q-261016-4821', r => { r.ctx.hxPrompt = async () => '  Replied by email '; });
   eq('Close, with the note', sent.map(x => [x.action, x.params]), [['setWebRequestStatus', { ref: 'Q-261016-4821', status: 'Closed', note: 'Replied by email' }]]);
-  sent = await click('close', 'Q-261016-4821', r => { r.ctx.prompt = () => null; });
+  sent = await click('close', 'Q-261016-4821', r => { r.ctx.hxPrompt = async () => null; });
   eq('Close, cancelled: nothing sent', sent.length, 0);
-  sent = await click('erase', 'Q-261016-4821', r => { r.ctx.confirm = () => false; });
+  sent = await click('erase', 'Q-261016-4821', r => { r.ctx.hxConfirm = async () => false; });
   eq('Erase, not confirmed: nothing sent', sent.length, 0);
-  sent = await click('erase', 'Q-261016-4821', r => { r.ctx.confirm = () => true; });
+  sent = await click('erase', 'Q-261016-4821', r => { r.ctx.hxConfirm = async () => true; });
   eq('Erase, confirmed', sent.map(x => x.action), ['eraseWebRequest']);
   sent = await click('convert-go', 'Q-261016-4821', r => { r.els.wrCust = { value: ' Acme Mining Corp. ' }; r.els.wrSales = { value: 'Kimberlyn Blones' }; });
   eq('Make it: the customer and salesperson as typed, trimmed', sent.map(x => [x.action, x.params]),

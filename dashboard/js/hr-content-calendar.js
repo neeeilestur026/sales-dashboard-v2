@@ -121,7 +121,7 @@ async function submitContent(e) {
 async function deleteContent(rowIndex) {
   const item = contentData.find(c => c.rowIndex === rowIndex);
   const title = item ? item.title : '';
-  if (!confirm('Delete "' + title + '"? This cannot be undone.')) return;
+  if (!(await hxConfirm('Delete "' + title + '"? This cannot be undone.', { ok: 'Delete', danger: true }))) return;
   try {
     const result = await apiDeleteContentItem(rowIndex);
     if (!result.success) throw new Error(result.message);

@@ -250,7 +250,7 @@
   };
 
   window.deletePayable = async function (id) {
-    if (!await hxConfirm('Delete this payable? If it was paid, the bank debit will also be removed.')) return;
+    if (!await hxConfirm('Delete this payable? If it was paid, the bank debit will also be removed.', { ok: 'Delete', danger: true })) return;
     apiDeleteDirectorPayable(id).then(function (res) {
       if (res && res.success === false) throw new Error(res.message || 'Delete failed');
       return loadPayables();

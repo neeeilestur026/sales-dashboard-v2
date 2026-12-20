@@ -235,7 +235,7 @@ async function apply(idxs) {
     if (o.logistics) b.logistics = o.logistics;
   });
   const soNos = Object.keys(bySo);
-  if (!confirm(`Write the 2025 cost breakdown into ${soNos.length} sales order(s)? This replaces their current COGS with the file figures (revenue is kept). A backup of the current values is saved first, so you can revert.`)) return;
+  if (!(await hxConfirm(`Write the 2025 cost breakdown into ${soNos.length} sales order(s)? This replaces their current COGS with the file figures (revenue is kept). A backup of the current values is saved first, so you can revert.`))) return;
   _saveBackup(soNos);
   const r2 = v => Math.round(v * 100) / 100;
   const records = soNos.map(soNo => {
@@ -325,7 +325,7 @@ function _updateBackupStatus() {
 async function _restoreBackup(backup, label) {
   const recs = (backup && backup.records) || [];
   if (!recs.length) { _msg('Backup has no records.', false); return; }
-  if (!confirm(`Revert ${recs.length} sales order(s) to the values captured ${new Date(backup.takenAt).toLocaleString()}? The income statement returns to those figures.`)) return;
+  if (!(await hxConfirm(`Revert ${recs.length} sales order(s) to the values captured ${new Date(backup.takenAt).toLocaleString()}? The income statement returns to those figures.`))) return;
   const records = recs.map(r => Object.assign({
     cogsType: 'local', purchaseOfGoods: 0, bankChargeCOGS: 0, dutiesAndTaxes: 0, bankChargeShipping: 0,
     shippingCompany: '', shippingCost: 0, localCharges: 0, deliveryToOffice: 0, deliveryToClient: 0,

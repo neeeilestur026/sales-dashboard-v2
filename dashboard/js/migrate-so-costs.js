@@ -212,7 +212,7 @@ async function matchTypes() {
 
 // Remove all migrated SO records (cost details, header SOs, invoices, receiving) for a clean re-migrate.
 async function removeMigrated() {
-  if (!confirm('Remove ALL migrated sales orders and their cost details, invoices and receiving records? Real new-flow records are kept. You can then Migrate all pending to re-migrate cleanly.')) return;
+  if (!(await hxConfirm('Remove ALL migrated sales orders and their cost details, invoices and receiving records? Real new-flow records are kept. You can then Migrate all pending to re-migrate cleanly.', { ok: 'Remove', danger: true }))) return;
   const btn = document.getElementById('removeMigBtn');
   btn.disabled = true; const orig = btn.textContent; btn.textContent = 'Removing…';
   try {

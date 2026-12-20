@@ -197,7 +197,7 @@ function updateButtons() {
 async function migrate(list) {
   list = (list || []).filter(so => !isMigrated(so));
   if (!list.length) { flash('Nothing to migrate — all selected are already in the flow.', false); return; }
-  if (!confirm(`Migrate ${list.length} sales order(s) into the new system? Original numbers are preserved and existing ones are skipped.`)) return;
+  if (!(await hxConfirm(`Migrate ${list.length} sales order(s) into the new system? Original numbers are preserved and existing ones are skipped.`))) return;
 
   const box = document.getElementById('runBox');
   const bar = document.getElementById('progBar');
