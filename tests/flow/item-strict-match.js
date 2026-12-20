@@ -37,7 +37,9 @@ function store(settings, extra) {
 }
 const OFF = [{ 'Key': 'itemStrictMatch', 'Value': 'off' }];
 const bal = (st, id) => (st.Inventory.find(r => r['Item ID'] === id) || {})['Available Balance'];
-const rc = (items, more) => Object.assign({ items: JSON.stringify(items), currency: 'PHP', date: '2026-10-20', receivedBy: 'Maria Santos' }, ACCT, more || {});
+// A432 — these receivings name no PO (the test is about item matching), so they answer FlowAPI 210's receivingNoPO question
+const rc = (items, more) => Object.assign({ items: JSON.stringify(items), currency: 'PHP', date: '2026-10-20', receivedBy: 'Maria Santos',
+  overrideRules: 'receivingNoPO', overrideReason: 'item-matching test: no purchase order' }, ACCT, more || {});
 const iv = (items, more) => Object.assign({ customer: 'Therma South, Inc.', items: JSON.stringify(items), date: '2026-10-21', createdBy: 'Maria Santos', vatType: 'VAT-12', vatRate: 12 }, ACCT, more || {});
 const TORCH_PO = { itemNo: 'N/A', itemName: 'TORCH;  HAND; CUTTING', qty: 1, price: 54280 };   // the PO's spelling: no "1-"
 
@@ -160,7 +162,7 @@ sec('4 · reversing a receiving, POs and the import');
 }
 {
   const st = store(), c = load(GS, st);
-  const r = call(c, 'createPurchaseOrder', Object.assign({ supplier: 'Con Ban Kiat', currency: 'PHP', date: '2026-10-21', createdBy: 'Maria Santos',
+  const r = call(c, 'createPurchaseOrder', Object.assign({ supplier: 'Con Ban Kiat', currency: 'PHP', date: '2026-10-21', createdBy: 'Maria Santos', purpose: 'Restock (stock on hand)',
     items: JSON.stringify([{ itemNo: 'N/A', itemName: '1-torch; hand; cutting', qty: 1, price: 54280 }, { itemNo: 'TBA', itemName: 'Hydraulic hose 2m', qty: 1, price: 900 },
                            { itemNo: 'NEW-9', itemName: 'Brand new part', qty: 1, price: 10 }]) }, ACCT));
   const po = st.PurchaseOrderItems;
@@ -198,13 +200,16 @@ sec('5 · the switch: itemStrictMatch off is exactly the code before A387');
         call(c, 'createReceiving', rc([TORCH_PO, { itemNo: 'N/A', itemName: 'Zebra belt', qty: 2, price: 10 }, { itemNo: 'cp872', itemName: 'Impact wrench', qty: 1, price: 11000 }])),
         call(c, 'createInvoice', iv([{ itemNo: 'N/A', itemName: 'TORCH;  HAND; CUTTING', qty: 1, price: 120000, itemId: 'ITM-00099' },
                                       { itemNo: 'N/A', itemName: 'Freight and handling', qty: 1, price: 2500 }], { confirmShort: true })),
-        call(c, 'createPurchaseOrder', Object.assign({ supplier: 'Con Ban Kiat', currency: 'PHP', date: '2026-10-21', createdBy: 'Maria Santos',
+        call(c, 'createPurchaseOrder', Object.assign({ supplier: 'Con Ban Kiat', currency: 'PHP', date: '2026-10-21', createdBy: 'Maria Santos', purpose: 'Restock (stock on hand)',
           items: JSON.stringify([{ itemNo: 'N/A', itemName: '1-torch; hand; cutting', qty: 1, price: 54280 }]) }, ACCT)),
         call(c, 'importInventory', Object.assign({ items: JSON.stringify([{ itemNo: 'TBA', description: 'Hydraulic hose 2m', qty: 3 }]) }, ACCT))];
       delete st.FlowSettings;
       return { out: out.map(o => { const x = Object.assign({}, o); delete x.ambiguous; delete x.notStockLines; delete x._ms; return x; }), st: st };
     };
-    const a = run(old, []), b = run(GS, OFF);
+    /* A432 — and with FlowAPI 210's guards switched off too, which is their way back: the sheets must then match exactly */
+    const A432_OFF = ['prPaidNeedsRef', 'soDeliveredReason', 'itemNoUnique', 'zeroCostWarn', 'o2cDirectorBillUnreceived', 'poNeedsPurpose', 'rcvNeedsPO']
+      .map(k => ({ 'Key': k, 'Value': 'off' }));
+    const a = run(old, []), b = run(GS, OFF.concat(A432_OFF));
     ok('the same receiving, invoice, PO and import with the switch off leave every sheet exactly as the pre-A387 code does',
        norm(a.st) === norm(b.st), [norm(a.st).slice(0, 300), norm(b.st).slice(0, 300)]);
     ok('  and answer the same', norm(a.out) === norm(b.out), [a.out, b.out]);

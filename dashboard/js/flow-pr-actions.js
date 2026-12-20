@@ -175,7 +175,7 @@ function _pmpEl() {
 
       <div class="group-title">Reference</div>
       <div class="flow-form">
-        <div class="full"><label>Payment reference <span style="font-weight:400;color:var(--hx-ink-3);">(transfer / cheque no)</span></label><input type="text" id="pmpRef" placeholder="optional"></div>
+        <div class="full"><label>Payment reference <span style="font-weight:400;color:var(--hx-ink-3);">(bank reference, cheque no. or cash voucher no.)</span></label><input type="text" id="pmpRef" placeholder="Needed to find it on the bank statement" required></div>
       </div>
 
       <div class="group-title">Proof of payment</div>
@@ -309,6 +309,9 @@ async function _pmpSubmit() {
   const btn = document.getElementById('pmpBtn');
   const isFx = String(r.currency || 'PHP').toUpperCase() !== 'PHP';
   const payload = { prNo: no, paymentRef: document.getElementById('pmpRef').value.trim() };
+  /* A432 — the reference and the value date are needed (FlowAPI 210); said here before the trip. */
+  if (!payload.paymentRef) { flowMsg('pmpMsg', 'Enter the payment reference: the bank reference, cheque number or cash voucher number.', false); document.getElementById('pmpRef').focus(); return; }
+  if (!document.getElementById('pmpValueDate').value) { flowMsg('pmpMsg', 'Enter the value date: the day the bank or the cash actually paid it.', false); return; }
 
   if (isFx) {
     const debited = flowNum(document.getElementById('pmpDebited').value);

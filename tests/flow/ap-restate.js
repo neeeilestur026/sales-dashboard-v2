@@ -113,7 +113,7 @@ section('3 · the dry run, then the restatement');
   const row2 = s.PaymentRequests.find(x => x['PR No'] === pr.prNo);
   Object.assign(row2, { 'Status': 'Approved', 'Payment Method': 'Bank Transfer' });   // approval is its own chain, pinned elsewhere
   s.Documents.push({ 'Module': 'Payment Request', 'Ref No': pr.prNo, 'Doc Type': 'Proof of Payment', 'File Name': 'tt.pdf', 'File ID': 'f1' });
-  const paid = call(c, 'markPaymentRequestPaid', Object.assign({ prNo: pr.prNo, paidFrom: 'METRO_ZAB', valueDate: '2026-10-28', paymentMethod: 'Bank transfer', reference: 'TT-1' }, DIR));   // a bank transfer is marked paid by the director
+  const paid = call(c, 'markPaymentRequestPaid', Object.assign({ prNo: pr.prNo, paymentRef: 'BDO-TT-0001', paidFrom: 'METRO_ZAB', valueDate: '2026-10-28', paymentMethod: 'Bank transfer', reference: 'TT-1' }, DIR));   // a bank transfer is marked paid by the director
   ok('paying it makes the payable Paid at ₱250,560, and the journal follows', paid.success && ap(s)['Paid (PHP)'] === 250560 && ap(s)['Status'] === 'Paid' && dr(s) === 250560 && cr(s) === 250560,
      [paid, ap(s), dr(s)]);
 }

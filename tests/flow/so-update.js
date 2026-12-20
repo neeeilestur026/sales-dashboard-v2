@@ -45,7 +45,9 @@ eq('  service kind from the quotation', so()['Service Kind'], 'Tool hire');
 // exactly the payload flow-sales-orders.js builds — no type fields
 r = call(ctx, 'updateSalesOrder', Object.assign({ soNo: '150001774', quotationNo: 'Q-RENT', customer: 'ABOITIZ POWER CORPORATION',
   date: '2026-08-11', status: 'Delivered', supplierType: 'International', clientPoDate: '2026-08-10', poReceivedDate: '2026-08-11',
-  clientPoNo: '', createdBy: 'Kim Sales', items: line(7, 70000) }, WHO));
+  clientPoNo: '', createdBy: 'Kim Sales', items: line(7, 70000),
+  // A432 — set Delivered with no invoice or delivered shipment behind it: FlowAPI 210 asks how; the page sends the answer
+  overrideRules: 'deliveredByHand', overrideReason: 'Delivered with DR 0815 on 11 Aug' }, WHO));
 ok('the edit saves (it threw "12 columns … 14" before A322)', r.success, r);
 eq('  status changed', so()['Status'], 'Delivered');
 eq('  Type kept', so()['Type'], 'Rental');

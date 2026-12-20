@@ -89,7 +89,7 @@ sec('3 · the browser cannot choose an approval status');
   const d = call(ctx, 'createQuotation', Object.assign({ customer: 'ACME', status: 'Draft',
     items: JSON.stringify([{ itemNo: 'TW-01', itemName: TOOL, qty: 1, price: 100 }]) }, SAM));
   eq('  Draft may still be asked for', String(store.Quotations[1]['Status']), 'Draft');
-  const po = call(ctx, 'createPurchaseOrder', Object.assign({ supplier: 'ACME TOOLS', currency: 'PHP', status: 'Approved',
+  const po = call(ctx, 'createPurchaseOrder', Object.assign({ supplier: 'ACME TOOLS', currency: 'PHP', status: 'Approved', purpose: 'Restock (stock on hand)',
     items: JSON.stringify([{ itemNo: 'TW-01', itemName: TOOL, qty: 1, price: 100 }]) }, ANA));
   ok('a PO is created', po.success, po);
   eq('  as Draft', String(store.PurchaseOrders[0]['Status']), 'Draft');

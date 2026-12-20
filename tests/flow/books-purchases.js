@@ -55,7 +55,7 @@ function boot(mode, extra) {
 const GLa = (store, acct) => (store.GL || []).filter(g => g.Account === acct);
 const net = (store, acct) => Math.round(GLa(store, acct).reduce((s, g) => s + (Number(g.Debit) || 0) - (Number(g.Credit) || 0), 0) * 100) / 100;
 const balanced = (store) => Math.abs((store.GL || []).reduce((s, g) => s + (Number(g.Debit) || 0) - (Number(g.Credit) || 0), 0)) < 0.005;
-const pay = (ctx, prNo, extra) => call(ctx, 'markPaymentRequestPaid', Object.assign({ prNo, paidFrom: 'AUB' }, ACC, extra));
+const pay = (ctx, prNo, extra) => call(ctx, 'markPaymentRequestPaid', Object.assign({ prNo, paidFrom: 'AUB', paymentRef: 'REF-TEST', valueDate: '2026-03-05' }, ACC, extra));
 const receive = (ctx, poNo, items, extra) => call(ctx, 'createReceiving', Object.assign({ poNo, supplier: poNo === 'PO-USD' ? 'Enerpac Asia' : 'Local Hose Co',
   currency: poNo === 'PO-USD' ? 'USD' : 'PHP', date: '2026-04-10', confirmNoDocs: true, items: JSON.stringify(items) }, ACC, extra));
 const PUMPS = (qty) => [{ itemNo: 'PE-55', itemName: 'Hydraulic pump', qty, price: 100, itemId: 'ITM-00055' }];
@@ -147,9 +147,9 @@ sec('6 · a foreign receipt without a rate');
 sec('7 · books-on guards');
 {
   const { ctx, store } = boot('shadow');
-  let r = call(ctx, 'markPaymentRequestPaid', Object.assign({ prNo: 'PRF-1', actualDebitedPHP: 285000, valueDate: '2026-03-05' }, ACC));
+  let r = call(ctx, 'markPaymentRequestPaid', Object.assign({ prNo: 'PRF-1', paymentRef: 'REF-TEST', actualDebitedPHP: 285000, valueDate: '2026-03-05' }, ACC));
   ok('mark-paid needs the company account', !r.success && /account this was paid from/.test(r.message), r);
-  r = pay(ctx, 'PRF-1', { actualDebitedPHP: 285000 });
+  r = pay(ctx, 'PRF-1', { actualDebitedPHP: 285000, valueDate: '' });
   ok('  and the value date', !r.success && /value date/.test(r.message), r);
   r = pay(ctx, 'PRF-1', { valueDate: '2026-03-05', confirmNoActual: true });
   ok('  and, for a foreign payment, the pesos debited (no estimate)', !r.success && /actually debited/.test(r.message), r);

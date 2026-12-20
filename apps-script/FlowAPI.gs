@@ -4201,6 +4201,14 @@ function updateInventoryItem(p) {
      value back absolutely meant that editing a description on a screen loaded before a receiving
      silently rolled the stock back to the old number, with no journal offset. So the stored balance
      wins unless the caller explicitly says it is adjusting stock. */
+  /* A432 — the review of 20 Dec 2026 found two numbers on two items each (KDAKS200, SKF BRAND): addInventoryItem
+     already refused a repeat, but an edit could rename an item onto another one's number. Blank and N/A repeat freely. */
+  var upNo = _normItemNo(p.itemNo);
+  if (_settingOn('itemNoUnique') && upNo && upNo !== 'N/A' && upNo !== _normItemNo(curRow[0])) {
+    var clash = _inventoryByNumber(upNo).filter(function (r) { return r.rowIndex !== ri; })[0];
+    if (clash) return { success: false, duplicateNumber: true,
+      message: 'Item No ' + upNo + ' is already used by "' + String(clash['Description'] || '') + '". Give this item its own number, or use that item.' };
+  }
   var newBalance = p.adjustBalance ? _num(p.balance) : _num(curRow[2]);
   var c = _invComputed(newBalance, p.purchasePrice, p.shippingCost);
   sh.getRange(ri, 1, 1, 9).setValues([[_normItemNo(p.itemNo),
@@ -5651,6 +5659,14 @@ function importCollections(p) {
     ' payment(s); skipped ' + skipped + ' already present.' };
 }
 
+/** A432 — anything that shows an order went out: a live invoice, a delivered (or partly delivered) shipment, a delivery. */
+function _soHasDeliveryTrace(soNo) {
+  var k = String(soNo);
+  if (_rows('Invoices').some(function (v) { return String(v['SO No']) === k && String(v['Voided'] || '') !== 'true'; })) return true;
+  if (_rows('Shipments').some(function (r) { return String(r['SO No']) === k && /deliver/i.test(String(r['Status'] || '')); })) return true;
+  try { if (_rows('Deliveries').some(function (r) { return String(r['SO No']) === k && String(r['Status'] || '') !== 'Void'; })) return true; } catch (e) { /* no tab yet */ }
+  return false;
+}
 function updateSalesOrder(p) {
   var _badDay = _o2cBadDays(p, ['date', 'clientPoDate', 'poReceivedDate']); if (_badDay) return { success: false, message: _badDay };   // A427 F5
   var no = p.soNo;
@@ -5685,6 +5701,15 @@ function updateSalesOrder(p) {
     }
     if (billed > 0 && total < billed - 0.005) {
       return _sgRefuse('The new total ' + total.toFixed(2) + ' is below the ' + billed.toFixed(2) + ' already invoiced on ' + no + '.');
+    }
+    /* A432 — an old-way order set Delivered by hand. 105 of 108 orders read Delivered (A266) whatever happened, so the
+       status said nothing. With no invoice and no delivered shipment behind it, the person now says how it went out. */
+    if (!_o2cIsNew(no) && String(p.status || '') === 'Delivered' && String(cur['Status'] || '') !== 'Delivered' && _settingOn('soDeliveredReason')
+        && !_soHasDeliveryTrace(no)) {
+      var dlBlock = _sgResolve([{ rule: 'deliveredByHand', ref: String(no), kind: 'text', expected: 'an invoice or a delivered shipment', entered: 'Delivered, by hand',
+        message: 'Nothing records a delivery on ' + no + ': no invoice and no shipment marked delivered. Say how and when it was delivered (for example the delivery receipt number).' }],
+        p, 'updateSalesOrder', String(no));
+      if (dlBlock) return dlBlock;
     }
     if (p.customer && !_sgSameClient(p.customer, cur['Customer'])) {
       var sgBlock = _sgResolve(_sgClientRow(p.customer) ? [] : [{ rule: 'unknownCustomer', ref: String(no),
@@ -5982,6 +6007,13 @@ function createPurchaseOrder(p) {
     var o2cPoNeg = _o2cNegatives(items);
     if (o2cPoNeg) return { success: false, message: o2cPoNeg };
   }
+  /* A432 — the review of 20 Dec 2026: a purchase order with no sales order said nothing about why it was bought. It now
+     names its sales order or says what it is for (the page's choice list: restock, office or company use, company tools,
+     or a typed purpose), kept on DocMeta as 'Purpose: …' and shown on the PO. Existing orders are not touched. */
+  var _poPurpose = String(p.purpose || '').trim().slice(0, 120);
+  if (!String(p.soNo || '').trim() && !_poPurpose && _settingOn('poNeedsPurpose')) {
+    return { success: false, needsPurpose: true, message: 'This purchase order names no sales order. Choose what it is for (restock, office or company use, company tools, or type the purpose).' };
+  }
   var no = p.poNo || _nextNumber('PurchaseOrders', 1, 'PO');
   var currency = p.currency || 'PHP';
   // A224 — the currency must match who the supplier is. Checked before anything is written.
@@ -6052,6 +6084,7 @@ function createPurchaseOrder(p) {
       { account: ACC.AP, credit: poPHP, memo: 'AP ' + apNo + ' — ' + p.supplier }
     ]);
   }
+  if (_poPurpose && !String(p.soNo || '').trim() && _settingOn('poNeedsPurpose')) _docMetaSet('PurchaseOrder', no, { notes: 'Purpose: ' + _poPurpose }, p.actorName);   // A432 (off = exactly as 209)
   _refStore('createPurchaseOrder', p.clientRef, no);
   return { success: true, poNo: no, apNo: apNo, message: 'Purchase Order created, AP entry and journal posted.' +
     (o2cPoOver && o2cPoOver.length ? ' Saved knowing the POs buy more than ' + p.soNo + ' sells (' +
@@ -8587,6 +8620,14 @@ function createReceiving(p) {
   if (rcNeg) return { success: false, message: rcNeg };
   var items = rcAll.filter(function (it) { return _num(it && it.qty) > 0; });
   if (!items.length) return { success: false, message: 'At least one received item is required.' };
+  /* A432 — 115 of the 125 receivings on file name no purchase order (the migrated history). The pages always start
+     from one; anything else that receives without a PO now says why, and the reason is recorded (Month check). */
+  if (!String(p.poNo || '').trim() && _settingOn('rcvNeedsPO')) {
+    var npBlock = _sgResolve([{ rule: 'receivingNoPO', ref: '', kind: 'text', expected: 'a purchase order', entered: 'none',
+      message: 'This receiving names no purchase order, so nothing says what was ordered or what it cost. Receive it against its PO, or say why there is none.' }],
+      p, 'createReceiving', '');
+    if (npBlock) return npBlock;
+  }
   /* A427 E1 — collect: every question this receiving raises comes back in ONE answer (asks: [...]) and nothing is
      written; the page shows them as one checklist and sends everything back in a single save. Without it the page
      met them one at a time, a pop-up and a 15–40 s round trip each. A page that does not send it is answered as before. */
@@ -10017,6 +10058,24 @@ function createInvoice(p) {
       var sgSame = _o2New ? [] : sgLive.filter(function (v) { return _sgSameClient(v['Customer'], p.customer) && Math.abs(_num(v['Total Sales']) - sgRevenue) < 0.01; });   // A426: a new order checks the delivery instead
       if (sgSame.length) sgProblems.push({ rule: 'duplicateInvoice', ref: String(p.soNo), expected: 'a new amount', entered: Math.round(sgRevenue * 100) / 100,
         message: 'Invoice ' + sgSame.map(function (v) { return v['INV No']; }).join(', ') + ' already bills ' + p.customer + ' ' + sgRevenue.toFixed(2) + ' on ' + p.soNo + '.' });
+    }
+    /* A432 — the review of 20 Dec 2026 found 3 invoices (₱735,133.57) whose goods were costed at 0: no landed cost on the
+       stock row, so no COGS and a profit that reads high. An old-way line with no cost is now said before the save. */
+    if (!_o2New && _settingOn('zeroCostWarn')) {
+      var zc = [];
+      items.forEach(function (it, i) {
+        if (_kindOf(it) !== 'goods' || !(_num(it.qty) > 0)) return;
+        var zst = _ibIv ? _ibIv.steps[i] : null;
+        if (zst && zst.none) return;                      // not a stock item: nothing leaves stock, so no cost is owed
+        var zrow = zst ? zst.row : _findInventory(_normItemNo(it.itemNo), { itemId: it.itemId, description: it.itemName });
+        if (!(zrow && _num(zrow['Landed Cost/Unit']) > 0)) zc.push(String(it.itemName || it.itemNo || 'item'));
+      });
+      if (zc.length) sgProblems.push({ rule: 'zeroCost', ref: String(p.soNo || ''), kind: 'text', expected: 'a landed cost for every item',
+        entered: zc.join('; ') + ' at 0',
+        quick: 'No landed cost yet (the supplier is not paid or the cost is not entered); the cost follows.',
+        message: zc.join('; ') + (zc.length === 1 ? ' has' : ' have') + ' no landed cost yet (on the old way the cost comes in when the supplier ' +
+                 'is paid), so this invoice books no cost of goods for ' + (zc.length === 1 ? 'it' : 'them') +
+                 ' and its profit reads too high until it does. Save anyway, or fix the item\'s cost first.' });
     }
     sgProblems = sgProblems.concat(_o2Pre.problems);   // A426 — one dialog for every reason this save needs
     var sgBlock = _sgResolve(sgProblems, p, 'createInvoice', String(p.soNo || p.invNo || ''));
@@ -11475,6 +11534,12 @@ function markPaymentRequestPaid(p) {
       && String(d['Doc Type'] || '').trim().toLowerCase() === 'proof of payment';
   });
   if (!hasProof) return { success: false, message: 'Attach the proof of payment (Docs → Proof of Payment) before marking this paid.' };
+  /* A432 — the review of 20 Dec 2026: 19 of the 29 paid requests carry no payment reference and 20 no value date, so a
+     payment could not be found on the bank statement. The Mark Paid window always had both boxes; now both are needed. */
+  if (_settingOn('prPaidNeedsRef')) {
+    if (!String(p.paymentRef || '').trim()) return { success: false, message: 'Enter the payment reference (the bank reference, cheque number or cash voucher number) before marking this paid.' };
+    if (!_dateStr(p.valueDate)) return { success: false, message: 'Enter the value date (the day the bank or the cash actually paid it) before marking this paid.' };
+  }
 
   /* A222 — THIS IS THE MOMENT THE PESO BECOMES REAL, so it is the moment the bank's own figures are
    * captured. Until now this function copied PaymentRequests['Amount'] verbatim into Paid (PHP) and
@@ -16150,7 +16215,17 @@ var _FLOW_SETTING_DEFAULTS = {
   followUpPlanFrom: 'book', salesPlanTierFrom: 'book', soMarksQuoteWon: 'on', requireClientPick: 'on',
   /* A432 — the 20 Dec review. flowReadsSecured: 'on' = every read comes through the signed-in portal (Flask /flow/read);
      'off' = reads answer the bare /exec address again, as in 209 (the director's way back, no paste needed). */
-  flowReadsSecured: 'on'
+  flowReadsSecured: 'on',
+  /* A432 — the guards from the same review, each 'on' / 'off' so one can be switched off without a paste:
+     prPaidNeedsRef: marking a payment request paid needs its payment reference and value date.
+     soDeliveredReason: an old-way order set Delivered by hand, with no invoice and no delivered shipment, needs a reason.
+     itemNoUnique: a stock item cannot take an Item No another item already has (blank and N/A are not numbers).
+     zeroCostWarn: an old-way invoice line with no cost asks for a reason before it is saved.
+     o2cDirectorBillUnreceived: the director (only) may bill new-way goods not yet received, with a reason.
+     poNeedsPurpose: a purchase order names its sales order or says what it is for (stock, office use, ...).
+     rcvNeedsPO: a receiving with no purchase order needs a reason. */
+  prPaidNeedsRef: 'on', soDeliveredReason: 'on', itemNoUnique: 'on', zeroCostWarn: 'on', o2cDirectorBillUnreceived: 'on',
+  poNeedsPurpose: 'on', rcvNeedsPO: 'on'
 };
 function getFlowSettings() {
   var out = {};
@@ -25001,9 +25076,19 @@ function _o2cInvoicePre(p, items, so, isNew, ibIv, kindOf) {
     /* A429 (Neil, 14 Dec 2026) — goods not yet received are not billed without a delivery: no reason opens this.
        Goods already received may still be billed with no delivery record, for a typed reason (invoiceWithoutDelivery). */
     if (out.plan.beyond.length && !String(p.drNo || '').trim()) {
-      out.noDelivery = out.plan.beyond.map(function (x) {
+      var ndWhat = out.plan.beyond.map(function (x) {
         return x.estimated + ' × ' + x.name + ' ' + (x.estimated === 1 ? 'has' : 'have') + ' not been received for ' + p.soNo + (x.eUnit > 0 ? '' : ' (and no PO gives a cost)');
-      }).join('; ') + '. Goods not yet received cannot be invoiced without a delivery: receive them and record the delivery first.';
+      }).join('; ');
+      /* A432 — Neil, 20 Dec 2026: the director (only) may bill goods not received yet, with a written reason (Overrides →
+         Month check). They are costed at the PO price until they arrive, as a delivery beyond receipts is. */
+      if (String(p.actorRole || '').trim().toLowerCase() === 'director' && _settingOn('o2cDirectorBillUnreceived')) {
+        out.problems.push({ rule: 'unreceivedByDirector', ref: String(p.soNo), kind: 'text',
+          expected: 'goods received and delivered first', entered: out.plan.beyond.map(function (x) { return x.estimated + ' × ' + x.name; }).join('; ') + ' not received',
+          message: ndWhat + '. As the director you may bill them before they arrive (costed at the PO price until they do); say why.' });
+      } else {
+        out.noDelivery = ndWhat + '. Goods not yet received cannot be invoiced without a delivery: receive them and record the delivery first.' +
+          ' (Only the director may bill them before they arrive, with a reason.)';
+      }
     } else if (out.plan.beyond.length) {
       var b = out.plan.beyond;
       out.problems.push({ rule: 'beyondReceived', ref: String(p.soNo), kind: 'text',

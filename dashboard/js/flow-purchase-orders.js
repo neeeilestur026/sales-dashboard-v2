@@ -140,6 +140,19 @@ function poSyncCurrencyOptions(keep) {
   recalc();
 }
 
+/* A432 — the purpose box shows only while no sales order is loaded and a new PO is being made. */
+function poPurposeSync() {
+  const wrap = document.getElementById('poPurposeWrap'); if (!wrap) return;
+  const editing = !!document.getElementById('poNo').value, hasSO = !!document.getElementById('soNo').value;
+  wrap.hidden = editing || hasSO;
+  const other = document.getElementById('poPurposeOther');
+  if (other) other.hidden = document.getElementById('poPurpose').value !== 'other';
+}
+function poPurposeValue() {
+  const sel = (document.getElementById('poPurpose') || {}).value || '';
+  return sel === 'other' ? ((document.getElementById('poPurposeOther') || {}).value || '').trim() : sel;
+}
+
 function loadFromSO() {
   const no = document.getElementById('loadSO').value;
   const s = poSOs.find(x => String(x.soNo) === String(no));   // migrated SOs may have numeric ids
@@ -148,9 +161,11 @@ function loadFromSO() {
      now it also decides the currency, so the field is cleared and the rule re-applied. */
   if (!s) {
     if (!no) { document.getElementById('soNo').value = ''; poSyncCurrencyOptions(); }
+    poPurposeSync();
     return;
   }
   document.getElementById('soNo').value = s.soNo;
+  poPurposeSync();
   document.getElementById('itemRows').innerHTML = '';
   // A145: prefill supplier + currency + per-item FC price from the originating pricing request's sourcing
   // (matched via the SO's quotation number), so the buyer isn't re-typing every price from 0.
@@ -277,6 +292,12 @@ async function savePO() {
   const supplier = document.getElementById('supplier').value.trim();
   if (!supplier) { flowMsg('formMsg', 'Supplier is required.', false); return; }
   if (!items.length) { flowMsg('formMsg', 'Add at least one item.', false); return; }
+  /* A432 — no sales order: say what it is for (a new PO only; an edit keeps what it had) */
+  if (!document.getElementById('poNo').value && !document.getElementById('soNo').value && !poPurposeValue()) {
+    flowMsg('formMsg', 'This purchase order names no sales order. Choose what it is for.', false);
+    const sel = document.getElementById('poPurpose'); if (sel) sel.focus();
+    return;
+  }
   // A144: a foreign-currency PO with no exchange rate produces a ₱0 payable downstream. Require a rate.
   const cur = document.getElementById('currency').value;
   if (cur !== 'PHP' && !(poFxRate() > 0)) {
@@ -295,7 +316,8 @@ async function savePO() {
     // A222 - the peso total is now STORED on the order (it was computed, used and discarded), and
     // the basis records where the rate came from.
     fxBasis: (document.getElementById('fxBasis') || {}).value || '',
-    createdBy: poSession.name, items: JSON.stringify(items)
+    createdBy: poSession.name, items: JSON.stringify(items),
+    purpose: document.getElementById('soNo').value ? '' : poPurposeValue()   // A432
   };
   if (!editingNo) payload.clientRef = flowClientRef();     // idempotent create (safe retry)
   btn.disabled = true; btn.textContent = 'Saving...';
@@ -343,6 +365,9 @@ function resetForm() {
   document.getElementById('formTitle').textContent = 'New Purchase Order';
   document.getElementById('formMsg').style.display = 'none';
   poSyncCurrencyOptions('PHP');    // A224: back to a restock PO — the full list, and the note says so
+  const pp = document.getElementById('poPurpose'); if (pp) pp.value = '';   // A432
+  const po = document.getElementById('poPurposeOther'); if (po) po.value = '';
+  poPurposeSync();
   addRow();
 }
 
@@ -434,6 +459,7 @@ function editPO(no) {
   const fb = document.getElementById('fxBasis'); if (fb) fb.value = p.fxBasis || '';
   document.getElementById('date').value = flowDate(p.date);
   document.getElementById('formTitle').textContent = 'Edit ' + p.poNo;
+  poPurposeSync();   // A432 — an edit keeps what it had: no purpose box
   document.getElementById('itemRows').innerHTML = '';
   (p.items || []).forEach(addRow);
   if (!p.items || !p.items.length) addRow();

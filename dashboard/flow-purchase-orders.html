@@ -47,6 +47,16 @@
         <div><label>PO No <span style="font-weight:400;color: var(--text-muted);">(optional — auto if blank, e.g. PO-202607-001)</span></label><input type="text" id="poNoInput" placeholder="auto-generated"></div>
         <div><label>Load Sales Order <span style="font-weight:400;color: var(--text-muted);">(optional)</span></label><select id="loadSO" onchange="loadFromSO()"></select></div>
         <div><label>Source SO No</label><input type="text" id="soNo" readonly placeholder="— Restock (no SO) —"></div>
+        <!-- A432: a purchase order with no sales order says what it is for (FlowAPI 210 refuses it otherwise). -->
+        <div id="poPurposeWrap"><label for="poPurpose">What is it for? <span style="font-weight:400;color: var(--text-muted);">(no sales order)</span></label>
+          <select id="poPurpose" onchange="poPurposeSync()">
+            <option value="">Choose…</option>
+            <option>Restock (stock on hand)</option>
+            <option>Office or company use</option>
+            <option>Company tools or rental fleet</option>
+            <option value="other">Something else (type it)</option>
+          </select>
+          <input type="text" id="poPurposeOther" maxlength="120" placeholder="What is it for?" hidden style="margin-top:6px;"></div>
         <div><label for="supplier">Supplier *</label><input type="text" id="supplier" required list="poSupList" autocomplete="off" placeholder="Pick a supplier, or type a new one" onfocus="poSupOpen(this)" onclick="poSupOpen(this)"><datalist id="poSupList"></datalist></div>
         <!-- A224: the list is narrowed by the sales order's supplier type — international orders are
              raised in the supplier's own currency, local ones in pesos. #curNote says which rule is

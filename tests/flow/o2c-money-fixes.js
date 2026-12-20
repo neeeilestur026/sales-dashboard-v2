@@ -57,7 +57,7 @@ const pr = (store, no, poNo, amount, currency) => {
     'Currency': currency || 'PHP', 'Amount': amount, 'Amount (PHP) Est': currency && currency !== 'PHP' ? amount * 50 : amount });
   store.Documents.push({ 'Doc ID': 'DOC-' + no, 'Module': 'Payment Request', 'Ref No': no, 'Doc Type': 'proof of payment', 'File Name': no + '.pdf' });
 };
-const paid = (ctx, no, extra) => call(ctx, 'markPaymentRequestPaid', Object.assign({ prNo: no, valueDate: '2026-11-04' }, DIR, extra || {}));   // a bank transfer is the director's
+const paid = (ctx, no, extra) => call(ctx, 'markPaymentRequestPaid', Object.assign({ prNo: no, paymentRef: 'REF-TEST', valueDate: '2026-11-04' }, DIR, extra || {}));   // a bank transfer is the director's
 
 sec('F4 · Paid is decided in centavos');
 {

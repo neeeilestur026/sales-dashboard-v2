@@ -68,7 +68,10 @@ sec('0 · switched off: no new sheet is created');
   const ctx = load(undefined, store0);
   call(ctx, 'createReceiving', Object.assign({ poNo: 'PO-L', supplier: 'Pumps Inc', currency: 'PHP', date: '2026-11-10', confirmNoDocs: true, confirmUnpaid: true,
     items: JSON.stringify([{ itemNo: 'N/A', itemName: 'Hydraulic pump', qty: 6, price: 100, itemId: 'ITM-00001' }]) }, ACC));
-  const r = call(ctx, 'createInvoice', Object.assign({ customer: 'ACME', soNo: 'SO-L', date: '2026-11-20', confirmNoDocs: true, items: JSON.stringify(PUMP(2)) }, ACC));
+  let r = call(ctx, 'createInvoice', Object.assign({ customer: 'ACME', soNo: 'SO-L', date: '2026-11-20', confirmNoDocs: true, items: JSON.stringify(PUMP(2)) }, ACC));
+  // A432 — the pump is received but unpaid, so it has no landed cost yet: FlowAPI 210 says so first, with a one-tap answer
+  ok('a legacy invoice of goods with no cost yet is asked about first (A432), with a one-tap answer', !r.success && r.needsReason === 'zeroCost' && !!r.problems[0].quick, r);
+  r = call(ctx, 'createInvoice', Object.assign({ customer: 'ACME', soNo: 'SO-L', date: '2026-11-20', confirmNoDocs: true, items: JSON.stringify(PUMP(2)), overrideReason: r.problems[0].quick }, ACC));
   ok('a legacy receiving and invoice save as before', r.success, r);
   call(ctx, 'voidInvoice', Object.assign({ invNo: r.invNo, reason: 'Wrong quantity billed' }, ACC));
   ok('  and none of the A426 sheets exists afterwards', NEWSHEETS.every(n => store0[n] === undefined), NEWSHEETS.filter(n => store0[n] !== undefined));

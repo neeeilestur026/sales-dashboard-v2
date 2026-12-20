@@ -26,6 +26,12 @@ const FLOW_REASON_RULES = {
   reinvoice:          'This sales order is already invoiced',
   vatTypeMismatch:    'The VAT type differs from the sales order',
   unknownCustomer:    'The customer is not on the Clients list',
+  // A432 — the review of 20 Dec 2026 (FlowAPI 210)
+  deliveredByHand:      'Set Delivered with no invoice or delivered shipment',
+  zeroCost:             'An item has no cost (COGS 0)',
+  unreceivedByDirector: 'Billing goods not received yet (director)',
+  poNoPurpose:          'The purchase order names no sales order or purpose',
+  receivingNoPO:        'The receiving names no purchase order',
   bulkImport:         'Bulk import of payments',
   // A426 — the new way of recording orders (FlowAPI 205)
   futureDate:              'The date is in the future',
