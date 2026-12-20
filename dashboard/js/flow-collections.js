@@ -226,7 +226,7 @@ function colTab(which) {
 function colArOpen(i) {
   const a = colArShown[i]; if (!a) return;
   hxDetail('Receivable ' + a.arNo, hxListDL([
-    ['Invoice', flowEsc(a.invNo)], ['Sales order', flowEsc(a.soNo)], ['Customer', flowEsc(a.customer)],
+    ['Invoice', flowEsc(a.invNo)], ['Sales order', flowSoLink(a.soNo)], ['Customer', flowEsc(a.customer)],
     ['Amount', flowMoney(a.amountPHP, 'PHP')], ['Collected', flowMoney(a.collectedPHP, 'PHP')], ['Outstanding', flowMoney(a.outstanding, 'PHP')],
     ['Status', flowEsc(a.status)], ['Due date', a.dueDate ? flowDate(a.dueDate) : ''], ['Notes', flowEsc(a.notes)]
   ]), [{ label: 'Open in AR aging', primary: true, run: () => { location.href = 'flow-ar-aging.html'; } }]);
@@ -234,7 +234,7 @@ function colArOpen(i) {
 function colLedOpen(i) {
   const r = colLedShown[i]; if (!r) return;
   hxDetail('Collection ' + r.collectionNo, hxListDL([
-    ['Date', flowDate(r.date)], ['Receivable', flowEsc(r.arNo)], ['Invoice', flowEsc(r.invNo)], ['Sales order', flowEsc(r.soNo)],
+    ['Date', flowDate(r.date)], ['Receivable', flowEsc(r.arNo)], ['Invoice', flowEsc(r.invNo)], ['Sales order', flowSoLink(r.soNo)],
     ['Customer', flowEsc(r.customer)], ['Amount', flowMoney(r.amount, 'PHP')], ['Method', flowEsc(r.method)],
     ['Reference', flowEsc(r.reference)], ['Notes', flowEsc(r.notes)]
   ]), [colCanVoid ? { label: 'Void', danger: true, run: () => voidCollectionAction(String(r.collectionNo)) } : null]);

@@ -76,6 +76,10 @@ function render() {
   const monthLabel = m ? new Date(2000, parseInt(m, 10) - 1, 1).toLocaleString('en-US', { month: 'long' }) + ' ' : '';
   document.getElementById('reportMeta').textContent =
     `Period: ${monthLabel}${y} · Prepared ${new Date().toLocaleString('en-US')} · ${_e(asSession.name)}`;
+  /* A432 — review 5.10: where the figures come from, and what the period mixes */
+  const src = document.getElementById('asSrc');
+  if (src) src.innerHTML = '<b>Source</b> the portal\'s own records dated in ' + _e(monthLabel + y) + ': invoices (sales and cost of goods), the Expenses list, receiving, payables, receivables and collections. ' +
+    'Not the general ledger, which only holds what the portal posted from June 2026. Months before the portal are imported records (the sales-order cost sheets, the old expense and collection lists), so a full-year figure mixes the two.';
 
   // ── Period-filtered datasets ──
   const invs = asData.invs.filter(r => _inPeriod(r.date));
@@ -142,7 +146,7 @@ function render() {
 
     <div class="as-grid2">
       <div class="as-sect">
-        <div class="as-sect-title" onclick="asToggle(this)"><span>Profit Report (P&amp;L)</span>
+        <div class="as-sect-title" role="button" tabindex="0" aria-expanded="true" onclick="asToggle(this)" onkeydown="asKey(event, this)"><span>Profit Report (P&amp;L)</span>
           <span class="as-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></div>
         <div class="as-sect-body">
         <table class="as-pl"><tbody>
@@ -156,7 +160,7 @@ function render() {
         </div>
       </div>
       <div class="as-sect">
-        <div class="as-sect-title" onclick="asToggle(this)"><span>Costs &amp; Expenses</span>
+        <div class="as-sect-title" role="button" tabindex="0" aria-expanded="true" onclick="asToggle(this)" onkeydown="asKey(event, this)"><span>Costs &amp; Expenses</span>
           <span class="as-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span></div>
         <div class="as-sect-body">
         <table class="as-pl"><tbody>
@@ -218,8 +222,9 @@ function _tbl(title, headers, numCols, rows, totals) {
     : `<tr><td colspan="${headers.length}" class="dr-empty">None in this period.</td></tr>`;
   const foot = (rows.length && totals)
     ? `<tr class="bold">${totals.map((t, i) => `<td${isNum(i) ? ' class="num"' : ''}>${t == null ? '' : t}</td>`).join('')}</tr>` : '';
-  return `<div class="as-sect">
-    <div class="as-sect-title" onclick="asToggle(this)">
+  const open = asOpen.has(title);   // A432 — review 4.6.4: 69 screens long when every table was open; now folded, one tap each
+  return `<div class="as-sect${open ? '' : ' collapsed'}" data-t="${_e(title)}">
+    <div class="as-sect-title" role="button" tabindex="0" aria-expanded="${open}" onclick="asToggle(this)" onkeydown="asKey(event, this)">
       <span>${title} <span class="pill">${rows.length}</span></span>
       <span class="as-chevron"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
     </div>
@@ -227,7 +232,14 @@ function _tbl(title, headers, numCols, rows, totals) {
 }
 
 // Collapse/expand a report section by clicking its title.
+const asOpen = new Set();
 function asToggle(titleEl) {
   const sect = titleEl.closest('.as-sect');
-  if (sect) sect.classList.toggle('collapsed');
+  if (!sect) return;
+  sect.classList.toggle('collapsed');
+  const open = !sect.classList.contains('collapsed');
+  if (titleEl.hasAttribute('aria-expanded')) titleEl.setAttribute('aria-expanded', String(open));
+  const t = sect.getAttribute('data-t');
+  if (t) { if (open) asOpen.add(t); else asOpen.delete(t); }
 }
+function asKey(ev, el) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); asToggle(el); } }

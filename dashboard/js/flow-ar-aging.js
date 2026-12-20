@@ -413,7 +413,7 @@ function arDetailHtml(r) {
   const over = arOverCollected(r);
   const mayEdit = !(typeof _flowViewerOnly !== 'undefined' && _flowViewerOnly);
   return `<div data-ar-edit="${flowEsc(r.arNo)}">` + hxListDL([
-    ['Invoice', flowEsc(r.invNo)], ['Sales order', flowEsc(r.soNo)], ['Customer', flowEsc(r.customer) + arFollowUpChip(r.followUp)],
+    ['Invoice', flowEsc(r.invNo)], ['Sales order', flowSoLink(r.soNo)], ['Customer', flowEsc(r.customer) + arFollowUpChip(r.followUp)],
     ['Amount', flowMoney(r.amountPHP, 'PHP')],
     ['Collected', flowMoney(r.collectedPHP, 'PHP') + (over > 0.005 ? ` <span class="lv-warn">over by ${flowMoney(over, 'PHP')}</span>` : '')],
     ['Outstanding', flowMoney(r.outstanding, 'PHP')], ['Status', flowEsc(r.status)],

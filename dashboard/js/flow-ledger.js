@@ -43,7 +43,23 @@ async function loadTrialBalance() {
 async function loadJournal() {
   try { const res = await fetchFlow('getJournal'); glJournal = (res && res.data) || []; }
   catch (e) { glJournal = []; }
+  glCoverage();
   renderJournal();
+}
+
+/* A432 — review 5.10 (Neil, 20 Dec 2026: this is the official ledger, Books is switched off): say what this ledger covers.
+   The journal only starts when the portal began posting (June 2026); a report that reaches further back mixes in migrated
+   history, so the dates are worked out from the lines themselves, never assumed. */
+function glCoverage() {
+  const el = document.getElementById('glCover');
+  if (!el) return;
+  const days = glJournal.map(l => String(l.date || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const entries = new Set(glJournal.map(l => String(l.entryNo || ''))).size;
+  const books = glSession && glSession.role === 'admin' ? ' The Books engine is switched off and not used (<a href="books.html">Books</a>).' : ' The Books engine is switched off and not used.';
+  el.innerHTML = days.length
+    ? 'Covers ' + flowDate(days[0]) + ' to ' + flowDate(days[days.length - 1]) + ' · ' + glJournal.length + ' lines in ' + entries + ' entries. ' +
+      'Anything dated before ' + flowDate(days[0]) + ' is migrated history and is not in this ledger.' + books
+    : 'No journal lines yet.' + books;
 }
 
 function renderJournal() {

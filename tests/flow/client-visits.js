@@ -300,7 +300,7 @@ function fakeForm(date, stops, no) {
     ok('  the director and management: Client visits, then the weekly itineraries as "Older itineraries" (A407), in both looks',
        ['director', 'management'].every(r => JSON.stringify(older(r)) === JSON.stringify(['client-visits.html:Client visits', 'management-itinerary.html:Older itineraries'])) &&
        (A.match(/Client Visits<\/a>   <!-- A369 -->\s*<a href="management-itinerary\.html" class="\$\{activePage === 'management-itinerary' \? 'active' : ''\}">Older Itineraries<\/a>/g) || []).length === 2 && !/Weekly Itineraries</.test(A));
-    ok('  accounting: under Pay, after the travel allowance', JSON.stringify(ctx.__N.accounting.filter(s => s[0] === 'Pay')[0][2]).indexOf('"flow-travel.html","Travel allowance"],["client-visits.html"') >= 0);
+    ok('  accounting: under Team, before the travel allowance (A432 regroup)', JSON.stringify(ctx.__N.accounting.filter(s => s[0] === 'Team')[0][2]).indexOf('["client-visits.html","Client visits"],["flow-travel.html","Travel allowance"]') >= 0);
     ok('the classic navbar carries it for the four roles', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 4);
     const bell = A.slice(A.indexOf('A369 — client visits, the new itinerary: the director sees'), A.indexOf('A209 — for a role commissions'));
     ok('the bell: a rep is no longer told about a weekly itinerary sent back (A407)', !/weekly-itinerary\.html/.test(A) && !/getWeeklyItineraries', \{ user: session\.name \}/.test(A));

@@ -28,6 +28,7 @@ async function loadAll() {
       journal: (journal && journal.data) || [],
     };
     buildModels();
+    accPeriodBuild();   // A432
     render();
   } catch (e) {
     c.innerHTML = `<p style="color:var(--hx-red);">${flowEsc(e.message)}</p>`;
@@ -70,25 +71,59 @@ function buildModels() {
   });
 }
 
+/* A432 — review 4.6.4 / 5.10: a period (the sales order's date; this year first, "All years" one pick away), 25 orders
+   a page, and one line saying where the figures come from and what they cover. The figures above follow the period,
+   not the search box. */
+function accPeriodBuild() {
+  const ySel = document.getElementById('accYear');
+  if (!ySel) return;
+  const years = Array.from(new Set(accModels.map(m => String(flowDate(m.so.date) || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort().reverse();
+  const now = String(new Date().getFullYear()), keep = ySel.dataset.built ? ySel.value : (years.indexOf(now) >= 0 ? now : '');
+  ySel.innerHTML = '<option value="">All years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+  ySel.value = keep; ySel.dataset.built = '1';
+}
+function accInPeriod(m) {
+  const y = (document.getElementById('accYear') || {}).value || '', mo = (document.getElementById('accMonth') || {}).value || '';
+  const d = String(flowDate(m.so.date) || '');
+  if (y && d.slice(0, 4) !== y) return false;
+  if (mo && d.slice(5, 7) !== mo) return false;
+  return true;
+}
+function accPeriodChange() { if (typeof hxPageReset === 'function') hxPageReset('accSO'); render(); }
+function accPeriodLabel() {
+  const y = (document.getElementById('accYear') || {}).value || '', mo = (document.getElementById('accMonth') || {}).value || '';
+  const mName = mo ? new Date(2000, parseInt(mo, 10) - 1, 1).toLocaleString('en-US', { month: 'long' }) + ' ' : '';
+  return y ? mName + y : (mo ? mName.trim() + ', every year' : 'every year');
+}
+
+let accLastQ = '';
 function render() {
   const q = (document.getElementById('search').value || '').toLowerCase();
-  const models = accModels.filter(m => {
+  if (q !== accLastQ) { accLastQ = q; if (typeof hxPageReset === 'function') hxPageReset('accSO'); }   // a new search starts on page 1
+  const inPeriod = accModels.filter(accInPeriod);
+  const models = inPeriod.filter(m => {
     if (!q) return true;
     const hay = [m.so.soNo, m.so.customer, m.so.quotationNo,
                  ...m.procurement.map(x => x.po.poNo)].join(' ').toLowerCase();
     return hay.includes(q);
   });
 
-  // KPI strip (over all SOs, not the filtered view)
-  document.getElementById('kpiCount').textContent = accModels.length;
-  document.getElementById('kpiSales').textContent = flowMoney(accModels.reduce((s, m) => s + m.totalSales, 0), 'PHP');
-  document.getElementById('kpiCogs').textContent = flowMoney(accModels.reduce((s, m) => s + m.totalCOGS, 0), 'PHP');
-  document.getElementById('kpiGp').textContent = flowMoney(accModels.reduce((s, m) => s + m.grossProfit, 0), 'PHP');
-  document.getElementById('kpiAp').textContent = flowMoney(accModels.reduce((s, m) => s + m.apOutstanding, 0), 'PHP');
+  // KPI strip: the orders of the period (not narrowed by the search box)
+  document.getElementById('kpiCount').textContent = inPeriod.length;
+  const kd = document.getElementById('kpiCount').nextElementSibling; if (kd) kd.textContent = 'in ' + accPeriodLabel();   // it said "this year" over every year
+  document.getElementById('kpiSales').textContent = flowMoney(inPeriod.reduce((s, m) => s + m.totalSales, 0), 'PHP');
+  document.getElementById('kpiCogs').textContent = flowMoney(inPeriod.reduce((s, m) => s + m.totalCOGS, 0), 'PHP');
+  document.getElementById('kpiGp').textContent = flowMoney(inPeriod.reduce((s, m) => s + m.grossProfit, 0), 'PHP');
+  document.getElementById('kpiAp').textContent = flowMoney(inPeriod.reduce((s, m) => s + m.apOutstanding, 0), 'PHP');
+  const src = document.getElementById('accSrc');
+  if (src) src.innerHTML = '<b>Source</b> the sales orders dated in ' + flowEsc(accPeriodLabel()) + ' (' + inPeriod.length + '), with their quotations, purchase orders, payables, receiving, invoices and journal lines. ' +
+    'Sales and cost of goods are what the invoices of those orders say. Orders from before the portal were imported from the sales-order cost sheets.';
 
   const c = document.getElementById('container');
-  if (!models.length) { c.innerHTML = '<p class="acc-muted">No sales orders.</p>'; return; }
-  c.innerHTML = models.map(soCard).join('');
+  if (!models.length) { c.innerHTML = '<p class="acc-muted">No sales orders' + (q ? ' match the search' : '') + ' in ' + flowEsc(accPeriodLabel()) + '.</p>'; return; }
+  if (typeof hxPage !== 'function') { c.innerHTML = models.map(soCard).join(''); return; }
+  const pg = hxPage('accSO', models, 'render');
+  c.innerHTML = pg.rows.map(soCard).join('') + pg.pager;
 }
 
 function soCard(m) {

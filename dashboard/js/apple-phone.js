@@ -68,9 +68,9 @@
   /* the four sections on the bar, per role: [the LEDGER_NAV section, the tab's own label] (Neil, 27 Oct 2026) */
   var TABS = {
     sales: [['Quote', 'Quotes'], ['Clients'], ['Daily report', 'Report']],   // A407 — the daily report is one link now
-    admin: [['Sell'], ['Buy & pay'], ['Stock']],
-    accounting: [['Collect'], ['Pay'], ['Books']],
-    management: [['Approvals'], ['Sell'], ['Money']],
+    admin: [['Sell'], ['Buy'], ['Stock']],   // A432 — the regrouped menus (review 4.5); the tab keeps the word people know
+    accounting: [['Collect'], ['Buy', 'Pay'], ['Books']],
+    management: [['Approvals'], ['Sell'], ['Collect', 'Money']],
     director: [['Quotes'], ['Payables'], ['Team']],
     leadgen: [['Report'], ['Quotes']],
     hr: [['People'], ['Work']],

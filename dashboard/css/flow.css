@@ -389,3 +389,29 @@ th.hx-l-act,td.hx-l-act{width:1%;text-align:right;white-space:nowrap}
 .flow-msg-x::before { content: "\00D7"; font: 400 20px/1 var(--hx-text); }
 .flow-msg-x:hover { opacity: 1; background: var(--hx-inset); }
 .flow-msg-x:focus-visible { outline: 2px solid var(--hx-cyan); outline-offset: 1px; }
+/* A432 — the General ledger says it is the official one and what period it covers (js/flow-ledger.js glCoverage) */
+.gl-cover { margin-top: .35rem; font-size: .8rem; color: var(--hx-ink-2); max-width: 70ch; }
+.gl-cover:empty { display: none; }
+/* A432 — accounting-summary.html: its detail tables start folded; the titles answer the keyboard; paper shows them all */
+.as-sect-title { cursor: pointer; }
+.as-sect-title:focus-visible { outline: 2px solid var(--hx-cyan); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .as-chevron { transition: none; } }
+@media print { .report-body .as-sect.collapsed .as-sect-body { display: block; } .report-body .as-chevron { display: none; } }
+/* A432 — a sales order line typed by hand, not picked from the item list (js/flow-sales-orders.js soLineMark) */
+.so-unlinked { margin-top: .25rem; font-size: .74rem; line-height: 1.35; color: var(--hx-warn); }
+/* A432 — a sales order number that opens the order sheet (js/flow-api.js flowSoLink) */
+a.so-link { color: var(--hx-navy-text); font-weight: 600; text-decoration: none; border-bottom: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
+a.so-link:hover { border-bottom-color: currentColor; }
+a.so-link:focus-visible { outline: 2px solid var(--hx-cyan); outline-offset: 2px; border-radius: 3px; }
+/* A432 — review 4.7: the order sheet never scrolls sideways. Its tables stack (label left, figure right) whenever the
+   sheet itself is narrow — a tablet, a narrow window, the director's Order recording column — not only on a phone. */
+#o2cSheet { container-type: inline-size; }
+@container (max-width: 760px) {
+  .flow-table.o2c-stack thead { display: none; }
+  .flow-table.o2c-stack, .flow-table.o2c-stack tbody, .flow-table.o2c-stack tr { display: block; width: auto; min-width: 0; }
+  .flow-table.o2c-stack tr { padding: .6rem 0; border-bottom: 1px solid var(--hx-hair); }
+  .flow-table.o2c-stack td { display: block; border: 0; padding: .12rem 0; text-align: left; white-space: normal; }
+  .flow-table.o2c-stack td[data-l] { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; text-align: right; }
+  .flow-table.o2c-stack td[data-l]::before { content: attr(data-l); color: var(--hx-ink-3); font-weight: 500; text-align: left; }
+  .flow-table.o2c-stack td:empty { display: none; }
+}

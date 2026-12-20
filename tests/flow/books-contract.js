@@ -56,7 +56,10 @@ ok('the switch explains each mode before changing it', /hxConfirm\('Switch the b
 
 console.log('\n4 · the navbar');
 const A = read('js/auth.js');
-eq('four "Books" links (admin, accounting, management, director)', (A.match(/href="books\.html"/g) || []).length, 4);
+/* A432 — Neil, 20 Dec 2026: the General ledger is the official one; Books (the switched-off engine) leaves every menu, in both looks.
+   The page still opens by its address and says it is switched off. */
+eq('no "Books" link left in the classic navbar (A432)', (A.match(/href="books\.html"/g) || []).length, 0);
+eq('  nor in the Apple side menu', (read('js/ledger-nav.js').match(/'books\.html'/g) || []).length, 0);
 
 console.log('\n5 · the forms that feed the books');
 const INV = read('js/flow-invoices.js'), AR = read('js/flow-ar-aging.js'), PR = read('js/flow-pr-actions.js'), EX = read('js/flow-expenses.js'), RC = read('js/flow-receiving.js');

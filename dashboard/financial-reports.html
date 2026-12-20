@@ -61,6 +61,7 @@
             <h1>Financial reports</h1>
             <p>Invoiced sales, expenses, cost of goods and collections, from the process flow. Nothing here can be edited.
               <span class="fr-undated" id="frUndated" style="display:none;"></span></p>
+            <p class="hx-src"><b>Source</b> the invoices (by invoice date), the Expenses list, receivables and collections; the year you pick sets the period, the rolling views (last 30 days, last 12 weeks) ignore it. Not the general ledger, which only starts in June 2026; months before the portal are imported records.</p>   <!-- A432 — review 5.10 -->
           </div>
           <div class="hx-actions">
             <label class="fr-year-label" for="frYear">Year</label>
@@ -179,6 +180,7 @@
 
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/hx-tabs.js"></script>   <!-- A432 — the pages of one job as tabs -->
   <script src="js/ledger-nav.js"></script>
   <script src="js/flow-api.js"></script>
   <script src="js/financial-reports.js"></script>

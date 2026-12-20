@@ -288,9 +288,31 @@ function collectItems() {
   return items;
 }
 
+/* A432 — review 4.7: the supplier comes from the Suppliers list. The list's own spelling wins when the typed one differs
+   only in capitals, spaces, dots or commas; a name not on it is added in one step (its bank details and TIN completed on
+   the Suppliers page), or the person goes back and picks. An edit that keeps the PO's supplier is never asked; if the
+   list could not be read nothing is checked, as before. */
+let poSupMaster = null;
+let poEditSupplier = '';
+function poSupFold(v) { return String(v || '').toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim(); }
+async function poSupplierFromList(name, editing) {
+  if (!Array.isArray(poSupMaster) || !name) return name;
+  if (editing && poSupFold(name) === poSupFold(poEditSupplier)) return name;
+  const hit = poSupMaster.find(n => poSupFold(n) === poSupFold(name));
+  if (hit) return hit;
+  const add = await flowConfirm('\u201c' + name + '\u201d is not on the Suppliers list, so its bank details and TIN are not on record.\n\n' +
+    'Add it to the Suppliers list and save the purchase order? Complete its bank details on the Suppliers page afterwards.',
+    { title: 'Supplier not on the list', ok: 'Add and save', cancel: 'Pick from the list' });
+  if (!add) return null;
+  const sv = await postFlow('saveSupplier', { supplier: name });
+  if (!sv || !sv.success) throw new Error((sv && sv.message) || 'Could not add the supplier.');
+  poSupMaster.push(name);
+  return name;
+}
+
 async function savePO() {
   const items = collectItems();
-  const supplier = document.getElementById('supplier').value.trim();
+  let supplier = document.getElementById('supplier').value.trim();
   if (!supplier) { flowMsg('formMsg', 'Supplier is required.', false); return; }
   if (!items.length) { flowMsg('formMsg', 'Add at least one item.', false); return; }
   /* A432 — no sales order: say what it is for (a new PO only; an edit keeps what it had) */
@@ -323,6 +345,9 @@ async function savePO() {
   if (!editingNo) payload.clientRef = flowClientRef();     // idempotent create (safe retry)
   btn.disabled = true; btn.textContent = 'Saving...';
   try {
+    const picked = await poSupplierFromList(supplier, !!editingNo);   // A432
+    if (picked === null) { flowMsg('formMsg', 'Not saved. Pick the supplier from the list.', false); document.getElementById('supplier').focus(); return; }
+    if (picked !== supplier) { supplier = picked; payload.supplier = picked; document.getElementById('supplier').value = picked; }
     const action = editingNo ? 'updatePurchaseOrder' : 'createPurchaseOrder';
     let res = await postFlow(action, payload);
     // A325 — the server asks before re-pricing a PO that payment requests stand on, or saving an odd
@@ -389,7 +414,7 @@ async function loadPOs() {
     const stOf = p => p.status || 'Draft';
     const rcBadge = p => (!poReceived[String(p.poNo)] && (stOf(p) === 'Approved' || stOf(p) === 'Sent'))
       ? ` <span class="flow-badge" style="background:var(--hx-warn-line);color:var(--hx-warn);" title="Approved but no materials receiving recorded yet">not received</span>` : '';
-    const soCell = p => p.soNo ? flowEsc(p.soNo) : '<span class="flow-badge b-pending" title="Purchase order without a sales order — for restocking stock">Restock</span>';
+    const soCell = p => p.soNo ? flowSoLink(p.soNo) : '<span class="flow-badge b-pending" title="Purchase order without a sales order — for restocking stock">Restock</span>';
     const noteLine = p => (stOf(p) === 'Rejected' && p.approvalNote) ? `<div style="font-size:0.72rem;color:var(--hx-red);margin-top:0.2rem;">✕ ${flowEsc(p.approvalNote)}</div>` : '';
     const isMgmt = ['management', 'director'].indexOf(poSession.role) >= 0;
     hxList('listContainer', {
@@ -468,6 +493,7 @@ function editPO(no) {
   const pn = document.getElementById('poNoInput'); if (pn) { pn.value = p.poNo; pn.readOnly = true; } // PK — not renamable when editing
   document.getElementById('soNo').value = p.soNo || '';
   document.getElementById('supplier').value = p.supplier;
+  poEditSupplier = p.supplier || '';   // A432 — keeping it is never asked
   // A224: soNo is set, so the list can narrow before the stored currency is restored. Passing it as
   // `keep` means an existing order that predates the rule still shows its own currency rather than
   // silently becoming a different one — the save is where the disagreement is raised, and named.
@@ -571,7 +597,7 @@ async function poSupLoad() {
   const dl = document.getElementById('poSupList');
   if (!dl) return;
   let names = [];
-  try { const r = await fetchFlow('getSuppliers', {}, { noStore: true }); names = ((r && r.data) || []).map(x => x.supplier); } catch (e) { /* the POs' names still come */ }
+  try { const r = await fetchFlow('getSuppliers', {}, { noStore: true }); names = ((r && r.data) || []).map(x => x.supplier); poSupMaster = names.filter(Boolean).slice(); } catch (e) { /* the POs' names still come */ }
   names = names.concat(poList.map(p => p.supplier));
   const seen = {}, out = [];
   names.forEach(n => {

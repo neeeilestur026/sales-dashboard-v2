@@ -34,7 +34,7 @@ ok('body.dh (every report rule hangs off it), theme.js first', /<body class="dh 
 ok('both report sections are there and hidden until the role is known', /<section class="dh-glass dh-sr" id="proof" hidden>\s*<div class="dh-head sr-head" id="srHead"><\/div>\s*<div class="sr-body" id="srBody">/.test(H) &&
    /<section class="dh-glass dh-sr dh-tr" id="myReport" hidden>\s*<div class="dh-head sr-head" data-tr="head"><\/div>\s*<div class="sr-body" data-tr="body">/.test(H));
 eq('the scripts the reports need, in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]),
-   ['theme.js', 'api.js', 'auth.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'my-daily-report.js']);
+   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'my-daily-report.js']);   // A432 — the Daily reports tabs
 ok('no inline script or style', !/<script>/.test(H) && !/style="/.test(H) && !/<style/.test(H));
 const DH = read('director-home.html'), DCSS = read('css/director-home.css'), RCSS = read('css/daily-report.css');
 ok('A392: the director\'s dashboard no longer carries the reports, nor their sheet; the rules live only in daily-report.css', !/daily-report\.css/.test(DH) &&
@@ -146,7 +146,9 @@ function world(role, version) {
   const navFor = (role) => { const c = {}; vm.createContext(c); vm.runInContext(NAV + ';this.__l = LEDGER_NAV;', c); return JSON.stringify(c.__l[role] || []); };
   eq('the Apple sidebar links it for the four roles, and nobody else', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(r => /my-daily-report\.html/.test(navFor(r))),
      ['admin', 'accounting', 'sales', 'leadgen']);
-  ok('  the other roles\' old reports stay linked; a rep\'s (report.html) is retired (A407)', ['accounting-daily-report.html', 'admin-daily-report.html', 'leadgen-daily-report.html'].every(f => NAV.includes("'" + f + "'")) && !NAV.includes("'report.html'"));
+  /* A432 — accounting's and admin's old reports are tabs of "Daily reports" now (js/hx-tabs.js), lead gen's stays in its menu */
+  const TABS = read('js/hx-tabs.js');
+  ok('  the other roles\' old reports stay linked; a rep\'s (report.html) is retired (A407)', NAV.includes("'leadgen-daily-report.html'") && ["['accounting-daily-report.html', 'My daily report', ['accounting']]", "['admin-daily-report.html', 'My daily report', ['admin']]"].every(t => TABS.includes(t)) && !NAV.includes("'report.html'"));
   ok('  a rep\'s Apple sidebar: one "Daily report" section straight to it', /\['Daily report', 'clip', 'my-daily-report\.html'\]/.test(NAV) && !/my-reports\.html/.test(NAV));
 
   console.log(FAIL ? `\nFAIL — ${FAIL} of ${N}\n` : `\nall ${N} passed\n`);

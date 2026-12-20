@@ -85,7 +85,7 @@ function renderShipments() {
     const id = JSON.stringify(String(s.shipmentId)).replace(/"/g, '&quot;');
     return `<tr class="hx-l-row" tabindex="0" onclick="shOpen(${id})" onkeydown="if(event.key==='Enter'){shOpen(${id})}">
       <td><b>${flowEsc(s.shipmentId)}</b> ${shKindBadge(s.supplierKind)}${shO2c && s.orderWay === 'new' ? o2cShipSummary(s) : ''}</td>
-      <td>${flowEsc(s.soNo || '—')}${shO2c && s.orderWay === 'new' ? o2cWayTag('new') : ''}</td>
+      <td>${flowSoLink(s.soNo)}${shO2c && s.orderWay === 'new' ? o2cWayTag('new') : ''}</td>
       <td>${flowEsc(s.customer || '—')}</td>
       <td>${shO2c && s.statusComputed ? o2cShipStatus(s) : `<span class="flow-badge b-open">${flowEsc(s.status || 'Pending')}</span>`}</td>
       <td class="hx-l-nophone"><span class="sh-prog"><span class="sh-bar"><span style="width:${pct}%;"></span></span><span style="font-size:0.74rem;color:var(--hx-ink-3);">${p.done}/${p.total}</span></span></td>

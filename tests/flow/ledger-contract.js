@@ -131,7 +131,8 @@ const IN = PAGES.filter(f => !EXCLUDED.includes(f) && !f.startsWith('migrate-'))
     const links = head.match(/<link rel="stylesheet" href="[^"]+">/g) || [];
     // A344 — css/apple.css (the Apple look, inert unless html[data-look="apple"]) follows ledger.css, and nothing else does
     if (links.slice(-2).join('|') !== '<link rel="stylesheet" href="css/ledger.css">|<link rel="stylesheet" href="css/apple.css">') bad.last.push(f);
-    if (!/<script src="js\/auth\.js"><\/script>\s*<script src="js\/ledger-nav\.js"><\/script>/.test(h) || (h.match(/js\/ledger-nav\.js/g) || []).length !== 1) bad.nav.push(f);
+    // A432 — the joined pages load js/hx-tabs.js between the two (ledger-nav.js asks it which menu entry to light up)
+    if (!/<script src="js\/auth\.js"><\/script>\s*(<script src="js\/hx-tabs\.js"><\/script>[^\n]*\s*)?<script src="js\/ledger-nav\.js"><\/script>/.test(h) || (h.match(/js\/ledger-nav\.js/g) || []).length !== 1) bad.nav.push(f);
   });
   PAGES.filter(f => !IN.includes(f)).forEach(f => { if (/ledger\.css|ledger-nav\.js/.test(read(f))) bad.excluded.push(f); });
   PAGES.forEach(f => { if (/js\/ledger\.js/.test(read(f))) bad.direct.push(f); });
@@ -214,7 +215,7 @@ function runTheme(o) {
 
 /* ── 5 · the navbars ───────────────────────────────────────────────────────────────────────── */
 sec('5 · the navbars, computed live from auth.js');
-const AUTH = read('js/auth.js'), NAV = read('js/ledger-nav.js'), FAPI = read('js/flow-api.js'), API = read('js/api.js');
+const AUTH = read('js/auth.js'), NAV = read('js/ledger-nav.js'), FAPI = read('js/flow-api.js'), API = read('js/api.js'), TABS = read('js/hx-tabs.js');
 const HOOK = "  if (window.hxSkinOn && typeof ledgerNavbar === 'function' && ledgerNavbar(nav, session, initials)) return;   // A336, the Ledger look\n";
 const ITEM = "${typeof hxSkinNavItem === 'function' ? hxSkinNavItem() : ''}";
 const AUTH_BEFORE = AUTH.replace(HOOK, '').replace(ITEM, '');
@@ -238,7 +239,7 @@ function navbar(src, role, o) {
   vm.runInContext(API, ctx);
   try { vm.runInContext(FAPI, ctx); } catch (e) {}
   vm.runInContext(src, ctx);
-  if (o.nav !== false) vm.runInContext(NAV, ctx);
+  if (o.nav !== false) { vm.runInContext(TABS, ctx); vm.runInContext(NAV, ctx); }   // A432 — as the pages load them
   vm.runInContext('renderNavbar("zz-none")', ctx);
   return { html: el.innerHTML, ctx };
 }
@@ -247,10 +248,10 @@ const hrefs = (html) => [...new Set((html.match(/href="([a-z0-9-]+\.html)"/g) ||
    admitted by its page's own require* guard (checked below), so no role is offered a page it could
    not open before. */
 const HOME_EXTRA = {
-  admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html', 'hr-dtr.html'],   // A422 — daily time records
+  admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html', 'hr-dtr.html', 'order-recording.html'],   // A422 — daily time records · A432 order recording (review 4.5 Setup)
   director: ['flow-purchase-orders.html', 'hr-dtr.html'],
-  accounting: ['accounting-billing.html'],
-  management: ['management-sales-orders.html', 'hr-dtr.html'],
+  accounting: ['accounting-billing.html', 'order-recording.html'],
+  management: ['management-sales-orders.html', 'hr-dtr.html', 'order-recording.html'],
   sales: [], marketing: [], leadgen: [],
   hr: ['hr-accreditations.html', 'hr-campaigns.html', 'hr-content-calendar.html', 'hr-grievances.html', 'hr-reviews.html', 'hr-training.html', 'hr-dtr.html']
 };
@@ -285,9 +286,16 @@ function guardAdmits(page, role) {
     const classic = hrefs(navbar(AUTH_BEFORE, role, { nav: false }).html);
     const r = navbar(AUTH, role, { on: true });
     const pages = vm.runInContext('ledgerPages(' + JSON.stringify(role) + ').map(p => p.href)', r.ctx);
-    classic.forEach(h => { if (!pages.includes(h)) missing.push(role + ': ' + h); });
+    /* A432 — a page joined to another as a tab (js/hx-tabs.js) leaves the menu: it counts as kept when its strip, for this
+       role, holds a page that IS in the menu (one click away, and that entry lights up on it — checked below). */
+    const viaTab = (h) => { const g = vm.runInContext('hxTabsFor(' + JSON.stringify(h) + ', ' + JSON.stringify(role) + ')', r.ctx); return !!(g && g.tabs.some(t => pages.includes(t[0]))); };
+    classic.forEach(h => { if (!pages.includes(h) && !viaTab(h)) missing.push(role + ': ' + h); });
+    classic.filter(h => !pages.includes(h) && viaTab(h)).forEach(h => {
+      const html = navbar(AUTH, role, { on: true, page: h }).html, n = (html.match(/aria-current="page"/g) || []).length;
+      if (n < 1 || n > 2) current.push(role + ' (tab): ' + h + ' marked ' + n);
+    });
     pages.forEach(h => { if (!classic.includes(h) && !HOME_EXTRA[role].includes(h)) extra.push(role + ': ' + h); });
-    HOME_EXTRA[role].forEach(h => { if (!pages.includes(h)) missing.push(role + ' (home): ' + h); if (guardAdmits(h, role) !== true) shut.push(role + ': ' + h); });
+    HOME_EXTRA[role].forEach(h => { if (!pages.includes(h) && !viaTab(h)) missing.push(role + ' (home): ' + h); if (guardAdmits(h, role) !== true) shut.push(role + ': ' + h); });
     pages.forEach(h => {
       const html = navbar(AUTH, role, { on: true, page: h }).html, n = (html.match(/aria-current="page"/g) || []).length;
       if (n < 1 || n > 2) current.push(role + ': ' + h + ' marked ' + n);

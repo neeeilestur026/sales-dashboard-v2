@@ -231,11 +231,11 @@ function o2cCostHtml(o) {
     </div>
     ${notes.map(t => `<div style="font-size:12px;color:var(--hx-ink-3);margin-top:.35rem;">${flowEsc(t)}</div>`).join('')}
     ${o2cPaidHtml(c.payments)}
-    ${rc.length ? `<div style="overflow-x:auto;margin-top:.6rem;"><table class="flow-table"><thead><tr><th>Received</th><th>Receiving</th><th>PO</th>
-      <th class="num">Value</th><th class="num">Rate</th><th class="num">Cost</th></tr></thead><tbody>${rc.map(r => `<tr><td>${flowEsc(flowDate(r.date))}</td>
-      <td>${flowEsc(r.mrNo)}</td><td>${flowEsc(r.poNo)}</td><td class="num">${flowMoney(r.fcValue, r.currency || 'PHP')}</td>
-      <td class="num">${r.currency && r.currency !== 'PHP' ? o2cQty(r.rate) + (O2C_RATE_FROM[r.rateFrom] ? ` <span style="color:var(--hx-ink-3);">(${O2C_RATE_FROM[r.rateFrom]})</span>` : '') : '—'}</td>
-      <td class="num">${flowMoney(r.costPHP, 'PHP')}</td></tr>`).join('')}</tbody></table></div>` : ''}</details>`;
+    ${rc.length ? `<div style="overflow-x:auto;margin-top:.6rem;"><table class="flow-table o2c-stack"><thead><tr><th>Received</th><th>Receiving</th><th>PO</th>
+      <th class="num">Value</th><th class="num">Rate</th><th class="num">Cost</th></tr></thead><tbody>${rc.map(r => `<tr><td data-l="Received">${flowEsc(flowDate(r.date))}</td>
+      <td data-l="Receiving">${flowEsc(r.mrNo)}</td><td data-l="PO">${flowEsc(r.poNo)}</td><td class="num" data-l="Value">${flowMoney(r.fcValue, r.currency || 'PHP')}</td>
+      <td class="num" data-l="Rate">${r.currency && r.currency !== 'PHP' ? o2cQty(r.rate) + (O2C_RATE_FROM[r.rateFrom] ? ` <span style="color:var(--hx-ink-3);">(${O2C_RATE_FROM[r.rateFrom]})</span>` : '') : '—'}</td>
+      <td class="num" data-l="Cost">${flowMoney(r.costPHP, 'PHP')}</td></tr>`).join('')}</tbody></table></div>` : ''}</details>`;
 }
 
 /** A427 F6 — what was paid on each PO of the order, every difference named (Neil, 14 Dec): on an international PO
@@ -247,12 +247,12 @@ function o2cPaidHtml(pays) {
     const fc = p.currency && p.currency !== 'PHP';
     const diff = fc ? (Math.abs(n(p.rateDiff)) > 0.005 ? `${n(p.rateDiff) > 0 ? '+' : '−'}${flowMoney(Math.abs(n(p.rateDiff)), 'PHP')} exchange rate difference` : 'none')
                     : (n(p.overpaid) > 0.005 ? `<span style="color:var(--hx-warn);">${flowMoney(p.overpaid, 'PHP')} overpaid, the supplier owes it back</span>` : 'none');
-    return `<tr><td>${flowEsc(p.poNo)}</td>
-      <td class="num">${fc ? `${flowMoney(p.amountFC, p.currency)} × ${o2cQty(p.rate)} = ` : ''}${flowMoney(p.atRate, 'PHP')}</td>
-      <td class="num">${flowMoney(p.paid, 'PHP')}</td><td>${diff}</td>
-      <td class="num">${n(p.bank) > 0.005 ? flowMoney(p.bank, 'PHP') : '—'}</td></tr>`;
+    return `<tr><td data-l="Paid on PO">${flowEsc(p.poNo)}</td>
+      <td class="num" data-l="PO, at its rate">${fc ? `${flowMoney(p.amountFC, p.currency)} × ${o2cQty(p.rate)} = ` : ''}${flowMoney(p.atRate, 'PHP')}</td>
+      <td class="num" data-l="Pesos paid">${flowMoney(p.paid, 'PHP')}</td><td data-l="Difference">${diff}</td>
+      <td class="num" data-l="Bank charges">${n(p.bank) > 0.005 ? flowMoney(p.bank, 'PHP') : '—'}</td></tr>`;
   }).join('');
-  return `<div style="overflow-x:auto;margin-top:.6rem;"><table class="flow-table"><thead><tr><th>Paid on PO</th><th class="num">PO, at its rate</th>
+  return `<div style="overflow-x:auto;margin-top:.6rem;"><table class="flow-table o2c-stack"><thead><tr><th>Paid on PO</th><th class="num">PO, at its rate</th>
     <th class="num">Pesos paid</th><th>Difference</th><th class="num">Bank charges</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 

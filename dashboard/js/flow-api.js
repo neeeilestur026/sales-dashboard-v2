@@ -1882,6 +1882,20 @@ function flowEmpty(text, act) {
 /* A428 — ?so=… from the order sheet's next steps (Receive, Invoice, Collect): the page picks that order itself.
    pick(soNo) does it and returns '' or the reason it could not, said in the page's form message. The parameter is
    taken off the address, so a reload does not pick it again. */
+/* A432 — review 4.7: the order sheet is the one place that tells an order's whole story, so every list links its sales
+   order number there. The Sales Orders page opens that order's window (its sheet) from ?so=; the director, who has no
+   Sales Orders page, reads the same sheet on Order recording. The link never opens the row it sits in. */
+function flowSoHref(soNo) {
+  let role = '';
+  try { role = String((JSON.parse(localStorage.getItem('session') || '{}') || {}).role || ''); } catch (e) { role = ''; }
+  return (role === 'director' ? 'order-recording.html?so=' : 'flow-sales-orders.html?so=') + encodeURIComponent(String(soNo || '').trim());
+}
+function flowSoLink(soNo) {
+  const v = String(soNo == null ? '' : soNo).trim();
+  if (!v || v === '—' || v === 'N/A') return flowEsc(v || '—');
+  return '<a class="so-link" href="' + flowSoHref(v) + '" onclick="event.stopPropagation()" title="Open the order sheet of ' + flowEsc(v) + '">' + flowEsc(v) + '</a>';
+}
+
 function flowOrderLink(pick, msgId) {
   let so = '';
   try { so = new URLSearchParams(location.search).get('so') || ''; } catch (e) { so = ''; }

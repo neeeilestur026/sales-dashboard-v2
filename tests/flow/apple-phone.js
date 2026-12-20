@@ -69,7 +69,7 @@ sec('1 · the tabs reach every page');
 {
   ok('the shell exposes its decisions (hxPhone)', !!P && typeof P.tabsFor === 'function' && typeof P.restFor === 'function' && typeof P.actionsFor === 'function');
   eq('roles with a tab bar', Object.keys(P.TABS).sort(), ROLES.slice().sort());
-  const want = { sales: 'Home|Quotes|Clients|Report', admin: 'Home|Sell|Buy & pay|Stock', accounting: 'Home|Collect|Pay|Books', management: 'Home|Approvals|Sell|Money',
+  const want = { sales: 'Home|Quotes|Clients|Report', admin: 'Home|Sell|Buy|Stock', accounting: 'Home|Collect|Pay|Books', management: 'Home|Approvals|Sell|Money',
     director: 'Home|Quotes|Payables|Team', leadgen: 'Home|Report|Quotes', hr: 'Home|People|Work', marketing: 'Home|Report' };   // Neil's sets, 27 Oct (management: Money)
   ROLES.forEach(r => {
     const tabs = P.tabsFor(r);

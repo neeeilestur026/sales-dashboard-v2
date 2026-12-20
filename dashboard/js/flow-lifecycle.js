@@ -235,7 +235,7 @@ function llCard(m) {
   return `<div class="ll-so" id="ll-${flowEsc(m.soNo)}">
     <div class="ll-head" onclick="llToggle('${flowEsc(m.soNo)}')">
       <div class="ll-head-top">
-        <div><span class="lbl">Sales Order</span><span class="so-no">${flowEsc(m.soNo)}</span></div>
+        <div><span class="lbl">Sales Order</span><span class="so-no">${flowSoLink(m.soNo)}</span></div>
         <div><span class="lbl">Customer</span>${flowEsc(s.customer)}</div>
         <div><span class="lbl">Date</span>${flowDate(s.date)}</div>
         <div><span class="lbl">Sales</span>${m.totalSales ? flowMoney(m.totalSales, 'PHP') : '<span class="acc-muted">—</span>'}</div>

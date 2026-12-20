@@ -459,7 +459,7 @@ function ivListDraw(list, rcv) {
     { h: 'INV No', v: v => flowEsc(v.invNo) + (v.voided ? ' <span class="flow-badge">Voided</span>' : '') },
     { h: 'Date', v: v => flowDate(v.date) },
     { h: 'Customer', v: v => flowEsc(v.customer) },
-    { h: 'SO', v: v => flowEsc(v.soNo), phone: false },
+    { h: 'SO', v: v => flowSoLink(v.soNo), phone: false },
     { h: 'Total due', v: v => money(due(v)), num: true }
   ];
   if (rcv) cols.push({ h: '<span title="The due date can count from it">Client received</span>', v: rcvText, phone: false });
@@ -469,7 +469,7 @@ function ivListDraw(list, rcv) {
     empty: flowEmpty('No invoices yet.', ['New invoice', 'loadSO']),
     title: v => 'Invoice ' + v.invNo,
     detail: v => hxListDL([
-      ['Sales order', flowEsc(v.soNo)], ['Date', flowDate(v.date)], ['Customer', flowEsc(v.customer)],
+      ['Sales order', flowSoLink(v.soNo)], ['Date', flowDate(v.date)], ['Customer', flowEsc(v.customer)],
       ['Net sales', money(v.totalSales)], ['VAT', money(v.vat || 0)], ['Total due', money(due(v))],
       ['COGS', money(v.totalCOGS)], ['Gross profit', money(v.totalSales - v.totalCOGS)],
       ['Items', (v.items || []).map(it => flowEsc((it.qty != null ? it.qty + ' × ' : '') + (it.itemName || it.itemNo || ''))).join('<br>') || String((v.items || []).length)],

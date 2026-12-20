@@ -56,7 +56,7 @@
             <option value="other">Something else (type it)</option>
           </select>
           <input type="text" id="poPurposeOther" maxlength="120" placeholder="What is it for?" hidden style="margin-top:6px;"></div>
-        <div><label for="supplier">Supplier *</label><input type="text" id="supplier" required list="poSupList" autocomplete="off" placeholder="Pick a supplier, or type a new one" onfocus="poSupOpen(this)" onclick="poSupOpen(this)"><datalist id="poSupList"></datalist></div>
+        <div><label for="supplier">Supplier *</label><input type="text" id="supplier" required list="poSupList" autocomplete="off" placeholder="Pick a supplier from the list" onfocus="poSupOpen(this)" onclick="poSupOpen(this)"><datalist id="poSupList"></datalist></div>
         <!-- A224: the list is narrowed by the sales order's supplier type — international orders are
              raised in the supplier's own currency, local ones in pesos. #curNote says which rule is
              in force and why, so a shortened dropdown never reads as a missing option. -->

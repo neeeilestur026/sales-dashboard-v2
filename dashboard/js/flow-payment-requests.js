@@ -705,7 +705,7 @@ function prOpenRow(no) {
   if (!r) return;
   const acts = prActions(r).replace(/onclick='/g, "onclick='hxDetailClose();");
   hxDetail('Payment request ' + r.prNo, hxListDL([
-    ['Purchase order', flowEsc(r.poNo)], ['Payee', flowEsc(r.payee)], ['Amount', prAmountCell(r)], ['Portion', prPortionCell(r)],
+    ['Purchase order', flowEsc(r.poNo)], ['Sales order', flowSoLink(r.soNo)], ['Payee', flowEsc(r.payee)],   // A432 — the order sheet ['Amount', prAmountCell(r)], ['Portion', prPortionCell(r)],
     ['Status', flowStatusBadge(r.status || 'Draft')], ['Method', flowEsc(r.paymentMethod)], ['Due', r.dueDate ? flowDate(r.dueDate) : ''],
     ['Approvals', [r.adminApprovedBy ? 'Admin: ' + flowEsc(r.adminApprovedBy) : (r.acctApprovedBy ? 'Accounting: ' + flowEsc(r.acctApprovedBy) : ''),
       r.mgmtApprovedBy ? 'Management: ' + flowEsc(r.mgmtApprovedBy) : '', r.dirApprovedBy ? 'Director: ' + flowEsc(r.dirApprovedBy) : '',

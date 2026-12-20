@@ -38,17 +38,20 @@ const LEDGER_ICONS = {
 };
 
 const LEDGER_NAV = {
+  /* A432 — review 4.5 (Neil, 20 Dec 2026): accounting, admin and management read the work in the order it happens —
+     Sell, Buy, Stock, Collect — then Books, Team and Setup. Pages that do one job are ONE entry; the others are its tabs
+     (js/hx-tabs.js): payment requests from sales, monthly AP aging, the reports, the item book, the daily reports.
+     Books (the switched-off engine) left every menu: the General ledger is the official one. */
   admin: [
     ['Home', 'home', 'admin.html'],
-    ['Sell', 'cart', [['website-requests.html', 'Website requests'], ['product-finder.html', 'Product finder'], ['flow-pricing-request.html', 'Purchase requests'], ['purchase-request-tracker.html', 'PR tracker'], ['flow-quotations.html', 'Quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['admin-import-quotation.html', 'Import quotation'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],
-    ['Clients', 'users', [['client-hub.html', 'Client hub'], ['flow-clients.html', 'Client master'], ['client-tracker.html', 'Client tracker'], ['admin-targets.html', 'Sales targets'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen']]],
-    ['Buy & pay', 'card', [['supplier-list.html', 'Supplier list'], ['flow-purchase-orders.html', 'Purchase orders'], ['flow-payment-requests.html', 'Payment requests'], ['payment-requests.html', 'Sales payment requests'], ['flow-ap-aging.html', 'AP aging'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['flow-payments.html', 'Payment register'], ['flow-other-payables.html', 'Other payables'], ['flow-suppliers.html', 'Suppliers']]],   // A374 — the supplier list first
-    ['Stock', 'box', [['flow-receiving.html', 'Materials receiving'], ['flow-inventory.html', 'Inventory'], ['item-book.html', 'Items'], ['flow-shipments.html', 'Shipments'], ['scan.html', 'Scanner']]],
-    ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections'], ['collection-details.html', 'Collection details'], ['month-check.html', 'Month check']]],
-    ['Books', 'book', [['flow-accounting.html', 'Accounting'], ['flow-expenses.html', 'Expenses'], ['flow-ledger.html', 'General ledger'], ['books.html', 'Books'], ['payroll-books.html', 'Payroll in the books'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet']]],
-    ['Team', 'chart', [['admin-summary.html', 'Summary'], ['hr-dtr.html', 'Daily time records'], ['admin-team.html', 'Team'], ['admin-reports.html', 'Reports'], ['all-daily-reports.html', 'All daily reports'], ['admin-daily-report.html', 'Admin daily report'], ['my-daily-report.html', 'New daily report'], ['team-performance.html', 'Team performance'], ['bulletin.html', 'Bulletin board']]],   // A390
-    ['Guide', 'compass', [['flow-home.html', 'Process overview'], ['flow-guide.html', 'Process guide']]],
-    ['System', 'sliders', [['admin-users.html', 'User management'], ['admin-login-log.html', 'Login log']]]
+    ['Sell', 'cart', [['website-requests.html', 'Website requests'], ['flow-pricing-request.html', 'Purchase requests'], ['purchase-request-tracker.html', 'PR tracker'], ['product-finder.html', 'Product finder'], ['flow-quotations.html', 'Quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],
+    ['Buy', 'card', [['supplier-list.html', 'Supplier list'], ['flow-purchase-orders.html', 'Purchase orders'], ['flow-payment-requests.html', 'Payment requests'], ['flow-ap-aging.html', 'AP aging'], ['flow-payments.html', 'Payment register'], ['flow-other-payables.html', 'Other payables']]],   // A374 — the supplier list first
+    ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory and items'], ['flow-shipments.html', 'Shipments'], ['scan.html', 'Scanner']]],
+    ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections'], ['collection-details.html', 'Collection details']]],
+    ['Books', 'book', [['flow-accounting.html', 'Reports'], ['flow-ledger.html', 'General ledger'], ['flow-expenses.html', 'Expenses'], ['payroll-books.html', 'Payroll']]],
+    ['Team', 'chart', [['my-daily-report.html', 'Daily reports'], ['admin-summary.html', 'Summary'], ['admin-team.html', 'Team'], ['admin-reports.html', 'Daily sales reports'], ['hr-dtr.html', 'Daily time records'], ['team-performance.html', 'Team performance'], ['admin-targets.html', 'Sales targets'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen'], ['bulletin.html', 'Bulletin board']]],   // A390
+    ['Setup', 'sliders', [['flow-clients.html', 'Clients'], ['client-hub.html', 'Client hub'], ['flow-suppliers.html', 'Suppliers'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording'], ['admin-import-quotation.html', 'Import quotation'], ['flow-home.html', 'Process overview'], ['flow-guide.html', 'Process guide']]],
+    ['System', 'tool', [['admin-users.html', 'User management'], ['admin-login-log.html', 'Login log']]]
   ],
   director: [
     ['Home', 'home', 'director-home.html'],
@@ -57,28 +60,30 @@ const LEDGER_NAV = {
     ['Client hub', 'users', 'client-hub.html'],   // A396 — every client's details and accreditation
     ['Quotes', 'file', [['website-requests.html', 'Website requests'], ['flow-quotations.html', 'All quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-purchase-orders.html', 'Purchase orders'], ['product-finder.html', 'Product finder']]],
     ['Payables', 'card', [['supplier-list.html', 'Supplier list'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['flow-payments.html', 'Payment register'], ['director-expenses.html', 'Expenses'], ['flow-travel.html', 'Travel allowance'], ['commission-payout-report.html', 'Commissions for payroll'], ['commission-rates.html', 'Commission rates']]],
-    ['Reports', 'chart', [['director-sales-orders.html', 'Sales orders'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet'], ['books.html', 'Books'], ['payroll-books.html', 'Payroll in the books'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording']]],   // A426
+    ['Reports', 'chart', [['director-sales-orders.html', 'Sales orders'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet'], ['payroll-books.html', 'Payroll in the books'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording']]],   // A426
     ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['team-performance.html', 'Team performance'], ['shutdown-calendar.html', 'Shutdown calendar'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A391 · A393 · A403 · A407 the weekly itineraries are the older ones
     ['Tools', 'tool', [['director-emails.html', 'Email'], ['pf-admin.html', 'Product finder data'], ['scan.html', 'Scanner'], ['item-book.html', 'Items'], ['collect.html', 'Collect'], ['collection-details.html', 'Collection details']]]
   ],
   accounting: [
     ['Home', 'home', 'accounting-home.html'],
-    ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['accounting-billing.html', 'Billing'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections'], ['collection-details.html', 'Collection details'], ['month-check.html', 'Month check'], ['flow-clients.html', 'Client master']]],
-    ['Pay', 'card', [['flow-payment-requests.html', 'Payment requests'], ['payment-requests.html', 'Sales payment requests'], ['flow-purchase-orders.html', 'Purchase orders'], ['flow-ap-aging.html', 'AP aging'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['flow-payments.html', 'Payment register'], ['flow-other-payables.html', 'Other payables'], ['flow-travel.html', 'Travel allowance'], ['client-visits.html', 'Client visits'], ['flow-suppliers.html', 'Suppliers']]],   // A369
-    ['Books', 'book', [['flow-accounting.html', 'Accounting'], ['flow-expenses.html', 'Expenses'], ['flow-ledger.html', 'General ledger'], ['books.html', 'Books'], ['payroll-books.html', 'Payroll in the books'], ['accounting-summary.html', 'Accounting summary'], ['financial-reports.html', 'Financial reports'], ['balance-sheet.html', 'Balance sheet']]],
-    ['Orders', 'cart', [['flow-quotations.html', 'Quotations'], ['quotation-board.html', 'Quotation board'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['management-sales-orders.html', 'All sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],
-    ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory'], ['item-book.html', 'Items'], ['flow-shipments.html', 'Shipments'], ['scan.html', 'Scanner']]],
-    ['Reports', 'clip', [['accounting-daily-report.html', 'My daily report'], ['my-daily-report.html', 'New daily report'], ['all-daily-reports.html', 'All daily reports'], ['flow-guide.html', 'Process guide']]]
+    ['Sell', 'cart', [['flow-quotations.html', 'Quotations'], ['quotation-board.html', 'Quotation board'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],
+    ['Buy', 'card', [['flow-purchase-orders.html', 'Purchase orders'], ['flow-payment-requests.html', 'Payment requests'], ['accounting-billing.html', 'Payment slips and vouchers'], ['flow-ap-aging.html', 'AP aging'], ['flow-payments.html', 'Payment register'], ['flow-other-payables.html', 'Other payables']]],
+    ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory and items'], ['flow-shipments.html', 'Shipments'], ['scan.html', 'Scanner']]],
+    ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections'], ['collection-details.html', 'Collection details']]],
+    ['Books', 'book', [['flow-accounting.html', 'Reports'], ['flow-ledger.html', 'General ledger'], ['flow-expenses.html', 'Expenses'], ['payroll-books.html', 'Payroll']]],
+    ['Team', 'users', [['my-daily-report.html', 'Daily reports'], ['client-visits.html', 'Client visits'], ['flow-travel.html', 'Travel allowance']]],   // A369
+    ['Setup', 'sliders', [['flow-clients.html', 'Clients'], ['flow-suppliers.html', 'Suppliers'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording'], ['flow-guide.html', 'Process guide']]]
   ],
   management: [
     ['Home', 'home', 'management-home.html'],
-    ['Approvals', 'check', [['flow-quotations.html', 'Quotation approvals'], ['flow-purchase-orders.html', 'PO approvals'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['flow-pricing-request.html', 'Pricing requests'], ['purchase-request-tracker.html', 'PR tracker'], ['management-leave.html', 'Leave approvals']]],
-    ['Sell', 'cart', [['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-hub.html', 'Client hub'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders, operations'], ['management-sales-orders.html', 'Sales orders, all'], ['flow-lifecycle.html', 'SO lifecycle'], ['flow-clients.html', 'Client master'], ['shutdown-calendar.html', 'Shutdown calendar']]],   // A391
-    ['Money', 'trend', [['flow-invoices.html', 'Invoices'], ['flow-collections.html', 'Collections'], ['flow-ar-aging.html', 'AR aging'], ['month-check.html', 'Month check'], ['flow-ap-aging.html', 'AP aging'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['flow-payments.html', 'Payment register'], ['flow-travel.html', 'Travel allowance'], ['commission-payout-report.html', 'Sales commissions']]],
-    ['Books', 'book', [['flow-accounting.html', 'Accounting'], ['flow-expenses.html', 'Expenses'], ['flow-ledger.html', 'General ledger'], ['books.html', 'Books'], ['payroll-books.html', 'Payroll in the books'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet']]],
-    ['Stock', 'box', [['flow-receiving.html', 'Materials receiving'], ['flow-inventory.html', 'Inventory'], ['item-book.html', 'Items'], ['flow-shipments.html', 'Shipments'], ['flow-suppliers.html', 'Suppliers']]],
-    ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['team-performance.html', 'Team performance'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A393 · A403 · A407
-    ['Guide', 'compass', [['flow-home.html', 'Process overview'], ['flow-guide.html', 'Process guide']]]
+    ['Approvals', 'check', [['flow-quotations.html', 'Quotation approvals'], ['flow-pricing-request.html', 'Pricing requests'], ['purchase-request-tracker.html', 'PR tracker'], ['flow-purchase-orders.html', 'PO approvals'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['management-leave.html', 'Leave approvals']]],
+    ['Sell', 'cart', [['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle'], ['shutdown-calendar.html', 'Shutdown calendar']]],   // A391
+    ['Buy', 'card', [['flow-ap-aging.html', 'AP aging'], ['flow-payments.html', 'Payment register'], ['commission-payout-report.html', 'Sales commissions']]],
+    ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory and items'], ['flow-shipments.html', 'Shipments']]],
+    ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections']]],
+    ['Books', 'book', [['flow-accounting.html', 'Reports'], ['flow-ledger.html', 'General ledger'], ['flow-expenses.html', 'Expenses'], ['payroll-books.html', 'Payroll']]],
+    ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['hr-dtr.html', 'Daily time records'], ['team-performance.html', 'Team performance'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['flow-travel.html', 'Travel allowance'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A393 · A403 · A407
+    ['Setup', 'sliders', [['client-hub.html', 'Client hub'], ['flow-clients.html', 'Clients'], ['flow-suppliers.html', 'Suppliers'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording'], ['flow-home.html', 'Process overview'], ['flow-guide.html', 'Process guide']]]
   ],
   /* A407 — one of everything (Neil, 25 Nov 2026): 17 links. The old daily report, My reports, both client trackers,
      Pending items, Quotation summary and the weekly itinerary left the sales menu; the classic navbar in auth.js lists
@@ -136,6 +141,14 @@ function _lgLabel(href, label, role) {
 }
 
 /* Every page of a role, in order, with its section: the rail's sections, then the avatar menu. */
+/* A432 — a page joined to another as a tab (js/hx-tabs.js) has no menu entry of its own: the entry of its group lights up. */
+function _lgHere(role) {
+  const here = (location.pathname.split('/').pop() || '').toLowerCase();
+  if (typeof hxTabsHome !== 'function') return here;
+  const menu = ledgerPages(role).map(p => p.href);
+  return menu.indexOf(here) >= 0 ? here : (hxTabsHome(here, role, menu) || here);
+}
+
 function ledgerPages(role) {
   const out = [];
   (LEDGER_NAV[role] || []).forEach(([sec, , t]) => {
@@ -152,7 +165,7 @@ function ledgerNavbar(nav, session, initials) {
   if (!LEDGER_NAV[session.role]) return false;
   const _de = document.documentElement;
   if (_de && typeof _de.getAttribute === 'function' && _de.getAttribute('data-look') === 'apple') return appleNavbar(nav, session, initials);   // A344
-  const role = session.role, secs = LEDGER_NAV[role], here = (location.pathname.split('/').pop() || '').toLowerCase();
+  const role = session.role, secs = LEDGER_NAV[role], here = _lgHere(role);
   const pages = ledgerPages(role), cur = pages.find(p => p.href === here) || null;
   window.hxSkinPages = pages;
   const home = (secs[0] && typeof secs[0][2] === 'string') ? secs[0][2] : 'index.html';
@@ -258,7 +271,7 @@ const _AP_CHEV = '<svg class="a-chev" viewBox="0 0 12 12" aria-hidden="true"><pa
 function _apIcon(name) { return _lgIcon(name).replace('<svg ', '<svg class="a-i" '); }
 
 function appleNavbar(nav, session, initials) {
-  const role = session.role, secs = LEDGER_NAV[role], here = (location.pathname.split('/').pop() || '').toLowerCase();
+  const role = session.role, secs = LEDGER_NAV[role], here = _lgHere(role);
   const pages = ledgerPages(role), cur = pages.find(p => p.href === here) || null;
   window.hxSkinPages = pages;
   const home = (secs[0] && typeof secs[0][2] === 'string') ? secs[0][2] : 'index.html';

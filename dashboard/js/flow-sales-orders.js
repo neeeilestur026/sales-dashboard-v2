@@ -53,6 +53,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadQuotationOptions();
   addRow();
   await loadSOs();
+  /* A432 — ?so= from any list's sales order number (flowSoLink): that order's window, its order sheet, opens */
+  flowOrderLink(so => { if (!soList.some(x => String(x.soNo) === so)) return 'Sales order ' + so + ' is not on this list.'; soViewItems(so); return ''; }, 'formMsg');
   flowKeepFresh(loadSOs);
   setTimeout(soInvLoad, 1500);                             // A428 — the item list for the lines, after the page draws                                  // A428 — read again on coming back after a minute
 });
@@ -266,7 +268,7 @@ function addRow(item) {
   }
   tr.innerHTML = `
     <td><input type="text" class="itemNo" list="soInvList" value="${item ? flowEsc(item.itemNo) : ''}" placeholder="Item No" style="width:38%;display:inline-block;" onfocus="soInvLoad()" oninput="soFillItem(this)">
-        <input type="text" class="itemName" list="soInvList" value="${item ? flowEsc(item.itemName) : ''}" placeholder="Description, or pick from stock" style="width:60%;display:inline-block;" onfocus="soInvLoad()" oninput="soDescPick(this)"></td>
+        <input type="text" class="itemName" list="soInvList" value="${item ? flowEsc(item.itemName) : ''}" placeholder="Description, or pick from stock" style="width:60%;display:inline-block;" onfocus="soInvLoad()" oninput="soDescPick(this)" onblur="soLineMark(this)"></td>
     <td class="num"><input type="number" step="any" min="0" class="qty" value="${item ? flowNum(item.qty) : 0}" oninput="recalc()"></td>
     <td class="num"><input type="number" step="any" min="0" class="price" value="${item ? flowNum(item.price) : 0}" oninput="recalc()"></td>
     <td class="num lineTotal">0.00</td>
@@ -982,6 +984,7 @@ function soFillItem(input) {
     tr.dataset.picked = '1';
     input.value = picked.itemNo || '';
     if (nameInput) nameInput.value = picked.description || '';
+    const n = tr.querySelector('.so-unlinked'); if (n) n.remove();   // A432
     return;
   }
   delete tr.dataset.itemId; tr.dataset.picked = '1';
@@ -1005,6 +1008,23 @@ function soDescPick(input) {
 function soDescEdited(input) {
   const tr = input.closest('tr');
   if (tr && tr.dataset.picked === '1' && tr.dataset.itemId) delete tr.dataset.itemId;
+}
+/* A432 — review 4.7 / 4.8.1: choose, do not type. A line typed by hand (no item from the list) says so quietly under the
+   boxes once the person leaves the description; nothing is refused (services and hire lines are not stock items, and
+   Neil kept the old way's saves as they are). A hire/rental line is never marked. */
+function soLineMark(input) {
+  const tr = input && input.closest ? input.closest('tr') : null;
+  if (!tr) return;
+  const cell = input.closest('td'), no = tr.querySelector('.itemNo'), nm = tr.querySelector('.itemName');
+  const typed = !!((no && no.value.trim()) || (nm && nm.value.trim()));
+  const show = typed && !tr.dataset.itemId && !tr.dataset.chargeKind && !!soInvByLabel;
+  let note = cell && cell.querySelector('.so-unlinked');
+  if (!show) { if (note) note.remove(); return; }
+  if (!note && cell) {
+    note = document.createElement('div'); note.className = 'so-unlinked';
+    note.textContent = 'Not on the item list. Pick it from the list so its PO, receiving and delivery follow this line.';
+    cell.appendChild(note);
+  }
 }
 
 /** A428 — the Client PO No box shows only when ticked: the SO No is normally the client's PO number already (A193).
