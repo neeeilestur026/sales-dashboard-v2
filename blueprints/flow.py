@@ -781,6 +781,9 @@ SECURE_ROLES = {
     "updateARAging": _OPS, "setCollectionMeta": _OPS, "attachOrphanToSO": _OPS,
     # sales orders and shipments
     "createSalesOrder": _OPS, "updateSalesOrder": _OPS, "renameSalesOrder": _OPS, "importSalesOrders": _OPS,
+    # an old-way order's cost sheet: it is the COGS and the profit of that order (management edits it from its
+    # income report; the migration pages import it)
+    "saveSOCostDetails": _OFFICE, "importSOCostDetails": _OPS,
     "updateShipment": _OPS, "advanceShipmentStage": _OPS,
     # stock
     "reverseReceiving": _OPS, "importInventory": _OPS, "deleteInventoryItem": _OPS,
@@ -798,6 +801,9 @@ SECURE_ROLES = {
     "setMgmtPricing": _OFFICE, "rejectMgmtPricing": _OFFICE,
     # A432 — the client master: one name read as another client (no record is rewritten)
     "mergeClientNames": _OPS, "undoClientMerge": _OPS,
+    # the client master sets each order's VAT type, terms and EWT: a client row is removed only from the office pages
+    # (saveClient stays open: sales fill in contact details from a pricing request)
+    "deleteClient": _OFFICE,
 }
 
 

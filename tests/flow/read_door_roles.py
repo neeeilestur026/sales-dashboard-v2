@@ -139,12 +139,14 @@ ok("every action in SECURE_ROLES is a secured action", all(a in fl.SECURED_ACTIO
    [a for a in fl.SECURE_ROLES if a not in fl.SECURED_ACTIONS])
 for tok, act in [("t-sales", "createInvoice"), ("t-hr", "saveSupplier"), ("t-lg", "addExpense"),
                  ("t-mgmt", "createInvoice"), ("t-mgmt", "updateARAging"), ("t-sales", "setOpeningBalance"),
-                 ("t-acct", "deleteMigratedRecords"), ("t-hr", "createPaymentRequest")]:
+                 ("t-acct", "deleteMigratedRecords"), ("t-hr", "createPaymentRequest"),
+                 ("t-sales", "saveSOCostDetails"), ("t-mgmt", "importSOCostDetails"), ("t-hr", "deleteClient")]:
     st, body, fw = secure(tok, act)
     ok(f"{ROLES[tok]} → {act}: refused (403), never forwarded", st == 403 and fw == [] and body.get("refused"), (st, body))
 for tok, act in [("t-acct", "createInvoice"), ("t-admin", "saveSupplier"), ("t-dir", "updateARAging"),
                  ("t-mgmt", "createPaymentRequest"), ("t-mgmt", "setMgmtPricing"), ("t-mgmt", "importExpenses"),
-                 ("t-sales", "updateInventoryItem"), ("t-admin", "deleteMigratedRecords")]:
+                 ("t-sales", "updateInventoryItem"), ("t-admin", "deleteMigratedRecords"),
+                 ("t-mgmt", "saveSOCostDetails"), ("t-acct", "importSOCostDetails")]:
     st, body, fw = secure(tok, act)
     ok(f"{ROLES[tok]} → {act}: forwarded as today", st == 200 and len(fw) == 1, (st, body))
 st, body, fw = secure("t-sales", "createQuotation")
