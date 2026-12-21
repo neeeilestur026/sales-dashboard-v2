@@ -67,8 +67,15 @@
  *  12 — A432 the portal clean-up of 20 Dec 2026 (carries 11): bank account numbers leave the backend as
  *       '•••• 1234' in the payment request and billing lists; the whole number only in getBillingDetail
  *       (one record, accounting / admin / director). getPaymentRequests is limited to the roles of its
- *       page (admin, accounting, management, director); it answered every signed-in login before. */
-var CODE_VERSION = 12;
+ *       page (admin, accounting, management, director); it answered every signed-in login before.
+ *  13 — A435 time in and time out: each hourly person taps their own time in and out (getMyAttendance,
+ *       timeIn, timeOut, undoTimeOut, attachTapLocation; the server's Manila clock; the place follows the
+ *       tap); from the start date (Attendance Settings, default 2027-01-11) the taps fill the daily time
+ *       record HR starts (dtrPrefill with the taps; refreshDtrFromTaps); HR and the director see everyone
+ *       with places, admin and management the times (getAttendance; saveAttendanceSettings for the office
+ *       point). Sheets Attendance, Attendance Settings. A sign-in now lasts 10 hours (was 8), so one
+ *       sign-in covers the working day. */
+var CODE_VERSION = 13;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -140,6 +147,8 @@ var ACTION_ROLES = {                                   // the pages behind these
   // A422 — daily time records: HR enters, the director edits; the employee's own reads/answer check identity inside
   getDtrs: ['hr', 'director', 'admin', 'management'], startDtrs: ['hr', 'director'], saveDtr: ['hr', 'director'],
   sendDtr: ['hr', 'director'], fileDtrs: ['hr', 'director'], saveDtrSettings: ['hr', 'director'],
+  // A435 — time in and out: the board for the DTR's readers, its settings and the refresh for its editors
+  getAttendance: ['hr', 'director', 'admin', 'management'], saveAttendanceSettings: ['hr', 'director'], refreshDtrFromTaps: ['hr', 'director'],
   // salary deductions: the handlers' own lists (attach had none at all)
   saveSalaryDeduction: ['director', 'management', 'admin', 'hr'], cancelSalaryDeduction: ['director', 'management', 'admin', 'hr'],
   activateSalaryDeduction: ['director', 'management', 'admin', 'hr'], attachSalaryDeductionForm: ['director', 'management', 'admin', 'hr'],
@@ -166,7 +175,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings save13thMonthImport release13thMonth save13thMonthFromPayroll'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings timeIn timeOut undoTimeOut attachTapLocation saveAttendanceSettings refreshDtrFromTaps save13thMonthImport release13thMonth save13thMonthFromPayroll'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -329,7 +338,7 @@ function _getOrCreateSessionsSheet() {
 function generateSessionToken(username, fullName, role) {
   var token = Utilities.getUuid();
   var now = new Date();
-  var expiresAt = new Date(now.getTime() + 8 * 60 * 60 * 1000); // 8 hours
+  var expiresAt = new Date(now.getTime() + 10 * 60 * 60 * 1000); // 10 hours (A435 — one sign-in covers 8:00 to 5:00 and the time out)
 
   var sessionData = JSON.stringify({
     username: username,
@@ -902,6 +911,12 @@ function doGet(e) {
         break;
       case 'getMyDtrs':                           // A422 — the signed-in person's own (identity from the token)
         result = handleGetMyDtrs(params);
+        break;
+      case 'getMyAttendance':                     // A435 — the signed-in person's time in and out today
+        result = handleGetMyAttendance(params);
+        break;
+      case 'getAttendance':                       // A435 — everyone's taps (places for hr / director only)
+        result = handleGetAttendance(params);
         break;
       case 'getDtrForPdf':                        // A422 — one record (owner or viewer) or a cutoff (viewer), for the PDF
         result = handleGetDtrForPdf(params);
@@ -3165,6 +3180,24 @@ function doPost(e) {
         break;
       case 'saveDtrSettings':
         result = handleSaveDtrSettings(body);
+        break;
+      case 'timeIn':                              // A435 — time in and out (POST only: _GET_MUTATIONS)
+        result = handleTimeIn(body);
+        break;
+      case 'timeOut':
+        result = handleTimeOut(body);
+        break;
+      case 'undoTimeOut':
+        result = handleUndoTimeOut(body);
+        break;
+      case 'attachTapLocation':
+        result = handleAttachTapLocation(body);
+        break;
+      case 'saveAttendanceSettings':
+        result = handleSaveAttendanceSettings(body);
+        break;
+      case 'refreshDtrFromTaps':
+        result = handleRefreshDtrFromTaps(body);
         break;
       case 'getDtrForPdf':                        // A422 — Flask reads it by POST with the viewer's token
         result = handleGetDtrForPdf(body);
@@ -11734,6 +11767,8 @@ function dtrNormDay(day) {
   var d = day || {}, type = DTR_TYPES.indexOf(d.type) >= 0 ? d.type : 'work', timed = type === 'work' || type === 'holiday';
   var out = { date: String(d.date || ''), type: type, in1: timed ? dtrTidy(d.in1) : '', out1: timed ? dtrTidy(d.out1) : '',
               in2: timed ? dtrTidy(d.in2) : '', out2: timed ? dtrTidy(d.out2) : '', remark: String(d.remark || '').trim().slice(0, 80) };
+  if (d.src === 'tap' || d.src === 'hr') out.src = d.src;                                       // A435 — where the day came from
+  if (d.tap && (dtrTidy(d.tap['in']) || dtrTidy(d.tap.out))) out.tap = { 'in': dtrTidy(d.tap['in']), out: dtrTidy(d.tap.out) };
   var h = dtrDayHours(out);
   out.hours = h.hours; out.late = h.late;
   return out;
@@ -11745,11 +11780,35 @@ function dtrWorkDays(s) {
     .filter(function (i) { return i >= 0; });
   return list.length ? list : [1, 2, 3, 4, 5];
 }
-/** A new DTR's days: standard times on work days, rest days off, payroll holidays named. holidays: { 'YYYY-MM-DD': name }. */
-function dtrPrefill(period, workDays, holidays) {
-  var wd = dtrWorkDays(workDays), hol = holidays || {};
+/** A435 — one day from the person's taps. tap: { in: 'H:MM', out: 'H:MM' } or null; work: a work day for them;
+    holiday: the payroll holiday's name or ''; open: the day is today or later (not over yet: nothing is marked missing). */
+function dtrTapDay(ymd, tap, work, holiday, open) {
+  var tin = tap ? dtrMin(tap['in']) : null, tout = tap ? dtrMin(tap.out) : null, hol = String(holiday || '').toUpperCase();
+  if (tin == null) {
+    if (hol) return dtrNormDay({ date: ymd, type: 'holiday', remark: hol, src: 'tap' });
+    if (!work) return dtrNormDay({ date: ymd, type: 'rest', src: 'tap' });
+    return dtrNormDay({ date: ymd, type: 'work', remark: open ? '' : 'NO TIME IN', src: 'tap' });   // left for HR: absent, leave or the times
+  }
+  var noOut = tout == null, end = noOut ? (open ? null : DTR_PM[1]) : tout;
+  var day = { date: ymd, type: hol ? 'holiday' : 'work', src: 'tap', tap: { 'in': dtrFmt(tin), out: noOut ? '' : dtrFmt(tout) },
+              remark: [hol, noOut && !open ? 'NO TIME OUT' : ''].filter(Boolean).join(' · ') };
+  if (tin < DTR_AM[1]) {                                    // a morning time in: straight through, or a morning only
+    day.in1 = dtrFmt(tin);
+    if (end != null) { if (end <= DTR_PM[0]) day.out1 = dtrFmt(end); else day.out2 = dtrFmt(end); }
+  } else {                                                  // from noon: the afternoon
+    day.in2 = dtrFmt(tin);
+    if (end != null) day.out2 = dtrFmt(end);
+  }
+  return dtrNormDay(day);
+}
+/** A new DTR's days: standard times on work days, rest days off, payroll holidays named. holidays: { 'YYYY-MM-DD': name }.
+    taps (A435, optional): { from: 'YYYY-MM-DD', today: 'YYYY-MM-DD', days: { 'YYYY-MM-DD': { in, out } } } — the person's
+    taps; from the start date on, each day comes from them (dtrTapDay). Without taps, or before the start: as before. */
+function dtrPrefill(period, workDays, holidays, taps) {
+  var wd = dtrWorkDays(workDays), hol = holidays || {}, t = taps && taps.from ? taps : null;
   return dtrDays(period).map(function (ymd) {
     var work = wd.indexOf(dtrDow(ymd)) >= 0;
+    if (t && ymd >= t.from) return dtrTapDay(ymd, (t.days || {})[ymd] || null, work, hol[ymd] || '', !!t.today && ymd >= t.today);
     if (hol[ymd]) return dtrNormDay({ date: ymd, type: 'holiday', remark: String(hol[ymd]).toUpperCase() });
     return work ? dtrNormDay({ date: ymd, type: 'work', in1: DTR_STD.in1, out1: DTR_STD.out1, in2: DTR_STD.in2, out2: DTR_STD.out2 })
                 : dtrNormDay({ date: ymd, type: 'rest' });
@@ -12001,12 +12060,12 @@ function handleStartDtrs(params) {
       if (!dtrPeriodRange(period)) return _dtrRefuse('Choose a cutoff (e.g. 2026-12-A).');
       if (_dtrApproved(period)) return _dtrRefuse('This cutoff\'s payroll is already approved.');
       var have = {}; _dtrRows().forEach(function (r) { if (String(r['Period']) === period) have[String(r['Employee'])] = 1; });
-      var settings = _dtrSettings(), hol = _dtrHolidays(period), made = [], now = _dtrNow();
+      var settings = _dtrSettings(), hol = _dtrHolidays(period), made = [], now = _dtrNow(), taps = _attTapsFor(period);   // A435 — the taps, from the start date
       var seq = _dtrRows().length;
       _dtrEligible().forEach(function (e) {
         if (have[e.employee]) return;
         var s = settings[e.employee] || {};
-        var days = dtrPrefill(period, s.workDays || '', hol), t = dtrTotals(days);
+        var days = dtrPrefill(period, s.workDays || '', hol, _attTapsOf(taps, e.username)), t = dtrTotals(days);
         seq++;
         var no = 'DTR-' + period + '-' + ('00' + seq).slice(-3);
         _dtrPut(null, { 'DTR No': no, 'Period': period, 'Employee': e.employee, 'Username': e.username, 'Position': s.position || '',
@@ -12037,6 +12096,7 @@ function handleSaveDtr(params) {
       var raw; try { raw = typeof params.days === 'string' ? JSON.parse(params.days) : params.days; } catch (e) { return _dtrRefuse('Could not read the days.'); }
       var clean = _dtrCleanDays(period, raw);
       if (clean.error) return _dtrRefuse(clean.error);
+      clean.days = _attKeepTaps(JSON.parse(String(r['Days JSON'] || '[]')), clean.days);   // A435 — the taps are the server's; a changed tapped day is HR's
       var t = dtrTotals(clean.days), before = _dtrSummary(JSON.parse(String(r['Days JSON'] || '[]')));
       var pos = params.position != null ? String(params.position).trim().slice(0, 60) : String(r['Position'] || '');
       var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
@@ -12157,6 +12217,343 @@ function handleSaveDtrSettings(params) {
   });
 }
 /* ═══ end A422 ═══════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ═══ A435 — TIME IN AND TIME OUT ═══════════════════════════════════════════════════════════════════════
+   Neil, 21 Dec 2026: each hourly person taps their own time in and time out; from the start date the taps fill
+   their daily time record when HR starts the cutoff (dtrPrefill with the taps, the shared rules above), and HR
+   checks the record instead of typing it. Everything after HR (send, confirm, file, payroll) is the A422 flow.
+
+   • Who: the same people as the DTR (_dtrEligible: active, hourly, with a login). Identity from the token only.
+   • Time: the SERVER's clock in Manila time (UTC+8, no daylight saving) — never the phone's or computer's.
+   • One time in and one time out a day. Time in from 5:00 AM to before 5:00 PM. A time out can be undone for
+     5 minutes. The place follows the tap (attachTapLocation, within 3 minutes, never over a saved place):
+     the tap never waits for GPS, and a tap with no place is kept and marked "No location".
+   • Who sees what: the person their own; HR and the director everyone with places; admin and management
+     everyone's times without places.
+   • Settings live in the sheet Attendance Settings (Key | Value): switch (on/off), start (YYYY-MM-DD, default
+     2027-01-11), office ('lat,lng,radius'). switch=off hides the card and gives the DTR its standard prefill.
+     A sheet, not Script Properties: past 50 properties that editor turns read-only. */
+var ATT_HEADERS = ['Date', 'Employee', 'Username', 'Time In', 'Time In At', 'Time Out', 'Time Out At',
+  'In Lat', 'In Lng', 'In Precision', 'In Device', 'Out Lat', 'Out Lng', 'Out Precision', 'Out Device', 'Flags', 'Updated At'];
+var ATT_START = '2027-01-11', ATT_UNDO_MS = 5 * 60000, ATT_PLACE_MS = 3 * 60000, ATT_FIRST = 300, ATT_LAST = 1020;
+var _ATT_SEE_ALL = ['hr', 'director', 'admin', 'management'], _ATT_PLACES = ['hr', 'director'];
+
+function _attSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'Attendance', ATT_HEADERS); }
+function _attSettingsSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'Attendance Settings', ['Key', 'Value', 'Updated By', 'Updated At']); }
+/** The clock (tests replace it). */
+function _attNow() { return new Date(); }
+/** A moment in Manila: its date and the minutes since midnight. */
+function _attManila(d) {
+  var m = new Date(d.getTime() + 8 * 3600000);
+  return { ymd: m.getUTCFullYear() + '-' + dtrPad(m.getUTCMonth() + 1) + '-' + dtrPad(m.getUTCDate()), min: m.getUTCHours() * 60 + m.getUTCMinutes() };
+}
+/** A cell back as 'YYYY-MM-DD' (Sheets may have turned the text into a date). */
+function _attYmd(v) { return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(v == null ? '' : v).slice(0, 10); }
+function _attMs(v) { if (v instanceof Date) return v.getTime(); var t = Date.parse(String(v || '')); return isNaN(t) ? 0 : t; }
+function _attNum(v) { var n = parseFloat(v); return isNaN(n) ? null : n; }
+
+function _attSettings() {
+  var out = { on: true, start: ATT_START, office: null };
+  try {
+    var data = _attSettingsSheet().getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      var k = String(data[i][0] || '').trim().toLowerCase(), v = data[i][1];
+      if (k === 'switch') out.on = String(v || '').trim().toLowerCase() !== 'off';
+      else if (k === 'start' && /^\d{4}-\d{2}-\d{2}$/.test(_attYmd(v))) out.start = _attYmd(v);
+      else if (k === 'office') {
+        var p = String(v || '').split(',').map(function (x) { return parseFloat(x); });
+        if (p.length >= 2 && isFinite(p[0]) && isFinite(p[1])) out.office = { lat: p[0], lng: p[1], radius: isFinite(p[2]) && p[2] > 0 ? p[2] : 150 };
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+function _attSaveSetting(key, value, by) {
+  var sh = _attSettingsSheet(), data = sh.getDataRange().getValues(), row = [key, value, by, _dtrNow()];
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0] || '').trim().toLowerCase() === key) { sh.getRange(i + 1, 1, 1, 4).setValues([row]); return; }
+  }
+  sh.appendRow(row);
+}
+/** The signed-in person on the time record, or null (fixed salary, inactive, no login link). */
+function _attWho(me) {
+  if (!me) return null;
+  var list = _dtrEligible();
+  for (var i = 0; i < list.length; i++) if (_dtrSame(list[i].username, me.username)) return list[i];
+  return null;
+}
+function _attRows() {
+  var data = _attSheet().getDataRange().getValues(), out = [];
+  for (var i = 1; i < data.length; i++) {
+    if (!data[i][0] && !data[i][2]) continue;
+    var o = { rowIndex: i + 1 };
+    ATT_HEADERS.forEach(function (h, k) { o[h] = data[i][k]; });
+    o.ymd = _attYmd(o['Date']);
+    out.push(o);
+  }
+  return out;
+}
+function _attFind(username, ymd) {
+  var rows = _attRows();
+  for (var i = 0; i < rows.length; i++) if (rows[i].ymd === ymd && _dtrSame(rows[i]['Username'], username)) return rows[i];
+  return null;
+}
+function _attPut(r) {
+  var vals = ATT_HEADERS.map(function (h) { var v = r[h]; return v === undefined || v === null ? '' : v; });
+  var sh = _attSheet();
+  if (r.rowIndex) sh.getRange(r.rowIndex, 1, 1, ATT_HEADERS.length).setValues([vals]); else sh.appendRow(vals);
+}
+function _attHM(atMs) { return atMs ? dtrFmt(_attManila(new Date(atMs)).min) : ''; }
+function _attPlace(r, side, withPlace) {
+  var dev = String(r[side + ' Device'] || ''), lat = _attNum(r[side + ' Lat']), lng = _attNum(r[side + ' Lng']);
+  if (!withPlace) return null;
+  if (lat == null || lng == null) return dev ? { none: dev } : null;
+  return { lat: lat, lng: lng, acc: _attNum(r[side + ' Precision']), device: dev };
+}
+/** One day out: the taps (Manila H:MM from the stamps), and the places only for those allowed to see them. */
+function _attOut(r, withPlace) {
+  var inMs = _attMs(r['Time In At']), outMs = _attMs(r['Time Out At']);
+  return { date: r.ymd, employee: String(r['Employee'] || ''), username: String(r['Username'] || ''),
+           tin: _attHM(inMs), tout: _attHM(outMs), inAt: inMs ? new Date(inMs).toISOString() : '', outAt: outMs ? new Date(outMs).toISOString() : '',
+           inPlace: _attPlace(r, 'In', withPlace), outPlace: _attPlace(r, 'Out', withPlace), flags: String(r['Flags'] || '') };
+}
+/** What the person's card shows: today's taps, the server's clock, and whether today counts yet. */
+function _attMine(who, now, settings) {
+  var m = _attManila(now), r = _attFind(who.username, m.ymd), s = _dtrSettings()[who.employee] || {};
+  var day = r ? _attOut(r, true) : { date: m.ymd, tin: '', tout: '', inAt: '', outAt: '', inPlace: null, outPlace: null, flags: '' };
+  var outMs = r ? _attMs(r['Time Out At']) : 0;
+  return { success: true, on: true, today: m.ymd, nowMs: now.getTime(), nowMin: m.min, counting: m.ymd >= settings.start, start: settings.start, office: settings.office,
+           workDay: dtrWorkDays(s.workDays || '').indexOf(dtrDow(m.ymd)) >= 0, day: day,
+           canUndo: !!outMs && now.getTime() - outMs <= ATT_UNDO_MS, undoUntil: outMs ? new Date(outMs + ATT_UNDO_MS).toISOString() : '' };
+}
+/** The taps of everyone in a cutoff, for dtrPrefill: username → { from, today, days: { ymd: { in, out } } }. */
+function _attTapsFor(period) {
+  var st = _attSettings();
+  if (!st.on) return null;
+  var r = dtrPeriodRange(period);
+  if (!r || r.to < st.start) return null;
+  var today = _attManila(_attNow()).ymd, by = {};
+  _attRows().forEach(function (x) {
+    if (x.ymd < r.from || x.ymd > r.to) return;
+    var u = String(x['Username'] || '').trim().toLowerCase(), inMs = _attMs(x['Time In At']), outMs = _attMs(x['Time Out At']);
+    if (!u || !inMs) return;
+    (by[u] = by[u] || {})[x.ymd] = { 'in': _attHM(inMs), out: _attHM(outMs) };
+  });
+  return { from: st.start, today: today, by: by };
+}
+function _attTapsOf(taps, username) {
+  if (!taps) return null;
+  return { from: taps.from, today: taps.today, days: taps.by[String(username || '').trim().toLowerCase()] || {} };
+}
+/** A saved DTR keeps its taps: what the server holds wins over what the page sent; a tapped day HR changed becomes 'hr'. */
+function _attKeepTaps(oldDays, days) {
+  var old = {}; (oldDays || []).forEach(function (d) { if (d && d.date) old[d.date] = d; });
+  var same = function (a, b) { return ['type', 'in1', 'out1', 'in2', 'out2', 'remark'].every(function (k) { return String(a[k] || '') === String(b[k] || ''); }); };
+  return days.map(function (d) {
+    var o = old[d.date], n = Object.assign({}, d);
+    delete n.src; delete n.tap;
+    if (!o) return n;
+    if (o.tap) n.tap = o.tap;
+    if (o.src === 'hr' || (o.src === 'tap' && !same(o, d))) n.src = 'hr';
+    else if (o.src === 'tap') n.src = 'tap';
+    return n;
+  });
+}
+function _attRefuse(msg, extra) { return _dtrRefuse(msg, extra); }
+
+/** getMyAttendance — the signed-in person's today. { on: false } for anyone not on the time record. */
+function handleGetMyAttendance(params) {
+  try {
+    var me = _dtrUser();
+    if (!me) return _attRefuse('Sign in again.');
+    var st = _attSettings();
+    if (!st.on || !_dtrOn()) return { success: true, off: true, on: false };
+    var who = _attWho(me);
+    if (!who) return { success: true, on: false };
+    return _attMine(who, _attNow(), st);
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/** timeIn — one a day, from 5:00 AM to before 5:00 PM (Manila, the server's clock). */
+function handleTimeIn(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser();
+      if (!me) return _attRefuse('Sign in again.');
+      var st = _attSettings();
+      if (!st.on || !_dtrOn()) return { success: false, off: true, message: 'Time in and out is switched off.' };
+      var who = _attWho(me);
+      if (!who) return _attRefuse('You are not on the time record (fixed salary, or no payroll link). Ask HR.');
+      var now = _attNow(), m = _attManila(now), r = _attFind(who.username, m.ymd);
+      if (r && _attMs(r['Time In At'])) { var x = _attMine(who, now, st); x.success = false; x.message = 'You already timed in at ' + _attHM(_attMs(r['Time In At'])) + ' today.'; return x; }
+      if (m.min < ATT_FIRST) return _attRefuse('Time in opens at 5:00 AM.');
+      if (m.min >= ATT_LAST) return _attRefuse('It is past 5:00 PM — a time in is not taken now. Ask HR to add the day.');
+      var row = r || { 'Date': m.ymd, 'Employee': who.employee, 'Username': who.username };
+      row['Time In'] = dtrFmt(m.min); row['Time In At'] = now.toISOString(); row['Updated At'] = now.toISOString();
+      _attPut(row);
+      var out = _attMine(who, now, st);
+      out.message = 'Timed in at ' + dtrFmt(m.min) + '.';
+      return out;
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** timeOut — after the day's time in; once (undo within 5 minutes to take it back). */
+function handleTimeOut(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser();
+      if (!me) return _attRefuse('Sign in again.');
+      var st = _attSettings();
+      if (!st.on || !_dtrOn()) return { success: false, off: true, message: 'Time in and out is switched off.' };
+      var who = _attWho(me);
+      if (!who) return _attRefuse('You are not on the time record. Ask HR.');
+      var now = _attNow(), m = _attManila(now), r = _attFind(who.username, m.ymd);
+      if (!r || !_attMs(r['Time In At'])) return _attRefuse('Time in first — there is no time in for today.');
+      if (_attMs(r['Time Out At'])) { var x = _attMine(who, now, st); x.success = false; x.message = 'You already timed out at ' + _attHM(_attMs(r['Time Out At'])) + '.'; return x; }
+      r['Time Out'] = dtrFmt(m.min); r['Time Out At'] = now.toISOString(); r['Updated At'] = now.toISOString();
+      _attPut(r);
+      var out = _attMine(who, now, st);
+      out.message = 'Timed out at ' + dtrFmt(m.min) + '.';
+      return out;
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** undoTimeOut — within 5 minutes of the time out; the time out (and its place) are cleared, the undo noted. */
+function handleUndoTimeOut(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser();
+      if (!me) return _attRefuse('Sign in again.');
+      var who = _attWho(me);
+      if (!who) return _attRefuse('You are not on the time record.');
+      var now = _attNow(), m = _attManila(now), r = _attFind(who.username, m.ymd), outMs = r ? _attMs(r['Time Out At']) : 0;
+      if (!outMs) return _attRefuse('There is no time out to undo today.');
+      if (now.getTime() - outMs > ATT_UNDO_MS) return _attRefuse('The 5 minutes to undo have passed. Ask HR to correct it on your daily time record.');
+      r['Flags'] = (String(r['Flags'] || '') + (r['Flags'] ? '; ' : '') + 'time out ' + _attHM(outMs) + ' undone').slice(0, 300);
+      ['Time Out', 'Time Out At', 'Out Lat', 'Out Lng', 'Out Precision', 'Out Device'].forEach(function (h) { r[h] = ''; });
+      r['Updated At'] = now.toISOString();
+      _attPut(r);
+      var out = _attMine(who, now, _attSettings());
+      out.message = 'Time out undone.';
+      return out;
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** attachTapLocation({which: 'in'|'out', lat, lng, acc, device} | {which, none: reason}) — the place of the
+    person's own tap of today, within 3 minutes of it, only where none is saved yet. */
+function handleAttachTapLocation(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser();
+      if (!me) return _attRefuse('Sign in again.');
+      var who = _attWho(me);
+      if (!who) return _attRefuse('You are not on the time record.');
+      var p = params || {}, side = p.which === 'out' ? 'Out' : p.which === 'in' ? 'In' : '';
+      if (!side) return _attRefuse('Which tap?');
+      var now = _attNow(), r = _attFind(who.username, _attManila(now).ymd), at = r ? _attMs(r['Time ' + side + ' At']) : 0;
+      if (!at) return _attRefuse('There is no time ' + side.toLowerCase() + ' today to attach a place to.');
+      if (now.getTime() - at > ATT_PLACE_MS) return _attRefuse('Too late to add the place to this tap.');
+      if (String(r[side + ' Lat']) !== '' || String(r[side + ' Device'] || '') !== '') return _attRefuse('This tap already has its place.');
+      if (p.none) {
+        r[side + ' Device'] = ('none: ' + String(p.none).replace(/[^\w .\-]/g, '')).slice(0, 40);
+      } else {
+        var lat = parseFloat(p.lat), lng = parseFloat(p.lng), acc = parseFloat(p.acc);
+        if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return _attRefuse('That is not a place.');
+        r[side + ' Lat'] = Math.round(lat * 1e6) / 1e6; r[side + ' Lng'] = Math.round(lng * 1e6) / 1e6;
+        r[side + ' Precision'] = isFinite(acc) && acc >= 0 ? Math.round(acc) : '';
+        r[side + ' Device'] = String(p.device || '').replace(/[^\w .\-]/g, '').slice(0, 20) || 'browser';
+      }
+      r['Updated At'] = now.toISOString();
+      _attPut(r);
+      return { success: true, place: _attPlace(r, side, true) };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** getAttendance({from, to}) — hr, director (with places); admin, management (times only). At most 62 days. */
+function handleGetAttendance(params) {
+  try {
+    var me = _dtrUser();
+    if (!me || _ATT_SEE_ALL.indexOf(me.role) < 0) return _attRefuse('Time in and out is for HR, admin, management and the director.');
+    var st = _attSettings(), today = _attManila(_attNow()).ymd;
+    var from = String((params && params.from) || today).slice(0, 10), to = String((params && params.to) || from).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return _attRefuse('Choose the days to show.');
+    if ((Date.parse(to) - Date.parse(from)) / 86400000 > 62) return _attRefuse('Show at most two months at a time.');
+    var places = _ATT_PLACES.indexOf(me.role) >= 0, settings = _dtrSettings();
+    var rows = _attRows().filter(function (r) { return r.ymd >= from && r.ymd <= to; }).map(function (r) { return _attOut(r, places); });
+    var people = _dtrEligible().map(function (e) { var s = settings[e.employee] || {}; return { employee: e.employee, username: e.username, position: s.position || '', workDays: s.workDays || '' }; });
+    return { success: true, from: from, to: to, today: today, nowMs: _attNow().getTime(), on: st.on, start: st.start, places: places,
+             office: places ? st.office : null, people: people, rows: rows, holidays: _attHolidays(from, to), canSet: _ATT_PLACES.indexOf(me.role) >= 0 };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+function _attHolidays(from, to) {
+  var out = {};
+  try {
+    var data = _payrollHolidaysSheet().getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      var dv = data[i][1], ds = dv instanceof Date ? formatDate(dv) : String(dv || '').slice(0, 10);
+      if (ds >= from && ds <= to) out[ds] = String(data[i][2] || 'Regular') + ' holiday';
+    }
+  } catch (e) {}
+  return out;
+}
+
+/** saveAttendanceSettings({office: {lat, lng, radius}} | {clearOffice: true}) — HR and the director. */
+function handleSaveAttendanceSettings(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser();
+      if (!me || _ATT_PLACES.indexOf(me.role) < 0) return _attRefuse('Only HR or the director can set the office.');
+      var p = params || {}, o = p.office;
+      if (typeof o === 'string') { try { o = JSON.parse(o); } catch (e) { o = null; } }
+      if (p.clearOffice === true || p.clearOffice === 'true') { _attSaveSetting('office', '', me.name); return { success: true, office: null, message: 'Office point cleared.' }; }
+      var lat = o && parseFloat(o.lat), lng = o && parseFloat(o.lng), rad = o && parseFloat(o.radius);
+      if (!o || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return _attRefuse('That is not a place.');
+      rad = isFinite(rad) ? Math.max(50, Math.min(1000, Math.round(rad))) : 150;
+      _attSaveSetting('office', (Math.round(lat * 1e6) / 1e6) + ',' + (Math.round(lng * 1e6) / 1e6) + ',' + rad, me.name);
+      return { success: true, office: _attSettings().office, message: 'Office point saved.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** refreshDtrFromTaps({dtrNo}) — HR or the director, while the record is a draft or sent back for a correction:
+    the tapped days are made again from the taps; a day HR changed, and the days before the start, stay. */
+function handleRefreshDtrFromTaps(params) {
+  return _withLock(function () {
+    try {
+      if (!_dtrOn()) return { success: false, off: true, message: 'Daily time records are switched off.' };
+      var me = _dtrUser();
+      if (!me || _DTR_EDIT.indexOf(me.role) < 0) return _dtrRefuse('Only HR or the director can update a daily time record.');
+      var r = _dtrFind(params && params.dtrNo);
+      if (!r) return _dtrRefuse('That daily time record was not found.');
+      var period = String(r['Period']), stt = String(r['Status']);
+      if (stt !== DTR_ST.draft && stt !== DTR_ST.fix) return _dtrRefuse('Only a draft, or one sent back for a correction, takes new taps.');
+      if (_dtrApproved(period)) return _dtrRefuse('This cutoff\'s payroll is approved — the record is locked.', { locked: true });
+      var taps = _attTapsFor(period);
+      if (!taps) return _dtrRefuse('Time in and out does not cover this cutoff.');
+      var s = _dtrSettings()[String(r['Employee'])] || {};
+      var fresh = dtrPrefill(period, s.workDays || '', _dtrHolidays(period), _attTapsOf(taps, r['Username'])), byDate = {};
+      fresh.forEach(function (d) { byDate[d.date] = d; });
+      var old = JSON.parse(String(r['Days JSON'] || '[]')), changed = 0;
+      var days = old.map(function (d) {
+        if (d.src !== 'tap' || !byDate[d.date]) return d;
+        if (JSON.stringify(byDate[d.date]) !== JSON.stringify(d)) changed++;
+        return byDate[d.date];
+      });
+      if (!changed) return { success: true, changed: 0, message: 'Already up to date with the taps.' };
+      var t = dtrTotals(days), obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+      obj['Days JSON'] = JSON.stringify(days); obj['Total Hours'] = t.hours; obj['Days Present'] = t.present;
+      obj['Updated By'] = me.name; obj['Updated At'] = _dtrNow();
+      _dtrPut(r.rowIndex, obj);
+      _dtrLog(String(r['DTR No']), 'updated from time in and out', me.name, changed + ' day(s)', _dtrSummary(old), _dtrSummary(days));
+      return { success: true, changed: changed, totals: t, message: changed + ' day(s) updated from time in and out.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+/* ═══ end A435 ═══════════════════════════════════════════════════════════════════════════════════════ */
 
 
 function handleGetPayrollEmployees() {

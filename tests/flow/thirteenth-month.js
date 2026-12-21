@@ -143,7 +143,7 @@ const rowsOut = () => p.rows.concat([{ employee: 'JULIAN, MARC KHENT', nameInFil
 sec('2 · Code.gs 10: who may import, and how');
 let ctx = fresh();
 const GS = fs.readFileSync(path.join(__dirname, '../../apps-script/Code.gs'), 'utf8');
-ok('CODE_VERSION is 12 (A432 carries A431)', /var CODE_VERSION = 12;/.test(GS));
+ok('CODE_VERSION is 13 (A435 carries A432 and A431)', /var CODE_VERSION = 13;/.test(GS));
 eq('a sales login cannot read the import', get(ctx, { action: 'get13thMonthImport', year: '2026', token: 't-ger' }).success, false);
 eq('management cannot either', get(ctx, { action: 'get13thMonthImport', year: '2026', token: 't-mgmt' }).success, false);
 ok('importing by GET is refused (POST only)', /POST/.test(get(ctx, { action: 'save13thMonthImport', year: '2026', token: 't-dir' }).message || ''));

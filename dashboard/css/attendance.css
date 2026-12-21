@@ -1,0 +1,89 @@
+/* A435 — the Today card: time in and time out on each person's own home (js/attendance.js). Tokens only, so it follows
+   light and dark; every state reads in words before colour (In / Out / Late / Office / Away / No location). */
+.att { position: relative; }
+.att .att-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.att h2 { font: 600 15px/1.3 var(--hx-text); color: var(--hx-ink); margin: 0; letter-spacing: -.01em; }
+.att .att-day { font: 500 13px/1 var(--hx-text); color: var(--hx-ink-3); }
+.att .att-trial { margin-left: auto; }
+.att-trial { font: 600 11px/1 var(--hx-text); color: var(--hx-navy-text); background: var(--hx-navy-soft);
+  border: 1px solid var(--hx-navy-line); border-radius: 999px; padding: 4px 9px; letter-spacing: .01em; }
+
+.att .att-figs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0 4px; max-width: 440px; }   /* In and Out stay read together on a wide card */
+.att .att-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.att .att-lab { font: 600 12px/1.2 var(--hx-text); color: var(--hx-ink-3); }
+.att .att-time { font: 600 28px/1.1 var(--hx-display, var(--hx-text)); color: var(--hx-ink); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.att .att-dash { color: var(--hx-ink-3); font-weight: 400; }
+.att .att-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 22px; }
+/* the status words — the same on the card and on HR's board */
+.att-late, .att-hrs, .att-where { display: inline-block; font: 600 12px/1 var(--hx-text); border-radius: 999px; padding: 4px 8px; border: 1px solid transparent; white-space: nowrap; }
+.att-late { color: var(--hx-warn); background: var(--hx-warn-soft); border-color: var(--hx-warn-line); }
+.att-hrs { color: var(--hx-ink); background: var(--hx-inset); border-color: var(--hx-hair); font-variant-numeric: tabular-nums; }
+.att-where { color: var(--hx-ink-3); background: transparent; border-color: var(--hx-hair); font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.att-where.office { color: var(--hx-ok); background: var(--hx-ok-soft); border-color: var(--hx-ok-line); font-weight: 600; }
+.att-where.away { color: var(--hx-warn); background: var(--hx-warn-soft); border-color: var(--hx-warn-line); font-weight: 600; }
+.att-where.finding { animation: att-breathe 1.6s ease-in-out infinite; }
+@keyframes att-breathe { 50% { opacity: .45; } }
+
+.att .att-acts { display: flex; gap: 8px; margin-top: 12px; }
+.att .att-go { appearance: none; flex: 1 1 auto; min-height: 48px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--hx-navy); color: #fff; font: 600 16px/1 var(--hx-text); letter-spacing: -.01em;
+  transition: transform 100ms ease-out, opacity 150ms ease, background 150ms ease; }
+.att .att-go:hover { background: var(--hx-navy-ink, var(--hx-navy)); }
+.att .att-go:active { transform: scale(.97); }
+.att .att-go.busy, .att .att-go:disabled { opacity: .6; cursor: progress; }
+.att .att-go:focus-visible, .att .att-quiet:focus-visible { outline: 2px solid var(--hx-cyan-ring, var(--hx-navy)); outline-offset: 2px; }
+.att .att-quiet { appearance: none; border: 1px solid var(--hx-hair); background: var(--hx-card); color: var(--hx-ink); cursor: pointer;
+  font: 600 13px/1 var(--hx-text); padding: 10px 14px; border-radius: 999px; transition: transform 100ms ease-out; }
+.att .att-quiet:active { transform: scale(.97); }
+.att .att-note { margin: 10px 0 0; font: 400 13px/1.45 var(--hx-text); color: var(--hx-ink-3); }
+.att .att-nudge { margin: 10px 0 0; font: 600 13px/1.4 var(--hx-text); color: var(--hx-warn); }
+.att .att-nudge span { font-size: 9px; vertical-align: 2px; margin-right: 4px; }
+.att.att-remind { box-shadow: inset 0 0 0 1.5px var(--hx-warn-line); }
+.att .att-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* on a computer the button keeps a hand's width instead of the whole card */
+@media (min-width: 641px) { .att .att-go { flex: 0 1 260px; } }
+@media (max-width: 640px) { .att .att-time { font-size: 26px; } }
+@media (prefers-reduced-motion: reduce) {
+  .att .att-go, .att .att-quiet { transition: none; }
+  .att-where.finding { animation: none; opacity: .7; }
+}
+@media (prefers-contrast: more) { .att-where, .att-late, .att-hrs { border-color: currentColor; } }
+
+/* HR's board on the daily time records page (js/hr-attendance.js) */
+.dtr-page .dtr-views { margin-top: 12px; }
+.dtr-page .dtr-views .dtr-seg { padding: 8px 14px; font-size: 13px; }
+.att-bar .att-daypick { display: flex; align-items: center; gap: 4px; }
+.att-bar .att-daypick input { font: 500 14px/1.2 var(--hx-text); color: var(--hx-ink); background: var(--hx-inset); border: 1px solid var(--hx-hair); border-radius: 10px; padding: 7px 10px; }
+.att-bar .att-step { font-size: 18px; padding: 6px 12px; }
+.att-table .att-late { margin-left: 4px; }
+.att-table td.att-wh { white-space: nowrap; }
+.att-table td.att-wh > * { vertical-align: middle; }
+.att-table .att-side { font: 600 11px/1 var(--hx-text); color: var(--hx-ink-3); margin: 0 4px 0 8px; }
+.att-table .att-side:first-child { margin-left: 0; }
+.att-map { text-decoration: none; border-radius: 999px; }
+.att-map:hover .att-where { text-decoration: underline; }
+.att-map:focus-visible { outline: 2px solid var(--hx-cyan-ring, var(--hx-navy)); outline-offset: 2px; }
+.att-office { margin-bottom: 16px; }
+.att-off-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.att-off-row input { width: 160px; }
+/* the taps a DTR day came from, under the day in the editor */
+.dtr-tap { grid-column: 1 / -1; font: 500 12px/1.3 var(--hx-text); color: var(--hx-ink-3); font-variant-numeric: tabular-nums; }
+.dtr-tap b { color: var(--hx-warn); font-weight: 600; }
+
+/* a phone: the card comes straight under the large title (the Apple phone home orders its sections; the title is 1),
+   and the board's rows stack — name and status, then In / Out / Hours, then where */
+@media screen and (max-width: 640px) {
+  html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-deck > .hx-col > #hxAtt,
+  html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-deck > .dh-col > #hxAtt { order: 1; }
+  /* #attList: the skin styles every table cell; the stacked row must win over it */
+  #attList .att-table thead { display: none; }
+  #attList .att-table, #attList .att-table tbody { display: block; }
+  #attList .att-table tr { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 18px; align-items: center; padding: 12px 2px; border-bottom: 1px solid var(--hx-hair-2); }
+  #attList .att-table td { display: block; padding: 0; border: 0; text-align: left; background: none; }
+  #attList .att-table td.att-n { grid-column: 1 / 3; }
+  #attList .att-table td.att-s { grid-column: 3; grid-row: 1; justify-self: end; }
+  #attList .att-table td[data-l]::before { content: attr(data-l); display: block; font: 600 11px/1.2 var(--hx-text); color: var(--hx-ink-3); margin-bottom: 2px; }
+  #attList .att-table td.att-wh { grid-column: 1 / -1; white-space: normal; }
+  #attList .att-table td.att-wh:empty { display: none; }
+}

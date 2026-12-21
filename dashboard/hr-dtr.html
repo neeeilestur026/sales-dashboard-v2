@@ -6,6 +6,7 @@
   <title>Daily time records</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/hr-dtr.css">
+  <link rel="stylesheet" href="css/attendance.css">
   <link rel="stylesheet" href="css/ledger.css">
   <link rel="stylesheet" href="css/apple.css">
 </head>
@@ -17,8 +18,31 @@
     <div class="page-header">
       <h1>Daily time records</h1>
       <p id="dtrLead">HR enters each hourly employee's time record. The employee confirms it, HR files it with the director, and a filed record fills the payroll hours.</p>
+      <div class="dtr-segs dtr-views" role="tablist" aria-label="View">
+        <button type="button" role="tab" class="dtr-seg on" id="dtrTabRec" aria-selected="true" aria-controls="dtrRecView" data-v="rec">Records</button>
+        <button type="button" role="tab" class="dtr-seg" id="dtrTabAtt" aria-selected="false" aria-controls="attView" data-v="att" tabindex="-1">Time in and out</button>
+      </div>
     </div>
 
+    <div id="attView" role="tabpanel" aria-labelledby="dtrTabAtt" hidden>
+      <section class="chart-card dtr-bar att-bar" aria-label="Day">
+        <div class="att-daypick">
+          <button type="button" class="dtr-btn quiet att-step" data-att="prev" aria-label="Day before">‹</button>
+          <input type="date" id="attDate" aria-label="Day">
+          <button type="button" class="dtr-btn quiet att-step" data-att="next" aria-label="Day after">›</button>
+          <button type="button" class="dtr-btn quiet" data-att="today">Today</button>
+        </div>
+        <p class="dtr-sum" id="attSum" aria-live="polite"></p>
+        <div class="dtr-acts" id="attActs"></div>
+      </section>
+      <section class="chart-card att-office" id="attOffice" hidden aria-labelledby="attOffH"></section>
+      <section class="chart-card" aria-labelledby="attListH">
+        <h2 class="dtr-h" id="attListH">Who is in</h2>
+        <div id="attList"><p class="dtr-quiet">Loading…</p></div>
+      </section>
+    </div>
+
+    <div id="dtrRecView" role="tabpanel" aria-labelledby="dtrTabRec">
     <section class="chart-card dtr-bar" aria-label="Cutoff">
       <label class="dtr-cut"><span>Cutoff</span><select id="dtrPeriod"></select></label>
       <p class="dtr-sum" id="dtrSum" aria-live="polite"></p>
@@ -34,12 +58,15 @@
 
     <section class="chart-card dtr-editor" id="dtrEditor" hidden aria-labelledby="dtrEdH"></section>
     <section class="chart-card dtr-settings" id="dtrSettings" hidden aria-labelledby="dtrSetH"></section>
+    </div>
   </main>
 
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/ledger-nav.js"></script>
   <script src="js/dtr-model.js"></script>
+  <script src="js/attendance-model.js"></script>
   <script src="js/hr-dtr.js"></script>
+  <script src="js/hr-attendance.js"></script>
 </body>
 </html>

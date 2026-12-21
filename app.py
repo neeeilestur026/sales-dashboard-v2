@@ -60,6 +60,12 @@ def _scrub_json(response):
         logging.getLogger(__name__).exception("scrub failed")
 
 
+# A435 — the pages that may ask for the location: each person's own home (the time in / time out card) and the
+# DTR page (the office point). Every other page keeps geolocation=() as before.
+_GEO_PAGES = frozenset(['/dashboard.html', '/admin.html', '/hr-home.html', '/leadgen-home.html', '/management-home.html',
+                        '/director-home.html', '/hr-dtr.html'])
+
+
 def create_app():
     app = Flask(__name__, static_folder="static", template_folder="templates")
 
@@ -132,8 +138,10 @@ def create_app():
         response.headers['X-XSS-Protection'] = '1; mode=block'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         # A316 — the camera is allowed on the warehouse scanner page only; every other page keeps it off.
-        response.headers['Permissions-Policy'] = ('camera=(self), microphone=(), geolocation=()'
-                                                  if request.path == '/scan.html' else 'camera=(), microphone=(), geolocation=()')
+        # A435 — the location only where a time in / time out is tapped (the homes) or the office point is set (hr-dtr).
+        cam = 'camera=(self)' if request.path == '/scan.html' else 'camera=()'
+        geo = 'geolocation=(self)' if request.path in _GEO_PAGES else 'geolocation=()'
+        response.headers['Permissions-Policy'] = cam + ', microphone=(), ' + geo
         response.headers.pop('Server', None)
         # A299/A300/A304 — HSTS ramped 300 s → 1 day → 1 year once each step held on Render.
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'

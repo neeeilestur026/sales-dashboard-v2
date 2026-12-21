@@ -15,11 +15,11 @@ function getSession() {
     const session = JSON.parse(raw);
     if (!session || !session.name || !session.role) return null;
 
-    // Check session expiry (8 hours)
+    // Check session expiry (10 hours since A435: one sign-in covers 8:00 to 5:00 and the time out; Code.gs matches)
     if (session.loginTime) {
       const elapsed = Date.now() - session.loginTime;
-      const EIGHT_HOURS = 8 * 60 * 60 * 1000;
-      if (elapsed > EIGHT_HOURS) {
+      const TEN_HOURS = 10 * 60 * 60 * 1000;
+      if (elapsed > TEN_HOURS) {
         localStorage.removeItem(SESSION_KEY);
         return null;
       }

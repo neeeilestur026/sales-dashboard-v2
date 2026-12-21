@@ -126,6 +126,7 @@ function dtrEditor(rec) {
     `<footer class="dtr-ed-foot"><p class="dtr-tot" id="dtrTot" aria-live="polite"></p><div class="dtr-ed-acts">` +
     `<button type="button" class="dtr-btn quiet" data-a="close">Close</button>` +
     `<button type="button" class="dtr-btn" data-a="pdf" data-no="${dtrE(rec.dtrNo)}">PDF</button>` +
+    (may && (rec.status === 'Draft' || rec.status === 'Correction asked') && rec.days.some(d => d.src === 'tap') ? `<button type="button" class="dtr-btn quiet" data-a="taps" title="Saves your changes first; days you changed stay as they are">Update from time in and out</button>` : '') +
     (may ? `<button type="button" class="dtr-btn${rec.status === 'Draft' || rec.status === 'Correction asked' ? '' : ' pri'}" data-a="save">Save</button>` : '') +
     (may && (rec.status === 'Draft' || rec.status === 'Correction asked') ? `<button type="button" class="dtr-btn pri" data-a="savesend">Save &amp; send to ${dtrE(dtrName(rec.employee).split(' ')[0])}</button>` : '') +
     `</div></footer>`;
@@ -146,7 +147,14 @@ function dtrDayRow(d, i, may) {
     `${tin('in1')}${tin('out1')}${tin('in2')}${tin('out2')}` +
     `<span class="num dtr-hrs" data-h="${i}"></span>` +
     `<input type="text" class="dtr-rem" data-i="${i}" data-rem="1" maxlength="80" value="${dtrE(d.remark || '')}" placeholder="${d.type === 'leave' ? 'Which leave? (required)' : ''}"${dis}>` +
-    `<span class="dtr-prob" data-p="${i}" role="status"></span></div>`;
+    `<span class="dtr-prob" data-p="${i}" role="status"></span>${dtrTapLine(d)}</div>`;
+}
+/** A435 — the taps a day came from, kept beside whatever HR types ("Tapped in 8:40 · out 15:20 · changed by HR"). */
+function dtrTapLine(d) {
+  if (!d.tap && d.src !== 'hr' && !(d.src === 'tap' && d.type === 'work')) return '';   // a rest day or holiday nobody tapped: nothing to say
+  if (!d.tap && d.src === 'tap' && d.date >= dtrToday()) return '<span class="dtr-tap">Tapped: not yet</span>';
+  const t = d.tap || {}, bits = [t.in ? 'in ' + t.in : 'no time in', t.in ? (t.out ? 'out ' + t.out : 'no time out') : ''].filter(Boolean);
+  return `<span class="dtr-tap">Tapped: ${dtrE(bits.join(' · '))}${d.src === 'hr' ? ' · <b>changed by HR</b>' : ''}</span>`;
 }
 function dtrOnInput(ev) {
   const inp = ev.target, i = +inp.getAttribute('data-i'), d = dtrOpen.days[i];
@@ -181,6 +189,20 @@ function dtrSetType(i, t) {
 }
 function dtrClose() { dtrOpen = null; const b = document.getElementById('dtrEditor'); b.hidden = true; b.innerHTML = ''; }
 
+/** A435 — save what HR typed (so those days become HR's), then bring in the taps made since the record was started. */
+async function dtrRefreshTaps() {
+  if (!dtrOpen || dtrBusy) return;
+  dtrBusy = true;
+  try {
+    const pos = (document.getElementById('dtrPos') || {}).value;
+    const s = await apiSaveDtr(dtrOpen.dtrNo, dtrOpen.days, pos);
+    if (!s || !s.success) throw new Error((s && s.message) || 'Not saved.');
+    const r = await apiRefreshDtrFromTaps(dtrOpen.dtrNo);
+    if (!r || !r.success) throw new Error((r && r.message) || 'Not updated.');
+    dtrToast(r.message || 'Updated.');
+    await dtrLoad();
+  } catch (e) { dtrToast(e.message, 'error'); } finally { dtrBusy = false; }
+}
 async function dtrSave(andSend) {
   if (!dtrOpen || dtrBusy) return;
   const t = dtrTotals(dtrOpen.days);
@@ -241,6 +263,7 @@ async function dtrClick(ev) {
   if (a === 'close') { dtrClose(); return; }
   if (a === 'save') { dtrSave(false); return; }
   if (a === 'savesend') { dtrSave(true); return; }
+  if (a === 'taps') { dtrRefreshTaps(); return; }
   if (a === 'settings') { dtrSettings(); return; }
   if (a === 'setclose') { document.getElementById('dtrSettings').hidden = true; return; }
   if (a === 'setsave') { dtrSettingsSave(); return; }

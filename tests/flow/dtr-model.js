@@ -59,5 +59,20 @@ eq('names as names', [M.dtrPersonName('DANDAN', 'CRYSTAL GAYLE'), M.dtrPersonNam
 eq('a date as the record prints it', M.dtrDateLabel('2026-09-26'), { weekday: 'Saturday', date: '26 September 2026' });
 eq('hours as printed', [8, 104, 6.333, 7.5].map(M.dtrHoursText), ['8', '104', '6.33', '7.50']);
 
+sec('A435 · the taps fill the record from the start date');
+{
+  const taps = { from: '2027-01-11', today: '2027-01-20', days: { '2027-01-11': { in: '8:40', out: '17:00' }, '2027-01-12': { in: '12:30', out: '' }, '2027-01-16': { in: '8:00', out: '12:00' } } };
+  const days = M.dtrPrefill('2027-01-B', '', {}, taps), d = x => days.find(y => y.date === x);
+  ok('a tapped day: the taps, Late, kept as the source', d('2027-01-11').in1 === '8:40' && d('2027-01-11').out2 === '17:00' && M.dtrDayHours(d('2027-01-11')).late && d('2027-01-11').src === 'tap' && d('2027-01-11').tap.in === '8:40', d('2027-01-11'));
+  ok('no time out on a past day: to 5:00, NO TIME OUT', d('2027-01-12').in2 === '12:30' && d('2027-01-12').out2 === '17:00' && d('2027-01-12').remark === 'NO TIME OUT', d('2027-01-12'));
+  ok('a worked rest day (Saturday) is a work day', d('2027-01-16').type === 'work' && M.dtrDayHours(d('2027-01-16')).hours === 4, d('2027-01-16'));
+  ok('a past work day with no tap is left open for HR', d('2027-01-13').remark === 'NO TIME IN' && M.dtrDayHours(d('2027-01-13')).problems.length > 0, d('2027-01-13'));
+  ok('today and later wait, with no remark yet', d('2027-01-20').remark === '' && d('2027-01-21').remark === '' && d('2027-01-21').src === 'tap', [d('2027-01-20'), d('2027-01-21')]);
+  const before = M.dtrPrefill('2027-01-A', '', {}, taps);
+  ok('a cutoff before the start date is the standard day, no source', before.every(x => !x.src) && before.find(x => x.date === '2027-01-04').in1 === '8:00');
+  ok('src and tap survive dtrNormDay; nothing else does', JSON.stringify(M.dtrNormDay({ date: '2027-01-11', type: 'work', in1: '8:00', out2: '17:00', src: 'tap', tap: { in: '8:00', out: '' }, junk: 1 })).indexOf('junk') < 0 &&
+     M.dtrNormDay({ date: '2027-01-11', type: 'work', src: 'evil' }).src === undefined);
+}
+
 console.log(fail ? `\n${fail} of ${n} FAILED` : `\nall ${n} passed`);
 process.exit(fail ? 1 : 0);
