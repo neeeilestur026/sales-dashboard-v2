@@ -17,6 +17,12 @@
 
    ── CUTOFFS ─────────────────────────────────────────────────────────────────────────────────────────
    The payroll's own periods: 'YYYY-MM-A' = the 26th of the month before → the 10th; 'YYYY-MM-B' = 11th → 25th.
+
+   ── TIME IN AND OUT (A435, Neil 21 Dec 2026) ───────────────────────────────────────────────────────
+   From the start date (11 Jan 2027) a new record's days come from each person's own taps (dtrTapDay):
+   tapped in and out → those times; no time out → counted to 17:00, NO TIME OUT; no time in on a work day →
+   left open (NO TIME IN) for HR to settle; a tap on a rest day → a work day. A tapped day keeps its taps
+   (day.tap) and src 'tap'; a day HR changes becomes src 'hr' and is never refreshed from the taps again.
    ═══════════════════════════════════════════════════════════════════════════════════════════════════ */
 var DTR_TYPES = ['work', 'rest', 'leave', 'absent', 'holiday'];
 var DTR_STD = { in1: '8:00', out1: '12:00', in2: '13:00', out2: '17:00' };
@@ -125,6 +131,8 @@ function dtrNormDay(day) {
   var d = day || {}, type = DTR_TYPES.indexOf(d.type) >= 0 ? d.type : 'work', timed = type === 'work' || type === 'holiday';
   var out = { date: String(d.date || ''), type: type, in1: timed ? dtrTidy(d.in1) : '', out1: timed ? dtrTidy(d.out1) : '',
               in2: timed ? dtrTidy(d.in2) : '', out2: timed ? dtrTidy(d.out2) : '', remark: String(d.remark || '').trim().slice(0, 80) };
+  if (d.src === 'tap' || d.src === 'hr') out.src = d.src;                                       // A435 — where the day came from
+  if (d.tap && (dtrTidy(d.tap['in']) || dtrTidy(d.tap.out))) out.tap = { 'in': dtrTidy(d.tap['in']), out: dtrTidy(d.tap.out) };
   var h = dtrDayHours(out);
   out.hours = h.hours; out.late = h.late;
   return out;
@@ -136,11 +144,35 @@ function dtrWorkDays(s) {
     .filter(function (i) { return i >= 0; });
   return list.length ? list : [1, 2, 3, 4, 5];
 }
-/** A new DTR's days: standard times on work days, rest days off, payroll holidays named. holidays: { 'YYYY-MM-DD': name }. */
-function dtrPrefill(period, workDays, holidays) {
-  var wd = dtrWorkDays(workDays), hol = holidays || {};
+/** A435 — one day from the person's taps. tap: { in: 'H:MM', out: 'H:MM' } or null; work: a work day for them;
+    holiday: the payroll holiday's name or ''; open: the day is today or later (not over yet: nothing is marked missing). */
+function dtrTapDay(ymd, tap, work, holiday, open) {
+  var tin = tap ? dtrMin(tap['in']) : null, tout = tap ? dtrMin(tap.out) : null, hol = String(holiday || '').toUpperCase();
+  if (tin == null) {
+    if (hol) return dtrNormDay({ date: ymd, type: 'holiday', remark: hol, src: 'tap' });
+    if (!work) return dtrNormDay({ date: ymd, type: 'rest', src: 'tap' });
+    return dtrNormDay({ date: ymd, type: 'work', remark: open ? '' : 'NO TIME IN', src: 'tap' });   // left for HR: absent, leave or the times
+  }
+  var noOut = tout == null, end = noOut ? (open ? null : DTR_PM[1]) : tout;
+  var day = { date: ymd, type: hol ? 'holiday' : 'work', src: 'tap', tap: { 'in': dtrFmt(tin), out: noOut ? '' : dtrFmt(tout) },
+              remark: [hol, noOut && !open ? 'NO TIME OUT' : ''].filter(Boolean).join(' · ') };
+  if (tin < DTR_AM[1]) {                                    // a morning time in: straight through, or a morning only
+    day.in1 = dtrFmt(tin);
+    if (end != null) { if (end <= DTR_PM[0]) day.out1 = dtrFmt(end); else day.out2 = dtrFmt(end); }
+  } else {                                                  // from noon: the afternoon
+    day.in2 = dtrFmt(tin);
+    if (end != null) day.out2 = dtrFmt(end);
+  }
+  return dtrNormDay(day);
+}
+/** A new DTR's days: standard times on work days, rest days off, payroll holidays named. holidays: { 'YYYY-MM-DD': name }.
+    taps (A435, optional): { from: 'YYYY-MM-DD', today: 'YYYY-MM-DD', days: { 'YYYY-MM-DD': { in, out } } } — the person's
+    taps; from the start date on, each day comes from them (dtrTapDay). Without taps, or before the start: as before. */
+function dtrPrefill(period, workDays, holidays, taps) {
+  var wd = dtrWorkDays(workDays), hol = holidays || {}, t = taps && taps.from ? taps : null;
   return dtrDays(period).map(function (ymd) {
     var work = wd.indexOf(dtrDow(ymd)) >= 0;
+    if (t && ymd >= t.from) return dtrTapDay(ymd, (t.days || {})[ymd] || null, work, hol[ymd] || '', !!t.today && ymd >= t.today);
     if (hol[ymd]) return dtrNormDay({ date: ymd, type: 'holiday', remark: String(hol[ymd]).toUpperCase() });
     return work ? dtrNormDay({ date: ymd, type: 'work', in1: DTR_STD.in1, out1: DTR_STD.out1, in2: DTR_STD.in2, out2: DTR_STD.out2 })
                 : dtrNormDay({ date: ymd, type: 'rest' });
@@ -188,6 +220,6 @@ function dtrDateLabel(ymd) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { DTR_TYPES: DTR_TYPES, DTR_STD: DTR_STD, dtrPeriodRange: dtrPeriodRange, dtrDays: dtrDays, dtrPeriodOf: dtrPeriodOf,
     dtrMin: dtrMin, dtrFmt: dtrFmt, dtrTidy: dtrTidy, dtrDayHours: dtrDayHours, dtrNormDay: dtrNormDay, dtrWorkDays: dtrWorkDays,
-    dtrPrefill: dtrPrefill, dtrTotals: dtrTotals, dtrHoursText: dtrHoursText, dtrLabels: dtrLabels, dtrPersonName: dtrPersonName,
+    dtrPrefill: dtrPrefill, dtrTapDay: dtrTapDay, dtrTotals: dtrTotals, dtrHoursText: dtrHoursText, dtrLabels: dtrLabels, dtrPersonName: dtrPersonName,
     dtrDateLabel: dtrDateLabel, dtrDow: dtrDow };
 }

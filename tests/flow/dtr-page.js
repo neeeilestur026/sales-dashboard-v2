@@ -83,7 +83,7 @@ async function open(role, data) {
   sec('5 · the page, the card, the menus, the grid (by their source)');
   const HTML = read('hr-dtr.html'), CARD = read('js/dtr-card.js'), THEME = read('js/theme.js'), NAV = read('js/ledger-nav.js'), DH = read('js/director-home.js'), API = read('js/api.js');
   ok('the page loads api, auth, the nav, the rules, then itself — and carries no inline style', /js\/api\.js[\s\S]*js\/auth\.js[\s\S]*js\/ledger-nav\.js[\s\S]*js\/dtr-model\.js[\s\S]*js\/hr-dtr\.js/.test(HTML) && !/<style|style="/.test(HTML));
-  ok('theme.js loads the card (with its rules, in order) only on the person\'s own home', /DT_ROLES = \{ sales: 1, admin: 1, hr: 1, leadgen: 1, management: 1, director: 1 \}/.test(THEME) && /\['js\/dtr-model\.js', 'js\/dtr-card\.js'\]\.forEach[\s\S]*dj\.async = false/.test(THEME));
+  ok('theme.js loads the card (with its rules, in order) only on the person\'s own home', /DT_ROLES = \{ sales: 1, admin: 1, hr: 1, leadgen: 1, management: 1, director: 1 \}/.test(THEME) && /\['js\/dtr-model\.js', 'js\/dtr-card\.js', 'js\/attendance-model\.js', 'js\/attendance\.js'\]\.forEach[\s\S]*dj\.async = false/.test(THEME));   // A435 adds the Today card after the model it needs
   ok('the card never names who answers: the server takes it from the sign-in', /apiAnswerDtr\(rec\.dtrNo, 'confirm'\)/.test(CARD) && !/username/.test(CARD.split('function wire')[1]));
   ok('Confirm waits 6 s with an Undo before anything is sent', /pending = setTimeout\(send, 6000\)/.test(CARD) && /action: 'Undo'/.test(CARD));
   ok('the menu links: HR Work, admin Team, director Team, management Team', (NAV.match(/\['hr-dtr\.html', 'Daily time records'\]/g) || []).length === 4);

@@ -163,13 +163,14 @@ const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSale
   'releasePayslips',   // A312
   'markPayrollPaid', 'savePayrollContributionTables',   // A321
   'startDtrs', 'saveDtr', 'sendDtr', 'answerDtr', 'fileDtrs', 'saveDtrSettings',   // A422 — daily time records
+  'timeIn', 'timeOut', 'undoTimeOut', 'attachTapLocation', 'saveAttendanceSettings', 'refreshDtrFromTaps',   // A435 — time in and out
   'save13thMonthImport', 'release13thMonth',   // A425 — the 13th month, imported and released
   'save13thMonthFromPayroll'   // A431 — the finished year's approved payroll becomes the slips
 ];
 
 // Read-only actions that must always fetch fresh data (use GET, skip cache).
 // Stale cache caused approved quotations to revert to "Pending" on refresh.
-const NO_CACHE_READS = ['getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
+const NO_CACHE_READS = ['getMyAttendance', 'getAttendance', 'getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
 
 /**
  * General-purpose fetch wrapper with caching.
@@ -1357,6 +1358,16 @@ function apiSaveDtrSettings(p) {
   if (p && p.approvedBy !== undefined) q.approvedBy = p.approvedBy;
   return fetchFromAPI(q, { noCache: true });
 }
+/* A435 — time in and time out. Who taps is the session's person (Code.gs); the time is the server's clock; the page
+   sends no time. The place follows the tap (attachTapLocation, within 3 minutes). */
+function apiGetMyAttendance() { return fetchFromAPI({ action: 'getMyAttendance' }, { noCache: true }); }
+function apiTimeIn() { return fetchFromAPI({ action: 'timeIn' }, { noCache: true }); }
+function apiTimeOut() { return fetchFromAPI({ action: 'timeOut' }, { noCache: true }); }
+function apiUndoTimeOut() { return fetchFromAPI({ action: 'undoTimeOut' }, { noCache: true }); }
+function apiAttachTapLocation(which, place) { return fetchFromAPI(Object.assign({ action: 'attachTapLocation', which: which }, place || {}), { noCache: true }); }
+function apiGetAttendance(from, to) { return fetchFromAPI({ action: 'getAttendance', from: from, to: to || from }, { noCache: true }); }
+function apiSaveAttendanceOffice(office) { return fetchFromAPI({ action: 'saveAttendanceSettings', office: JSON.stringify(office || {}) }, { noCache: true }); }
+function apiRefreshDtrFromTaps(dtrNo) { return fetchFromAPI({ action: 'refreshDtrFromTaps', dtrNo: dtrNo }, { noCache: true }); }
 /** A422 — open a DTR as a PDF in a new tab: { dtrNo } for one person, { period } for the whole cutoff. Drawn by Flask
  *  as the signed-in person, so it shows only what their role may see. The tab opens first (a pop-up blocker allows
  *  that on the click) and is filled when the PDF arrives. */

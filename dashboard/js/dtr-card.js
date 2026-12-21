@@ -6,6 +6,7 @@
  *     Confirm (a 6 s Undo before it is sent) and Ask HR to correct (with a note). Who they are comes from their
  *     sign-in on the server; the card only shows what getMyDtrs returns for them.
  *   • HR, admin, management and the director — one line on the latest cutoff ("3 filed · 2 confirmed …") with Open.
+ *   • A435 — HR and the director also get today's time in line ("Today: 5 of 6 in · 1 late") with Open.
  * Quiet when there is nothing to say, when the backend does not know the actions yet (Code.gs before v9), or when
  * the switch is off. Tokens only; feedback on press; reduced motion respected.
  */
@@ -83,8 +84,17 @@
       var text = '<b>Daily time records</b> · ' + esc(dtrLabels(pick.period).short) + ': ' + (bits.length ? bits.join(' · ') : 'not started') + (missing && bits.length ? ' · ' + missing + ' not started' : '');
       parts.push(lineHtml(text, '<a class="dtrc-btn" href="hr-dtr.html?period=' + encodeURIComponent(pick.period) + '">Open</a>'));
     }).catch(function () {}));
+    /* A435 — today's time in, for HR and the director (attendance-model.js loads right after this file) */
+    var taps = null;
+    if ((s.role === 'hr' || s.role === 'director') && typeof apiGetAttendance === 'function') jobs.push(apiGetAttendance(today(), today()).then(function (r) {
+      if (!r || !r.success || !r.on || typeof attBoard !== 'function') return;
+      var b = attBoard(r.today, r.people, r.rows, r.holidays, r.office, r.today);
+      if (!b.summary.of && !b.summary.in) return;
+      taps = lineHtml('<b>Time in</b> · ' + esc(attSummaryText(b.summary, true)) + (r.today < r.start ? ' · trial' : ''), '<a class="dtrc-btn" href="hr-dtr.html?view=taps">Open</a>');
+    }).catch(function () {}));
 
     Promise.all(jobs).then(function () {
+      if (taps) parts.unshift(taps);
       if (!waiting && !parts.length) return;
       sec.innerHTML = (waiting ? '<div class="dtrc-mine">' + mineHtml(waiting) + '</div>' : '<h2 id="dtrcH" class="dtrc-sr">Daily time records</h2>') + parts.join('');
       sec.hidden = false;

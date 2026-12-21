@@ -47,7 +47,7 @@ ok('a POST with no token is refused with authError', r.success === false && r.au
 r = get(ctx, { action: 'getStats', token: 'nope' });
 ok('an unknown token is refused', r.success === false && r.authError === true, r);
 r = get(ctx, { action: 'getCodeVersion' });
-ok('getCodeVersion stays open (the smoke probe)', r.success === true && r.version === 12, r);
+ok('getCodeVersion stays open (the smoke probe)', r.success === true && r.version === 13, r);
 r = get(ctx, { action: 'addUser', token: 'anything' });
 ok('a mutation over GET is refused before anything else', /POST/.test(r.message || ''), r);
 r = get(ctx, { action: 'login', user: 'neil', pass: 'secret1' });
@@ -60,6 +60,8 @@ ok('a wrong password fails', r.success === false, r);
 r = post(ctx, { action: 'login', user: 'neil', pass: 'secret1' });
 ok('the right password logs in', r.success === true && !!r.token && r.role === 'sales', r);
 const neilToken = r.token;
+{ const srow = ctx.__store.Sessions.find(x => x[0] === r.token), span = srow ? new Date(srow[5]).getTime() - new Date(srow[4]).getTime() : 0;
+  ok('  a sign-in lasts 10 hours (A435: one sign-in covers 8:00 to the 5:00 PM time out)', Math.abs(span - 10 * 3600000) < 5000, srow); }
 const row = usersRow(ctx, 'neil');
 ok('  the Base64 column is now empty', String(row[1] || '') === '', row[1]);
 ok('  pwHash and pwSalt columns exist and are filled', col(ctx, 'pwHash') > 12 && /^h1\$1500\$/.test(String(row[col(ctx, 'pwHash')])) && String(row[col(ctx, 'pwSalt')]).length > 10, [row[col(ctx, 'pwHash')], row[col(ctx, 'pwSalt')]]);

@@ -8,6 +8,7 @@ Run:  ./venv/bin/python tests/flow/flask_hardening.py
   4. A PDF named in Polish or Japanese downloads (the header stays Latin-1).
   5. The legacy Payment Request page opens (it was a 500 on every visit).
   6. The 413 "too large" answer is JSON on every route, not just /flow/*.
+  7. A435 — the location may be asked for only on the homes and the DTR page; the camera only on the scanner.
 """
 import json
 import os
@@ -108,6 +109,16 @@ ROLE["value"] = "admin"
 app.config["MAX_CONTENT_LENGTH"] = 10
 r = c.post("/payment-request/upload_file", headers={"X-Session-Token": "t"}, data={"x": "y" * 100})
 ok("413 with a JSON body", r.status_code == 413 and r.is_json, (r.status_code, r.get_data(as_text=True)[:120]))
+
+print("\n7 · the location only where time in / out is tapped (A435)")
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
+def _pp(path):
+    return c.get(path).headers.get("Permissions-Policy", "")
+for path in ["/dashboard.html", "/admin.html", "/hr-home.html", "/leadgen-home.html", "/management-home.html", "/director-home.html", "/hr-dtr.html"]:
+    ok(path + " may ask for the location", "geolocation=(self)" in _pp(path), _pp(path))
+for path in ["/calendar.html", "/accounting-home.html", "/scan.html", "/flow-quotations.html", "/login.html"]:
+    ok(path + " may not", "geolocation=()" in _pp(path) and "geolocation=(self)" not in _pp(path), _pp(path))
+ok("the camera stays on the scanner only", "camera=(self)" in _pp("/scan.html") and "camera=()" in _pp("/dashboard.html"))
 
 print("\n" + ("all ok" if not FAIL else str(FAIL) + " FAILED"))
 sys.exit(1 if FAIL else 0)
