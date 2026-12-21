@@ -22,6 +22,8 @@ function makeCtx(store) {
   store = store || {};                                   // { sheetName: [ {header: value}, ... ] }
   const props = { FLOW_MUTATION_SECRET: 'test-secret' };   // AS-2: enforcement is always on; call() sends the secret unless a test passes its own
 
+  const calls = {};                                      // A433 — '<sheet>.<method>' → how many times (a suite may assert fewer writes)
+  const tick = (name, m) => { const k = name + '.' + m; calls[k] = (calls[k] || 0) + 1; };
   function sheetStub(name) {
     return {
       _name: name,
@@ -31,17 +33,27 @@ function makeCtx(store) {
       /* Positional, like the real appendRow. A short array leaves the tail undefined→'' rather than
          throwing, which is precisely how the width trap hides. */
       appendRow: (arr) => {
+        tick(name, 'appendRow');
         const headers = ctx.SCHEMA[name];
         const obj = {};
         headers.forEach((h, i) => { obj[h] = arr[i] === undefined ? '' : arr[i]; });
         obj.__arity = arr.length;                        // so a suite can assert arity === width
         (store[name] = store[name] || []).push(obj);
       },
-      deleteRow: (rowIndex) => { (store[name] || []).splice(rowIndex - 2, 1); },
+      deleteRow: (rowIndex) => { tick(name, 'deleteRow'); (store[name] || []).splice(rowIndex - 2, 1); },
+      /* A433 — like the real ones: several rows at once; the sheet's last physical row (no spare rows here, so a block
+         write past the content must make room first, as on a tab that has only ever grown by appendRow). */
+      deleteRows: (rowIndex, n) => { tick(name, 'deleteRows'); (store[name] || []).splice(rowIndex - 2, n); },
+      getMaxRows: () => (store[name] || []).length + 1 + ((ctx.__spare && ctx.__spare[name]) || 0),
+      insertRowsAfter: (after, n) => { tick(name, 'insertRowsAfter'); ctx.__spare = ctx.__spare || {}; ctx.__spare[name] = ((ctx.__spare[name]) || 0) + n; },
       setFrozenRows: () => {},
       getRange: function (row, col, nRows, nCols) {
         const rng = {
           setValues: function (vals) {
+            tick(name, 'setValues');
+            /* A433 — a write below the sheet's last physical row fails in Sheets ("outside the dimensions") */
+            if (row > 1 && row + vals.length - 1 > (store[name] || []).length + 1 + ((ctx.__spare && ctx.__spare[name]) || 0) &&
+                ctx.__strictRows) throw new Error('The coordinates of the range are outside the dimensions of the sheet.');
             /* A322 — refuse a value block whose shape differs from the range, as Sheets does. Without
                this the stub quietly wrote a 12-value row into updateSalesOrder's 14-wide range, so the
                harness passed an edit that failed for every user. */
@@ -58,7 +70,8 @@ function makeCtx(store) {
             for (let r = 0; r < vals.length; r++) {
               const idx = row - 2 + r;
               if (idx > rows.length) throw new Error('setValues past the end of ' + name + ' (row ' + (idx + 2) + ')');
-              if (idx === rows.length) { const o = {}; headers.forEach(h => { o[h] = ''; }); rows.push(o); }
+              if (idx === rows.length) { const o = {}; headers.forEach(h => { o[h] = ''; }); rows.push(o);
+                if (ctx.__spare && ctx.__spare[name] > 0) ctx.__spare[name]--; }   // A433 — a spare row is now used
               const rec = rows[idx];
               for (let c = 0; c < (nCols || vals[r].length); c++) rec[headers[col - 1 + c]] = vals[r][c];
             }
@@ -66,6 +79,7 @@ function makeCtx(store) {
           },
           setFontWeight: function () { return rng; },    // must CHAIN — .setValues(...).setFontWeight()
           getValues: () => {
+            tick(name, 'getValues');
             const headers = ctx.SCHEMA[name];
             const rows = store[name] || [];
             const out = [];
@@ -174,6 +188,7 @@ function makeCtx(store) {
   }
 
   ctx.__store = store;
+  ctx.__calls = calls;
   ctx.__props = props;
   return ctx;
 }

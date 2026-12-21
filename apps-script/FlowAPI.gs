@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 210;   // A432 — portal clean-up after the 20 Dec review; carries A430's 209 (A327 takes 211+). History: see CHANGELOG.
+var FLOW_VERSION = 211;   // A433 — client tax fields kept from non-office roles + journal lines in one write; carries 210 (A327 takes 212+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -1132,6 +1132,7 @@ function _dispatch(params) {
   _BOOKS_CFG = _BOOKS_ACCTS = _BOOKS_PERIODS = _BOOKS_EVX = _BOOKS_IBX = null;   // A320 — the books caches live for one call
   _SG_CFG = null; _SG_INTERNAL = false;           // A331 — the safeguard switches are read once per call
   _O2C_CFG = _O2C_MODES = null; _O2C_CASH_INTERNAL = false;                  // A426 — the order-to-collection switches and order ways, once per call
+  _FAST_JE = null;                                                            // A433 — the fastJournal switch, read once per call
   try {
     var handler = HANDLERS[action];
     if (!handler) return _json({ success: false, message: 'Unknown action: ' + action });
@@ -10593,8 +10594,45 @@ function applyInvoiceVatRepair(p) {
 // ════════════════════════════════════════════════════════════════════════════
 //  GENERAL LEDGER  (double-entry journal auto-posted from each step)
 // ════════════════════════════════════════════════════════════════════════════
+/* A433 — FASTER JOURNAL (fastJournal). An old-way invoice took 26–34 s; five of its writes were the journal's appendRow,
+   one call each, after _removeJournal had read the whole Journal tab (every column of every line since June) to find
+   lines that, for a new document, are never there. Now: the two columns that say whose a line is (Source, Source No)
+   are read, the lines found are deleted in runs, and the new lines go in as ONE block. Same rows, same order, same
+   values; saves run one at a time under the script lock (doPost), so the block's place cannot be taken meanwhile. */
+var _FAST_JE = null;
+function _fastJournal() { if (_FAST_JE === null) _FAST_JE = _settingOn('fastJournal'); return _FAST_JE; }
+function _journalRowsOf(sh, source, sourceNo) {
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  var c = SCHEMA.Journal.indexOf('Source') + 1;   // Source, then Source No beside it
+  var vals = sh.getRange(2, c, last - 1, 2).getValues(), out = [];
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0]) === String(source) && String(vals[i][1]) === String(sourceNo)) out.push(i + 2);
+  }
+  return out;
+}
+function _journalDeleteRows(sh, rowNos) {
+  rowNos = rowNos.slice().sort(function (a, b) { return b - a; });   // from the bottom, so the rows above keep their numbers
+  for (var i = 0; i < rowNos.length;) {
+    var j = i;
+    while (j + 1 < rowNos.length && rowNos[j + 1] === rowNos[j] - 1) j++;
+    var n = j - i + 1;
+    if (n > 1 && typeof sh.deleteRows === 'function') sh.deleteRows(rowNos[j], n); else for (var k = i; k <= j; k++) sh.deleteRow(rowNos[k]);
+    i = j + 1;
+  }
+}
+function _journalAppendBlock(sh, rows) {
+  if (!rows.length) return;
+  var start = sh.getLastRow() + 1, need = start + rows.length - 1;
+  /* appendRow adds rows by itself; a block write past the sheet's last row fails, so room is made first (with a little
+     spare, so the next few saves need not do it again). */
+  if (typeof sh.getMaxRows === 'function' && sh.getMaxRows() < need) sh.insertRowsAfter(sh.getMaxRows(), need - sh.getMaxRows() + 50);
+  sh.getRange(start, 1, rows.length, rows[0].length).setValues(rows);
+}
+
 /** Remove any journal lines previously posted for a (source, sourceNo) pair. */
-function _removeJournal(source, sourceNo) {
+function _removeJournal(source, sourceNo, sh) {
+  if (_fastJournal()) { sh = sh || _sheet('Journal'); _journalDeleteRows(sh, _journalRowsOf(sh, source, sourceNo)); return; }   // A433
   var sh = _sheet('Journal');
   _rows('Journal').filter(function (r) {
     return String(r['Source']) === String(source) && String(r['Source No']) === String(sourceNo);
@@ -10607,6 +10645,19 @@ function _removeJournal(source, sourceNo) {
  * Zero-value lines are skipped.
  */
 function _postJournal(source, sourceNo, date, currency, lines) {
+  if (_fastJournal()) {   // A433 — one handle, a two-column look-up, one block
+    var jsh = _sheet('Journal');
+    _removeJournal(source, sourceNo, jsh);
+    var jNo = 'JE-' + source + '-' + sourceNo, jWhen = date || _now(), jAt = _now(), block = [];
+    lines.forEach(function (l) {
+      var dr = _num(l.debit), cr = _num(l.credit);
+      if (dr === 0 && cr === 0) return;
+      block.push([jNo, jWhen, source, sourceNo, l.account, _accName(l.account), dr, cr, currency || 'PHP', l.memo || '', jAt]);
+    });
+    if (block.length && block[0].length !== SCHEMA.Journal.length) throw new Error('A journal line has ' + block[0].length + ' values for ' + SCHEMA.Journal.length + ' columns.');
+    _journalAppendBlock(jsh, block);
+    return;
+  }
   _removeJournal(source, sourceNo);
   var sh = _sheet('Journal');
   var entryNo = 'JE-' + source + '-' + sourceNo;
@@ -16350,7 +16401,12 @@ var _FLOW_SETTING_DEFAULTS = {
      poNeedsPurpose: a purchase order names its sales order or says what it is for (stock, office use, ...).
      rcvNeedsPO: a receiving with no purchase order needs a reason. */
   prPaidNeedsRef: 'on', soClientFromMaster: 'on', soDeliveredReason: 'on', itemNoUnique: 'on', zeroCostWarn: 'on', o2cDirectorBillUnreceived: 'on',
-  poNeedsPurpose: 'on', rcvNeedsPO: 'on'
+  poNeedsPurpose: 'on', rcvNeedsPO: 'on',
+  /* A433 — clientTaxOffice: a client's VAT type, zero-rating reference, EWT rate, TIN and payment terms are changed only by
+     admin, accounting, management or the director; anyone else's save keeps them as on file (contacts still save).
+     fastJournal: a document's journal lines are found by reading two columns and written in one block, not one row at a
+     time after reading the whole Journal. 'off' = each exactly as 210. */
+  clientTaxOffice: 'on', fastJournal: 'on'
 };
 function getFlowSettings() {
   var out = {};
@@ -22452,6 +22508,25 @@ function saveClient(p) {
      customer saved from the clients page does not become a prospect. */
   /* A331 — the tax defaults are KEPT unless the caller sends them (an older page does not), checked
      when it does: a VAT type or EWT rate the rules cannot read would silently mean "none". */
+  /* A433 — clientTaxOffice. Since A432 the client row sets each sales order's VAT type, terms and EWT, and Payment Terms
+     sets every invoice's due date. Sales save contact details here from a pricing request (any role may), so for a
+     caller outside admin, accounting, management and the director the server keeps those five fields as on file,
+     whatever the page sends: the contacts still save, nothing is refused. (A331 still refuses management's change
+     of the four tax fields, as before.) */
+  var heldBack = [];
+  if (_settingOn('clientTaxOffice') && !_CLIENT_TAX_ROLES[_sgRole(p)]) {
+    var q = {};
+    Object.keys(p).forEach(function (k) { q[k] = p[k]; });
+    p = q;
+    var onFile = function (col) { return existing ? String(existing[col] == null ? '' : existing[col]).trim() : ''; };
+    var same = function (f, a, b) { return f === 'vatType' ? _sgVatType(a) === _sgVatType(b) : f === 'ewtRate' ? a.toLowerCase().replace('%', '') === b.toLowerCase().replace('%', '') : a === b; };
+    [['vatType', 'Default VAT Type', 'VAT type'], ['zeroRatingRef', 'Zero Rating Ref', 'zero-rating reference'], ['ewtRate', 'EWT Rate', 'EWT rate'],
+     ['tin', 'TIN', 'TIN'], ['paymentTerms', 'Payment Terms', 'payment terms']].forEach(function (f) {
+      var sent = p[f[0]] === undefined ? null : String(p[f[0]] == null ? '' : p[f[0]]).trim();
+      if (sent !== null && !same(f[0], sent, onFile(f[1]))) heldBack.push(f[2]);
+      p[f[0]] = onFile(f[1]);
+    });
+  }
   var keep = function (field, col) { return p[field] !== undefined ? String(p[field] == null ? '' : p[field]).trim() : (existing ? String(existing[col] == null ? '' : existing[col]) : ''); };
   var vatIn = keep('vatType', 'Default VAT Type'), ewtIn = keep('ewtRate', 'EWT Rate').toLowerCase().replace('%', '');
   if (vatIn && !_sgVatType(vatIn)) return { success: false, message: 'VAT type must be VAT-12, VAT-0 (zero-rated) or VAT-EX (exempt).' };
@@ -22472,8 +22547,14 @@ function saveClient(p) {
   if (row.length !== n) throw new Error('saveClient writes ' + row.length + ' values into ' + n + ' columns.');
   if (existing) sh.getRange(existing.rowIndex, 1, 1, n).setValues([row]);
   else _append('Clients', row);
-  return { success: true, customer: name, message: 'Client "' + name + '" ' + (existing ? 'updated.' : 'added.') };
+  var out = { success: true, customer: name, message: 'Client "' + name + '" ' + (existing ? 'updated.' : 'added.') };
+  if (heldBack.length) {   // A433
+    out.kept = heldBack;
+    out.message += ' Its ' + heldBack.join(', ') + ' stay as on file: admin, accounting, management or the director change them.';
+  }
+  return out;
 }
+var _CLIENT_TAX_ROLES = { admin: 1, accounting: 1, management: 1, director: 1 };   // A433 — who sets a client's tax fields and terms
 function deleteClient(p) {
   var r = _rows('Clients').filter(function (x) { return String(x['Customer']).toLowerCase() === String(p.customer || '').toLowerCase(); })[0];
   if (!r) return { success: false, message: 'Client not found.' };
@@ -27247,6 +27328,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A433 CLIENT TAX FIELDS AND FASTER JOURNAL WRITES (211; it carries 210; A327 takes 212 or later). The two backend gaps the A432 report left open, each behind a FlowSettings switch ('off' = exactly as 210). clientTaxOffice: saveClient accepted any role and rewrote the whole row, and since A432 the client row sets each order's VAT type, terms and EWT (Payment Terms sets every invoice's due date); sales call it from a pricing request to fill contacts. For a caller outside admin, accounting, management and the director, the VAT type, zero-rating reference, EWT rate, TIN and payment terms are now kept as on file whatever the page sends (the answer lists them in kept); contacts still save, nothing is refused, and a save that sends no terms no longer blanks them. A331's refusal of management's tax changes is unchanged. fastJournal: _postJournal read the whole Journal tab through _removeJournal and wrote each line with appendRow (an old-way invoice: 5 calls); now _journalRowsOf reads only Source and Source No, the lines found are deleted in runs (_journalDeleteRows, from the bottom), and the new lines go in as one block (_journalAppendBlock, which first adds rows when the tab has none spare). Same lines, same order, same values for all 29 callers; saves run one at a time under the script lock, so the block's place cannot be taken. Test: tests/flow/a433-flowapi-211.js.
 A432 THE PORTAL CLEAN-UP (210; it carries A430's 209; A327 takes 211 or later). Neil, 20 Dec 2026: the review of the portal (UI/UX and backend), built all, pushed once; his answers: the menus of accounting, admin and management regrouped; the General ledger (the Journal) is the official ledger and Books stays switched off; of the guards he was asked about, only o2cDirectorBillUnreceived (the director may bill new-way goods not yet received, with a written reason). READS: a get* without the server's secret is refused (_readBlocked; getVersion stays open); Flask /flow/read signs the person in and stamps it; FlowSettings flowReadsSecured = off (director only) is the way back. BANK NUMBERS: '•••• 1234' in getPaymentRequests and getSuppliers; the whole number only from getBankDetails, one record, accounting/admin/director; a masked value sent back keeps the number on file (_bankKeep). GUARDS, each a FlowSettings switch ('off' = exactly as 209): prPaidNeedsRef (paid needs a payment reference and value date), soClientFromMaster (a sales order's customer is on the client list; _soNeedsClient), soDeliveredReason (an old-way order set Delivered by hand with nothing delivered asks a reason), itemNoUnique (no second item with the same Item No; blank and N/A are not numbers), zeroCostWarn (an old-way invoice line costed at 0 asks first), poNeedsPurpose (a PO with no sales order says what it is for, kept in its notes), rcvNeedsPO (a receiving with no PO asks a reason), o2cDirectorBillUnreceived. CLIENT MASTER: getClientReview, previewClientMerge, mergeClientNames, undoClientMerge — a merge writes ONE row (ClientMerges) and rewrites no order, invoice or receivable; a merged spelling reads as its client. REVIEW LISTS (5.9): getReviewLists, read-only, all months, on the Month check (clients missing VAT/terms/TIN, SO customers not on the list, zero-cost stock and duplicate item numbers, invoices at 0 cost or cost above price, SOs billed above their total, receivables negative or with no due date, paid requests with no reference, POs with no SO or purpose, receivings with no PO, shipments delivered with no invoice). Nothing on the live sheet is corrected by this release: every finding is a list to read. The pages (Render) carry the rest: one list kit, the portal's own dialogs, the menus and tabs, the order sheet from every list.
 A430 ORDER TO COLLECTION, AFTER THE ROUND 5 TEST ON 208 (209; A327 takes 210 or later). The live test of 14 Dec on version 208 and Neil's go the same day, with the five defaults (A EWT is never filled by itself; B an order dated in an earlier month is one question, a closed month a reason; C an old-way order whose POs buy more than it sells is one question; D a move keeps its reason, with ready ones; E shipment statuses Partly arrived / Arrived / Partly delivered / Delivered). ACCURACY. _o2cShipView (inside _o2cShipStatus, new-way orders only): a shipment is measured against what it should bring: its typed ShipmentLines, else its PO's lines, else the order's goods lines (never a service) not claimed by another shipment or PO; what has not arrived yet stays with the members still to arrive (else the newest). Arrived = the ReceivingItems of its receivings (linked, or the A428 pick; reversed ones left out); delivered = the order's deliveries, given out oldest shipment first. Status Partly arrived / Arrived / Partly delivered / Delivered with a note (getShipments statusNote: "2 of 4 delivered; 2 not yet arrived."); with nothing arrived and nothing delivered the old rule decides. 208 called a shipment Delivered once anything it brought was delivered, while a line was still abroad. The Month check's open shipments say the status and the note. Nothing is written to Shipments. _sgEwtProblems: ewtMissing carries quick "No EWT withheld: the client paid without a 2307." (one tap; the page sends it ahead when the person pressed No EWT withheld). _o2cSoAsks: by the month: an order dated in an earlier month answers needsConfirm soDate (with the Client PO date tip), whatever the number of days (31 days let 15 Nov through on 14 Dec); a day in a month the month lock has closed takes a typed reason (soDateClosedMonth, Overrides); _O2C_SO_BACK_DAYS is no longer read. _o2cDayWords / _o2cMonthWords say a date as people read it. createPurchaseOrder, old-way order while o2c is on: POs (not Rejected) that would buy more of a line than the order sells answer needsConfirm poQtyOver (confirmPoQty), one question; the yes is kept in the activity log through the save's message (_o2cPOQtyOver, _o2cQtyWords). New-way orders keep their reasons. getSalesOrders adds hasInvoice (a live invoice) while o2c is on, for the director's "can still move to the new way". SPEED: setOrderMode joins _O2C_EARLY_MEMO (a move read 24 tabs, now 15; tests/flow/o2c-round5.js compares the writes with the memo on and off). No sheet, column or setting is added. Pages (Render): the shipment note and the two new statuses (Shipments, home cards); the collection EWT as a choice (Withheld ₱X / No EWT withheld, Record waits for one; the Collect app's one-tap reason); "No delivery receipt" bills only goods received (the rest left off, said under the line; the save held while it checks); the order date question by the month; the old-way PO question; Order recording: find an order by number or client, "Can still move to the new way", ready reasons, the page stays put after a move; slow saves say so (Still recording… past 20 s) and a save Flask gave up on (504) is asked once more with the same clientRef ("The first answer was slow."); window.flowTimings keeps the last 30 calls. Either order of release is safe: a 208 backend never sends statusNote, hasInvoice or poQtyOver (the pages show what they showed), and the pages' answers (quick reasons, confirmPoQty) are ignored by 208. REVERT: paste FlowAPI-before-A430 (208) and revert the merge (tag pre-a430); no sheet changes to undo.
 A429 ORDER TO COLLECTION, AFTER THE ROUND 4 TEST ON 207 (208; A327 takes 209 or later). The live test of 14 Dec on version 207, checked against the code and the harness, and Neil's four answers the same day (A an order DATED on or after the cutover is a new order; B goods not received are never billed without a delivery; C one cheque over several invoices is one tap; D an unusual order date is one question). ACCURACY. _o2cMarkCreated: new way when the order is typed in on or after o2cStart OR dated on or after it (it was typed-in only: an order of 4 Jan 2027 entered in December stayed on the old way). _o2cSoAsks (createSalesOrder, updateSalesOrder, while o2c is on): a line with no quantity is refused; a ₱0 price on a new order answers needsConfirm zeroPrice (confirmZeroPrice); a date after today or more than _O2C_SO_BACK_DAYS (31) back answers needsConfirm soDate (confirmSoDate); an edit that keeps its date is not asked, and an order that already held a 0-quantity line still saves. _o2cInvoiceDelivery: a goods invoice that names no delivery is refused while a live delivery of the order is not yet billed (207 saved it in the gap before the page's delivery list loaded, leaving the delivery billable again). _o2cInvoicePre: with no delivery named, goods not yet received (plan.beyond) are a refusal, said before the document question; goods already received still take invoiceWithoutDelivery with a typed reason; with a delivery named, beyondReceived stays a reason. createInvoice's missing-document answer carries soNo and says where to attach on an old-way order. _sgDuplicatePayment: duplicateReference carries `quick` (a standard reason) when every earlier use is on ANOTHER receivable of the same client; _sgResolve and _o2cResolve pass `quick` through. _reasonFor: a page may send a reason WITH the first save and names the rules it showed in overrideRules; a problem outside them was never shown, so the reason does not cover it and the save asks again in full (no overrideRules = the reason window's answer, as before). SPEED (no change to what is written: tests/flow/o2c-round4.js runs a whole order with the memo on and off and compares every sheet). Per-tab read memo for the _O2C_EARLY_MEMO saves while o2c is on (_MEMO_PER_SHEET, _MEMO_DIRTY, _IN_SHEET): a tab the save does not write is read once for the whole call; a tab is read fresh after it is written (_sheet marks it; _append drops its memo after the row); an un-named handle (_ss outside _sheet) ends the memo, which is the A426 behaviour; _o2cRefreshSafe keeps the save's memo instead of opening its own. Harness: receiving 39 whole-tab reads to 28, invoice 36 to 27. getO2COrder({withDeliveries}) also returns the order's deliveries and receivers (one read for the order sheet, was two); createDelivery answers with `order` (the sheet shows the delivery with no read after the save); _stampMs puts the server's own time, _ms, on every object answer. No sheet, column or setting is added. Pages (Render): the order sheet (next steps with Deliver, deliveries above the lines, cost closed), the invoice waits for its deliveries, questions asked before the trip (flowPreAsk), saved-on-answer with lists re-read behind, EWT within the balance, one New Invoice and one Refresh, receiving newest first. Either order of release is safe: pages ask flowVersionAtLeast(208) before sending a reason ahead, and read the deliveries the old way when the order answer has none. REVERT: paste FlowAPI-before-A429 (207) and revert the merge (tag pre-a429); no sheet changes to undo.

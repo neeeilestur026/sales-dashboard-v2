@@ -314,7 +314,16 @@ const ar = (store, arNo) => store.ARAging.find(r => r['AR No'] === arNo);
   section('9 · saveClient');
   const { ctx, store } = boot();
   let r = call(ctx, 'saveClient', Object.assign({ customer: THERMA, ewtRate: 'none' }, SALES));
-  ok('sales cannot make a client "does not withhold"', !r.success, r);
+  /* A433 (FlowAPI 211, clientTaxOffice) — the rate is KEPT as on file and the answer says so (the rest of the save goes
+     through); with that switch off it is refused, as A331 made it. Either way sales cannot change it. */
+  ok('sales cannot make a client "does not withhold" (kept as on file, and named)', r.success && store.Clients[0]['EWT Rate'] === '1' &&
+     (r.kept || []).indexOf('EWT rate') >= 0, r);
+  {
+    const off = boot();
+    off.store.FlowSettings = (off.store.FlowSettings || []).concat([{ Key: 'clientTaxOffice', Value: 'off' }]);
+    const r0 = call(off.ctx, 'saveClient', Object.assign({ customer: THERMA, ewtRate: 'none' }, SALES));
+    ok('  with A433 switched off: refused, as before', !r0.success && off.store.Clients[0]['EWT Rate'] === '1', r0);
+  }
   r = call(ctx, 'saveClient', Object.assign({ customer: THERMA, phone: '0917' }, SALES));
   ok('but can still keep its contact details', r.success && store.Clients[0]['EWT Rate'] === '1', r);
   r = call(ctx, 'saveClient', Object.assign({ customer: TAGANITO, ewtRate: '1', vatType: 'VAT-0', zeroRatingRef: 'BOI-ZR-2026-014' }, ACC));

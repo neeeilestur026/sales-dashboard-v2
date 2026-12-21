@@ -207,7 +207,9 @@ sec('5 · the switch: itemStrictMatch off is exactly the code before A387');
       return { out: out.map(o => { const x = Object.assign({}, o); delete x.ambiguous; delete x.notStockLines; delete x._ms; return x; }), st: st };
     };
     /* A432 — and with FlowAPI 210's guards switched off too, which is their way back: the sheets must then match exactly */
-    const A432_OFF = ['prPaidNeedsRef', 'soDeliveredReason', 'itemNoUnique', 'zeroCostWarn', 'o2cDirectorBillUnreceived', 'poNeedsPurpose', 'rcvNeedsPO']
+    /* A433 — and FlowAPI 211's two switches (journal lines in one block, client tax fields) */
+    const A432_OFF = ['prPaidNeedsRef', 'soDeliveredReason', 'itemNoUnique', 'zeroCostWarn', 'o2cDirectorBillUnreceived', 'poNeedsPurpose', 'rcvNeedsPO',
+      'fastJournal', 'clientTaxOffice']
       .map(k => ({ 'Key': k, 'Value': 'off' }));
     const a = run(old, []), b = run(GS, OFF.concat(A432_OFF));
     ok('the same receiving, invoice, PO and import with the switch off leave every sheet exactly as the pre-A387 code does',
