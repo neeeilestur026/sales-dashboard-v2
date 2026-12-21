@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 211;   // A433 — client tax fields kept from non-office roles + journal lines in one write; carries 210 (A327 takes 212+). History: see CHANGELOG.
+var FLOW_VERSION = 212;   // A434 — the calendar: visits, online presentations and shutdowns (A327 takes 213+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -608,7 +608,9 @@ var SCHEMA = {
                   'Someone Else', 'Purpose', 'Status', 'Created By', 'Created At', 'Updated By', 'Updated At', 'Submitted At',
                   'Decision', 'Decided By', 'Decided At', 'Decision Note', 'Cancelled By', 'Cancelled At', 'Cancel Reason',
                   'Done At', 'Result',
-                  'Travel Estimate (PHP)', 'Travel Estimate Basis'],   // reserved: how the estimate is worked out is not decided yet
+                  'Travel Estimate (PHP)', 'Travel Estimate Basis',   // reserved: how the estimate is worked out is not decided yet
+                  // A434 — the calendar: what kind of visit (blank on rows before it = from Location), and when the client confirmed
+                  'Kind', 'Client Confirmed At', 'Client Confirmed By'],
   VisitPlanLog:  ['Log No', 'Visit Plan No', 'Kind', 'From', 'To', 'Note', 'By', 'At'],
   // A374 — the supplier list (admin): one row per supplier, a log that is only ever appended to, and the prices admin
   // forwarded to management, one row per purchase-request line. Apart from the old Suppliers tab (bank details).
@@ -983,6 +985,7 @@ var _SECURED = {
   linkClientBookRecords: 1, unlinkClientBookRecord: 1,   // A360 — connecting old PRs and quotations to a client
   saveClientBookNames: 1, getOrderQuotationLinks: 1, linkOrderQuotations: 1,   // A407 — other spellings; orders to their quotations (director)
   getVisitPlans: 1, saveVisitPlan: 1, submitVisitPlans: 1, decideVisitPlans: 1, cancelVisitPlan: 1, markVisitPlanDone: 1,   // A369 — client visits
+  getCalendar: 1,   // A434 — the calendar (the read is secured: every rep's visits and the client contacts named)
   getSupplierBook: 1, saveSupplierBookSupplier: 1, mergeSupplierBookSupplier: 1, archiveSupplierBookSupplier: 1, importSupplierBookHistory: 1, importSupplierBookList: 1,   // A374 — the supplier list (contacts and buy prices, so its read is secured too)
   updateAPAging: 1, updateARAging: 1, updateCommissionRequest: 1, updateExpense: 1, updateInventoryItem: 1, updatePRSourcing: 1,
   updatePaymentRequest: 1, updatePurchaseOrder: 1, updateQuotation: 1, updateSalesOrder: 1, updateShipment: 1, verifyReturnToSales: 1,
@@ -2396,7 +2399,7 @@ function _fugData(owners, since) {
   m.plan = _sbRows('FollowUpPlan');
   m.reports = _fugReports(owners, since);
   m.emails = _fugCols('QuotationEmails', ['Quotation No', 'Sent At', 'Kind', 'Status']);
-  m.visits = _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Status', 'Done At']);
+  m.visits = _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Location', 'Status', 'Done At', 'Kind']);
   m.cbLog = _fugCols('ClientBookLog', ['Client No', 'By', 'At']).filter(function (r) { return mine(r['By']); });
   m.calls = _fugCols('SalesCalls', ['Date', 'User', 'Company', 'Created At']).filter(function (r) { return mine(r['User']); });
   m.oldVisits = _fugCols('ClientVisits', ['Date', 'User', 'Company', 'Created At']).filter(function (r) { return mine(r['User']); });
@@ -2512,7 +2515,7 @@ function _fugGuide(m, who, cfg, today) {
   });
   m.visits.forEach(function (r) {
     if (!me(r['User']) || String(r['Status']) !== 'Done') return;
-    touch(String(r['Client No'] || '').trim(), '', _lgDayOf(r['Done At'] || r['Date']), 'Visit done', _fugAt(r['Done At']));
+    touch(String(r['Client No'] || '').trim(), '', _lgDayOf(r['Done At'] || r['Date']), _vpOnline(r) ? 'Online presentation done' : 'Visit done', _fugAt(r['Done At']));   // A434
   });
   m.prRows.forEach(function (r) {
     if (!me(r['Salesperson'] || r['Requested By'])) return;
@@ -3295,14 +3298,15 @@ function _chsBuild(cfg, today) {
       });
     }
   }
-  _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Company', 'Status', 'Done At']).forEach(function (r) {
+  _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Company', 'Location', 'Status', 'Done At', 'Kind']).forEach(function (r) {
     var no = String(r['Client No'] || '').trim(), c = put((no && book[no]) || nameKey(r['Company']));
     if (!c) return;
-    var st = String(r['Status'] || ''), day = _lgDayOf(r['Date']), by = String(r['User'] || '').trim();
+    var st = String(r['Status'] || ''), day = _lgDayOf(r['Date']), by = String(r['User'] || '').trim(), online = _vpOnline(r);   // A434
     if (st === 'Done') {
       var dd = _lgDayOf(r['Done At']) || day;
-      if (dd && !c.ev.some(function (e) { return e.day === dd && /visit|survey/i.test(e.kind); })) c.ev.push({ day: dd, kind: 'Visit', by: by, text: 'Visited', ref: String(r['Visit Plan No'] || ''), contact: true, rank: 1 });
-    } else if (['Draft', 'Pending Director', 'Approved'].indexOf(st) >= 0 && day >= today) c.next.push({ day: day, text: 'Visit', by: by, from: '' });
+      if (online) { if (dd) c.ev.push({ day: dd, kind: 'Online presentation', by: by, text: 'Presented online', ref: String(r['Visit Plan No'] || ''), contact: true, rank: 1 }); }
+      else if (dd && !c.ev.some(function (e) { return e.day === dd && /visit|survey/i.test(e.kind); })) c.ev.push({ day: dd, kind: 'Visit', by: by, text: 'Visited', ref: String(r['Visit Plan No'] || ''), contact: true, rank: 1 });
+    } else if (['Draft', 'Pending Director', 'Approved', 'Confirmed'].indexOf(st) >= 0 && day >= today) c.next.push({ day: day, text: online ? 'Online presentation' : 'Visit', by: by, from: '' });
   });
   return Object.keys(out).map(function (k) { return _chsOne(out[k], cfg, today); }).filter(function (c) { return c.owners.length || c.latest; });
 }
@@ -3602,7 +3606,7 @@ function _spData(owners, year, full, cost, today) {
   if (full) {
     m.items = _fugCols('SalesOrderItems', ['SO No', 'Item Name']);
     m.ar = _fugCols('ARAging', ['AR No', 'INV No', 'SO No', 'Amount (PHP)', 'Collected (PHP)', 'Status', 'Due Date']);
-    m.visits = _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Company', 'Status', 'Done At']).filter(function (r) { return mine(r['User']); });
+    m.visits = _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Company', 'Location', 'Status', 'Done At', 'Kind']).filter(function (r) { return mine(r['User']); });
     m.reports = _fugReports(owners, _lgAddDays(today, -400) < y0 ? _lgAddDays(today, -400) : y0);
   }
   if (cost) m.costs = _fugCols('SOCostDetails', ['SO No', 'Total COGS']);
@@ -3819,6 +3823,7 @@ function _spAccounts(m, who, cfg, plan, sales, today) {
   var byName = function (name) { var c = m.clientOf(who, name); return c ? c.clientNo : ''; };
   (m.visits || []).forEach(function (r) {
     var no = String(r['Client No'] || '').trim(), st = String(r['Status'] || ''), day = _lgDayOf(r['Date']);
+    if (_vpOnline(r)) return;   // A434 — an online presentation is not a visit
     if (st === 'Done') seen(lastVisit, no, _lgDayOf(r['Done At']) || day, false);
     else if (['Draft', 'Pending Director', 'Approved'].indexOf(st) >= 0 && day >= today) seen(nextVisit, no, day, true);
   });
@@ -4133,10 +4138,10 @@ function getSalesActivity(p) {
     if (em > 0) rows.push({ date: day, at: '', type: 'Email', lineType: 'Email', company: '', person: '', purpose: em + ' email' + (em === 1 ? '' : 's') + ' sent (counted at 4:30)',
                             outcome: '', nextAction: '', nextDate: '', link: '', linkId: '', linkLabel: '', value: null, source: 'Daily report', count: em });
   });
-  _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Company', 'Purpose', 'Status', 'Done At', 'Result']).forEach(function (r) {
+  _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Company', 'Location', 'Purpose', 'Status', 'Done At', 'Result', 'Kind']).forEach(function (r) {
     var day = _lgDayOf(r['Done At']) || _lgDayOf(r['Date']);
     if (!_cbSame(r['User'], who) || String(r['Status']) !== 'Done' || !day || day < from || day > to) return;
-    rows.push({ date: day, at: _webIso(r['Done At']), type: 'Customer visit', lineType: 'Visit plan', company: String(r['Company'] || ''), person: '', purpose: String(r['Purpose'] || ''),
+    rows.push({ date: day, at: _webIso(r['Done At']), type: _vpOnline(r) ? 'Online meeting' : 'Customer visit', lineType: 'Visit plan',   /* A434 */ company: String(r['Company'] || ''), person: '', purpose: String(r['Purpose'] || ''),
                 outcome: String(r['Result'] || ''), nextAction: '', nextDate: '', link: 'visit', linkId: String(r['Visit Plan No'] || ''), linkLabel: '', value: null, source: 'Visit plan' });
   });
   _fugCols('SalesCalls', ['Date', 'User', 'Contact', 'Company', 'Outcome', 'Notes', 'Created At', 'Kind']).forEach(function (r) {
@@ -20321,9 +20326,20 @@ function unlinkClientBookRecord(p) {
    the ActivityLog. 'Travel Estimate (PHP)' and 'Travel Estimate Basis' are reserved and never written here: how the
    estimate is worked out is not decided yet. Who reads: the rep their own, the director and management all
    (management read only), accounting the approved ones (and the ones cancelled after approval). */
-var VP_STATUSES = ['Draft', 'Pending Director', 'Approved', 'Done', 'Rejected', 'Cancelled'];
+var VP_STATUSES = ['Draft', 'Pending Director', 'Approved', 'Confirmed', 'Done', 'Rejected', 'Cancelled'];
 var VP_LOCATIONS = ['Plant', 'Head office', 'Other'];
-var _VP_AHEAD = 92, _VP_MAX = 100;
+var _VP_MAX = 100;
+/* A434 — the calendar (Neil, 21 Dec 2026). Three kinds of entry. A row from before A434 has no Kind: Plant is a plant visit,
+   anything else an office visit. PLANNED = Draft (or Rejected, sent back); ACTUAL = the client confirmed the day: Pending
+   Director / Approved for a plant or office visit (the director still approves those, and the travel allowance rests on
+   them), Confirmed for an online presentation (no approval, never travel). Planning runs to 31 December of next year. */
+var VP_KINDS = ['Plant visit', 'Office visit', 'Online presentation'], VP_ONLINE = 'Online presentation', _VP_ENTRIES_MAX = 40;
+var _VP_REMOVED = 'Removed from the calendar.';
+function _vpKindOf(v) { var k = String(v == null ? '' : v).trim().toLowerCase(); return VP_KINDS.filter(function (x) { return x.toLowerCase() === k; })[0] || ''; }
+function _vpKind(r) { var l = String(r['Location'] || ''); return _vpKindOf(r['Kind']) || (l === 'Plant' ? 'Plant visit' : l === 'Online' ? VP_ONLINE : 'Office visit'); }
+function _vpOnline(r) { return _vpKind(r) === VP_ONLINE; }
+function _vpLastDay() { return (+_fieldToday().slice(0, 4) + 1) + '-12-31'; }
+function _vpActual(st) { return st === 'Pending Director' || st === 'Approved' || st === 'Confirmed'; }
 function _vpRole(p) { return String((p && p.actorRole) || '').trim().toLowerCase(); }
 function _vpWho(p) { return String((p && p.actorName) || '').trim(); }
 function _vpTime(v) {
@@ -20365,7 +20381,8 @@ function _vpOut(r, forSales) {
            submittedAt: _webIso(r['Submitted At']), decision: String(r['Decision'] || ''), decidedBy: String(r['Decided By'] || ''),
            decidedAt: _webIso(r['Decided At']), decisionNote: String(r['Decision Note'] || ''), cancelledBy: String(r['Cancelled By'] || ''),
            cancelledAt: _webIso(r['Cancelled At']), cancelReason: String(r['Cancel Reason'] || ''), doneAt: _webIso(r['Done At']),
-           result: String(r['Result'] || '') };
+           result: String(r['Result'] || ''),
+           kind: _vpKind(r), clientConfirmedAt: _webIso(r['Client Confirmed At']), clientConfirmedBy: String(r['Client Confirmed By'] || '') };   // A434
   if (!forSales) {
     out.travelEstimate = est === '' || est === null || est === undefined ? null : _num(est);
     out.travelEstimateBasis = String(r['Travel Estimate Basis'] || '');
@@ -20374,6 +20391,7 @@ function _vpOut(r, forSales) {
 }
 /** What accounting sees: the approved visits, the done ones, and the ones cancelled after they were approved. */
 function _vpForAccounting(r) {
+  if (_vpOnline(r)) return false;   // A434 — an online presentation is never travel
   var s = String(r['Status'] || '');
   return s === 'Approved' || s === 'Done' || (s === 'Cancelled' && String(r['Decision'] || '') === 'Approved');
 }
@@ -20407,32 +20425,47 @@ function getVisitPlans(p) {
     return { logNo: String(r['Log No']), visitPlanNo: String(r['Visit Plan No']), kind: String(r['Kind'] || ''), from: String(r['From'] || ''),
              to: String(r['To'] || ''), note: String(r['Note'] || ''), by: String(r['By'] || ''), at: _webIso(r['At']) };
   });
-  return { success: true, data: data, log: log, today: _fieldToday(), lists: { statuses: VP_STATUSES, locations: VP_LOCATIONS, ahead: _VP_AHEAD } };
+  var last = _vpLastDay();
+  return { success: true, data: data, log: log, today: _fieldToday(),
+           lists: { statuses: VP_STATUSES, locations: VP_LOCATIONS, kinds: VP_KINDS, ahead: _shdDays(_fieldToday(), last), lastDay: last } };
 }
 
-/** The day of a visit: today to _VP_AHEAD days ahead. { date } or { error }. */
+/** The day of a visit: today to 31 December of next year (A434; it was 92 days ahead). { date } or { error }. */
 function _vpDay(v) {
-  var today = _fieldToday(), date = _cbDate(v);
+  var today = _fieldToday(), date = _cbDate(v), last = _vpLastDay();
   if (!date) return { error: 'Choose the day of the visit.' };
   if (date < today) return { error: 'The day of the visit has passed; choose today or a later day.' };
-  if (date > _vpAddDays(today, _VP_AHEAD)) return { error: 'A visit can be planned up to ' + _VP_AHEAD + ' days ahead.' };
+  if (date > last) return { error: 'A visit can be planned up to 31 December ' + last.slice(0, 4) + '.' };
   return { date: date };
 }
 /** One stop, checked: one of the rep's own live clients (from `book`, the ClientBook rows by Client No), an optional
  *  HH:MM time, where (the plant or head office copied from the client, or Other typed), who (that client's contact ids,
- *  kept as name and position, or someone else), the purpose. { error, company? } or the fields to write. */
-function _vpStop(s, who, book) {
+ *  kept as name and position, or someone else), the purpose. { error, company? } or the fields to write.
+ *  A434 — `kind` (Plant visit / Office visit / Online presentation; none = from the place, as before). An online
+ *  presentation has no place: Location 'Online', and the address box holds the platform or link (optional). `light` (a
+ *  PLANNED entry on the calendar): the client, kind and day are enough; where and who wait until the client confirms. */
+function _vpStop(s, who, book, light) {
   var cbNo = String(s.clientNo || '').trim(), client = cbNo ? book[cbNo] : null;
   if (!client || client['Archived At']) return { error: 'Choose a live client from your Client Book.' };
   var company = String(client['Company'] || cbNo);
   if (!_cbSame(client['Owner'], who)) return { error: 'Client ' + cbNo + ' is not in your Client Book.', company: company };
   var time = String(s.time == null ? '' : s.time).trim();
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { error: 'The time must be like 09:30.', company: company };
-  var loc = VP_LOCATIONS.filter(function (x) { return x.toLowerCase() === String(s.location || '').trim().toLowerCase(); })[0];
-  if (!loc) return { error: 'Say where: ' + VP_LOCATIONS.join(', ') + '.', company: company };
-  var addr = loc === 'Plant' ? String(client['Site Address'] || '').trim() : loc === 'Head office' ? String(client['Head Office Address'] || '').trim()
-           : _webCell(s.address, true).slice(0, 300);
-  if (!addr) return { error: loc === 'Other' ? 'Type the address of the visit.' : 'This client has no ' + loc.toLowerCase() + ' address in the Client Book; add it there, or choose Other and type the address.', company: company };
+  var kind = _vpKindOf(s.kind);
+  if (String(s.kind == null ? '' : s.kind).trim() && !kind) return { error: 'Say what kind: ' + VP_KINDS.join(', ') + '.', company: company };
+  var typed = String(s.location == null ? '' : s.location).trim(), loc, addr;
+  if (kind === VP_ONLINE) { loc = 'Online'; addr = _webCell(s.address, true).slice(0, 300); }
+  else {
+    loc = VP_LOCATIONS.filter(function (x) { return x.toLowerCase() === typed.toLowerCase(); })[0];
+    if (!loc && !typed && kind) loc = kind === 'Plant visit' ? 'Plant' : 'Head office';
+    if (!loc) return { error: 'Say where: ' + VP_LOCATIONS.join(', ') + '.', company: company };
+    if (kind === 'Plant visit' && loc === 'Head office') return { error: 'A plant visit is at the plant (or choose Other and type the address).', company: company };
+    if (kind === 'Office visit' && loc === 'Plant') return { error: 'An office visit is at the head office (or choose Other and type the address).', company: company };
+    if (!kind) kind = loc === 'Plant' ? 'Plant visit' : 'Office visit';
+    addr = loc === 'Plant' ? String(client['Site Address'] || '').trim() : loc === 'Head office' ? String(client['Head Office Address'] || '').trim()
+         : _webCell(s.address, true).slice(0, 300);
+    if (!addr && !light) return { error: loc === 'Other' ? 'Type the address of the visit.' : 'This client has no ' + loc.toLowerCase() + ' address in the Client Book; add it there, or choose Other and type the address.', company: company };
+  }
   var ids = [];
   try { ids = typeof s.contactIds === 'string' ? JSON.parse(s.contactIds || '[]') : (s.contactIds || []); } catch (e) { return { error: 'The people to visit could not be read.', company: company }; }
   if (!Array.isArray(ids)) return { error: 'The people to visit could not be read.', company: company };
@@ -20446,8 +20479,14 @@ function _vpStop(s, who, book) {
   });
   if (missing) return { error: 'One of the people chosen is no longer among this client\'s contacts; open the form again.', company: company };
   var other = _webCell(s.someoneElse).slice(0, 120);
-  if (!people.length && !other) return { error: 'Choose who you will visit, or type someone else.', company: company };
-  return { cbNo: cbNo, company: company, time: time, loc: loc, addr: addr, people: people, other: other, purpose: _webCell(s.purpose, true).slice(0, 500) };
+  if (!people.length && !other && !light) return { error: kind === VP_ONLINE ? 'Choose who will join, or type someone else.' : 'Choose who you will visit, or type someone else.', company: company };
+  return { cbNo: cbNo, company: company, time: time, kind: kind, loc: loc, addr: addr, people: people, other: other, purpose: _webCell(s.purpose, true).slice(0, 500) };
+}
+/** A434 — a saved row has what a confirmed visit needs: a place (not for an online presentation) and someone to see. */
+function _vpComplete(r) {
+  var people = _cbParse(r['Contacts JSON']);
+  var who = (Array.isArray(people) && people.length) || String(r['Someone Else'] || '').trim();
+  return !!who && (_vpOnline(r) || !!String(r['Address'] || '').trim());
 }
 /** The rep's live visit (anything not cancelled) to a client on a day, other than `except`. */
 function _vpTwin(rows, who, cbNo, date, except) {
@@ -20465,12 +20504,22 @@ function _vpBook() { var m = {}; _rows('ClientBook').forEach(function (r) { m[St
  *  checked first (a refusal names the visit and company), a client twice in the list or already visited that day is
  *  refused, and only then is anything written — one row and one 'created' log row per stop. */
 var _VP_DAY_MAX = 10;
+/*  A434 (FlowAPI 212) — the calendar:
+ *   · `kind`, and `light: true` for a PLANNED entry (client, kind and day; where and who can wait for the client);
+ *   · `send: true` now reads "the client confirmed": full details, Client Confirmed At / By stamped, then Pending Director
+ *     (a plant or office visit) or Confirmed (an online presentation, no approval);
+ *   · `entries: [{clientNo, kind, date, time, location, address, contactIds, someoneElse, purpose}, …]` — several planned
+ *     days in one call (the calendar's background queue): each line saved or refused on its own, with its reason;
+ *   · with visitPlanNo: `moveTo: 'yyyy-mm-dd'` moves a planned entry to another day; `plan: 'planned'` takes a confirmed
+ *     one back to planned (the client postponed). */
 function saveVisitPlan(p) {
   p = p || {};
   if (_vpRole(p) !== 'sales') return { success: false, message: 'Only a sales rep plans client visits.' };
   var who = _vpWho(p);
   if (!who) return { success: false, message: 'Sign in again — there is no name to save the visit under.' };
   var send = p.send === true || p.send === 'true' || p.send === 1;
+  var light = p.light === true || p.light === 'true' || p.light === 1;
+  if (p.entries !== undefined && p.entries !== null && !p.visitPlanNo) return _vpSaveEntries(p, who);
   if (p.stops !== undefined && p.stops !== null && !p.visitPlanNo) return _vpSaveDay(p, who, send);
   var row = null;
   if (p.visitPlanNo) {
@@ -20479,32 +20528,92 @@ function saveVisitPlan(p) {
     if (!_cbSame(row['User'], who)) return { success: false, message: 'Visit ' + p.visitPlanNo + ' is not yours.' };
     var st = String(row['Status'] || '');
     if (st === 'Done' || st === 'Cancelled') return { success: false, message: 'Visit ' + p.visitPlanNo + ' is ' + st.toLowerCase() + ' and can no longer be changed.' };
+    if (p.plan === 'planned') return _vpBackToPlanned(row, p, who);
+    if (p.moveTo !== undefined && p.moveTo !== null) return _vpMove(row, p, who);
   }
-  var stop = _vpStop(p, who, _vpBook());
+  var was = row ? String(row['Status'] || '') : '';
+  var actual = send || _vpActual(was);
+  var stop = _vpStop(p, who, _vpBook(), light && !actual);
   if (stop.error) return { success: false, message: stop.error };
   var day = _vpDay(p.date);
   if (day.error) return { success: false, message: day.error };
   var date = day.date, twin = _vpTwin(_vpRows(), who, stop.cbNo, date, p.visitPlanNo);
-  if (twin) return { success: false, duplicate: String(twin['Visit Plan No']), message: 'You already have a visit to ' + stop.company + ' that day (' + twin['Visit Plan No'] + ').' };
+  if (twin) return { success: false, duplicate: String(twin['Visit Plan No']), twin: _vpOut(twin, true), message: 'You already have a visit to ' + stop.company + ' that day (' + twin['Visit Plan No'] + ').' };
 
-  var now = _now(), was = row ? String(row['Status'] || '') : '';
-  var reopen = was === 'Pending Director' || was === 'Approved';
-  var status = send || reopen ? 'Pending Director' : (was || 'Draft');
+  var now = _now(), online = stop.kind === VP_ONLINE;
+  var reopen = !online && (was === 'Pending Director' || was === 'Approved' || was === 'Confirmed');
+  var status = actual ? (online ? 'Confirmed' : 'Pending Director') : (was || 'Draft');
   var no = row ? String(row['Visit Plan No']) : _nextNumber('VisitPlans', 1, 'VP');
   var obj = _vpStopRow(row, no, date, stop, status, row ? row['User'] : who, who, now);
+  if (send || (actual && !obj['Client Confirmed At'])) Object.assign(obj, { 'Client Confirmed At': now, 'Client Confirmed By': who });
   _vpPut(row, obj);
-  if (!row) _vpLog(no, 'created', '', status, '', who);
-  else _vpLog(no, reopen ? 'reopened' : 'edited', was, status, reopen ? 'Changed after it was ' + (was === 'Approved' ? 'approved' : 'sent') + '; back with the director.' : '', who);
-  if (row && send && !reopen) _vpLog(no, 'sent', was, status, '', who);
+  var said = send ? 'The client confirmed.' : '';
+  if (!row) _vpLog(no, 'created', '', status, said, who);
+  else _vpLog(no, reopen ? 'reopened' : 'edited', was, status, reopen ? 'Changed after it was ' + (was === 'Approved' ? 'approved' : was === 'Confirmed' ? 'confirmed' : 'sent') + '; back with the director.' : '', who);
+  if (row && send && !reopen && !_vpActual(was)) _vpLog(no, online ? 'confirmed' : 'sent', was, status, said, who);
   return { success: true, visitPlanNo: no, refNo: no, status: status, plan: _vpOut(obj, true),
-           message: status === 'Pending Director' ? 'Sent to the director.' : 'Saved as a draft.' };
+           message: status === 'Pending Director' ? 'Sent to the director.' : status === 'Confirmed' ? 'Confirmed with the client.' : 'Saved as a draft.' };
+}
+/** A434 — a planned entry (Draft, or sent back) to another day; nothing else changes. */
+function _vpMove(row, p, who) {
+  var no = String(row['Visit Plan No']), was = String(row['Status'] || '');
+  if (was !== 'Draft' && was !== 'Rejected') return { success: false, message: 'Visit ' + no + ' is confirmed with the client; open it and change the day there, so the director sees the change.' };
+  var day = _vpDay(p.moveTo);
+  if (day.error) return { success: false, message: day.error };
+  var from = _dateStr(row['Date']);
+  if (day.date === from) return { success: true, unchanged: true, visitPlanNo: no, refNo: no, status: was, plan: _vpOut(row, true), message: 'Nothing changed.' };
+  var twin = _vpTwin(_vpRows(), who, String(row['Client No']), day.date, no);
+  if (twin) return { success: false, duplicate: String(twin['Visit Plan No']), message: 'You already have a visit to ' + row['Company'] + ' that day (' + twin['Visit Plan No'] + ').' };
+  var obj = _vpCopy(row);
+  Object.assign(obj, { 'Date': day.date, 'Updated By': who, 'Updated At': _now() });
+  _vpPut(row, obj);
+  _vpLog(no, 'moved', from, day.date, '', who);
+  return { success: true, visitPlanNo: no, refNo: no, status: was, plan: _vpOut(obj, true), message: 'Moved to ' + day.date + '.' };
+}
+/** A434 — a confirmed entry back to planned (the client postponed). It stops counting as approved; the log keeps what was. */
+function _vpBackToPlanned(row, p, who) {
+  var no = String(row['Visit Plan No']), was = String(row['Status'] || '');
+  if (!_vpActual(was)) return { success: false, message: 'Visit ' + no + ' is planned already.' };
+  var obj = _vpCopy(row), note = _webCell(p.reason, true).slice(0, 300);
+  Object.assign(obj, { 'Status': 'Draft', 'Client Confirmed At': '', 'Client Confirmed By': '', 'Submitted At': '', 'Decision': '', 'Decided By': '', 'Decided At': '',
+                       'Decision Note': '', 'Updated By': who, 'Updated At': _now() });
+  _vpPut(row, obj);
+  _vpLog(no, 'back to planned', was, 'Draft', note || 'The client has not confirmed a day yet.', who);
+  return { success: true, visitPlanNo: no, refNo: no, status: 'Draft', plan: _vpOut(obj, true), message: 'Back to planned.' };
+}
+/** A434 — several planned entries at once, each on its own: [{ index, ok, visitPlanNo, plan } | { index, ok: false, message, twin? }]. */
+function _vpSaveEntries(p, who) {
+  var list = p.entries;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { return { success: false, message: 'The entries could not be read.' }; } }
+  if (!Array.isArray(list) || !list.length) return { success: false, message: 'Add at least one visit.' };
+  if (list.length > _VP_ENTRIES_MAX) return { success: false, message: 'Save up to ' + _VP_ENTRIES_MAX + ' entries at a time.' };
+  var book = _vpBook(), rows = _vpRows(), now = _now(), results = [], saved = 0;
+  list.forEach(function (e, i) {
+    e = e || {};
+    var stop = _vpStop(e, who, book, true);
+    if (stop.error) { results.push({ index: i, ok: false, message: (stop.company ? stop.company + ': ' : '') + stop.error }); return; }
+    var day = _vpDay(e.date);
+    if (day.error) { results.push({ index: i, ok: false, message: stop.company + ': ' + day.error }); return; }
+    var twin = _vpTwin(rows, who, stop.cbNo, day.date, '');
+    if (twin) { results.push({ index: i, ok: false, duplicate: String(twin['Visit Plan No']), twin: _vpOut(twin, true), message: 'You already have a visit to ' + stop.company + ' that day (' + twin['Visit Plan No'] + ').' }); return; }
+    var no = _nextNumber('VisitPlans', 1, 'VP'), obj = _vpStopRow(null, no, day.date, stop, 'Draft', who, who, now);
+    _vpPut(null, obj);
+    _vpLog(no, 'created', '', 'Draft', 'Planned on the calendar.', who);
+    obj.rowIndex = -1;
+    rows.push(obj);
+    saved++;
+    results.push({ index: i, ok: true, visitPlanNo: no, plan: _vpOut(obj, true) });
+  });
+  var refused = list.length - saved;
+  return { success: true, saved: saved, refused: refused, results: results, refNo: results.filter(function (x) { return x.ok; }).map(function (x) { return x.visitPlanNo; }).join(', '),
+           message: (saved ? saved + ' planned' : 'Nothing saved') + (refused ? ', ' + refused + ' not saved' : '') + '.' };
 }
 /** A whole visit row for a checked stop: a copy of `row` (or a new one) with the stop's fields. */
 function _vpStopRow(row, no, date, stop, status, user, who, now) {
   var obj = _vpCopy(row);
   Object.assign(obj, { 'Visit Plan No': no, 'Date': date, 'Time': stop.time, 'User': user, 'Client No': stop.cbNo,
     'Company': stop.company, 'Location': stop.loc, 'Address': stop.addr, 'Contacts JSON': JSON.stringify(stop.people), 'Someone Else': stop.other,
-    'Purpose': stop.purpose, 'Status': status, 'Updated By': who, 'Updated At': now });
+    'Purpose': stop.purpose, 'Status': status, 'Updated By': who, 'Updated At': now, 'Kind': stop.kind });
   if (!row) Object.assign(obj, { 'Created By': who, 'Created At': now });
   if (status === 'Pending Director') Object.assign(obj, { 'Submitted At': now, 'Decision': '', 'Decided By': '', 'Decided At': '', 'Decision Note': '' });
   return obj;
@@ -20529,9 +20638,11 @@ function _vpSaveDay(p, who, send) {
   }
   var now = _now(), status = send ? 'Pending Director' : 'Draft', nos = [], plans = [];
   stops.forEach(function (st) {
-    var no = _nextNumber('VisitPlans', 1, 'VP'), obj = _vpStopRow(null, no, day.date, st, status, who, who, now);
+    var one = send && st.kind === VP_ONLINE ? 'Confirmed' : status;   // A434 — an online presentation needs no approval
+    var no = _nextNumber('VisitPlans', 1, 'VP'), obj = _vpStopRow(null, no, day.date, st, one, who, who, now);
+    if (send) Object.assign(obj, { 'Client Confirmed At': now, 'Client Confirmed By': who });
     _vpPut(null, obj);
-    _vpLog(no, 'created', '', status, stops.length > 1 ? 'One of ' + stops.length + ' visits planned for the day.' : '', who);
+    _vpLog(no, 'created', '', one, stops.length > 1 ? 'One of ' + stops.length + ' visits planned for the day.' : '', who);
     nos.push(no); plans.push(_vpOut(obj, true));
   });
   var n = nos.length, word = n + ' visit' + (n === 1 ? '' : 's');
@@ -20555,15 +20666,21 @@ function submitVisitPlans(p) {
     var s = String(r['Status'] || '');
     if (s !== 'Draft' && s !== 'Rejected') return { success: false, message: 'Visit ' + nos[i] + ' is ' + s + '; only drafts and visits sent back can be sent. Nothing was sent.' };
     if (_dateStr(r['Date']) < today) return { success: false, message: 'The day of visit ' + nos[i] + ' has passed; change its day first. Nothing was sent.' };
+    // A434 — a planned calendar entry may have no place or people yet
+    if (!_vpComplete(r)) return { success: false, message: 'Visit ' + nos[i] + ' (' + r['Company'] + ') has no ' + (_vpOnline(r) ? 'one to meet' : 'address or people') + ' yet; open it and add them first. Nothing was sent.' };
   }
-  var now = _now();
+  var now = _now(), online = 0;
   nos.forEach(function (no) {
-    var r = byNo[no], obj = _vpCopy(r), was = String(r['Status']);
-    Object.assign(obj, { 'Status': 'Pending Director', 'Submitted At': now, 'Decision': '', 'Decided By': '', 'Decided At': '', 'Decision Note': '', 'Updated By': who, 'Updated At': now });
+    var r = byNo[no], obj = _vpCopy(r), was = String(r['Status']), on = _vpOnline(r), to = on ? 'Confirmed' : 'Pending Director';
+    if (on) online++;
+    Object.assign(obj, { 'Status': to, 'Submitted At': on ? '' : now, 'Decision': '', 'Decided By': '', 'Decided At': '', 'Decision Note': '', 'Updated By': who, 'Updated At': now,
+                         'Client Confirmed At': now, 'Client Confirmed By': who });
     _vpPut(r, obj);
-    _vpLog(no, 'sent', was, 'Pending Director', '', who);
+    _vpLog(no, on ? 'confirmed' : 'sent', was, to, '', who);
   });
-  return { success: true, sent: nos.length, message: nos.length + ' visit' + (nos.length === 1 ? '' : 's') + ' sent to the director.' };
+  var toDir = nos.length - online;
+  return { success: true, sent: nos.length, message: toDir && !online ? toDir + ' visit' + (toDir === 1 ? '' : 's') + ' sent to the director.'
+           : [toDir ? toDir + ' sent to the director' : '', online ? online + ' online presentation' + (online === 1 ? '' : 's') + ' confirmed' : ''].filter(Boolean).join(', ') + '.' };
 }
 
 /** decideVisitPlans({visitPlanNos, decision: 'approve' | 'reject', note}) — the director, one visit or many; all or none.
@@ -20602,15 +20719,33 @@ function cancelVisitPlan(p) {
   var r = _vpRow(p.visitPlanNo);
   if (!r) return { success: false, message: 'Visit ' + (p.visitPlanNo || '') + ' was not found.' };
   if (role === 'sales' && !_cbSame(r['User'], who)) return { success: false, message: 'Visit ' + p.visitPlanNo + ' is not yours.' };
+  if (p.restore === true || p.restore === 'true') return _vpRestore(r, role, who);
   var was = String(r['Status'] || '');
   if (was === 'Done' || was === 'Cancelled') return { success: false, message: 'Visit ' + p.visitPlanNo + ' is already ' + was.toLowerCase() + '.' };
   var reason = _webCell(p.reason, true).slice(0, 300);
-  if (!reason) return { success: false, message: 'Say why the visit is cancelled.' };
+  // A434 — the rep removes their own PLANNED entry with no reason (and the calendar offers Undo); a confirmed one needs one
+  var removed = !reason && role === 'sales' && (was === 'Draft' || was === 'Rejected');
+  if (!reason && !removed) return { success: false, message: 'Say why the visit is cancelled.' };
   var now = _now(), obj = _vpCopy(r);
-  Object.assign(obj, { 'Status': 'Cancelled', 'Cancelled By': who, 'Cancelled At': now, 'Cancel Reason': reason, 'Updated By': who, 'Updated At': now });
+  Object.assign(obj, { 'Status': 'Cancelled', 'Cancelled By': who, 'Cancelled At': now, 'Cancel Reason': removed ? _VP_REMOVED : reason, 'Updated By': who, 'Updated At': now });
   _vpPut(r, obj);
-  _vpLog(String(r['Visit Plan No']), 'cancelled', was, 'Cancelled', reason, who);
-  return { success: true, visitPlanNo: String(r['Visit Plan No']), refNo: String(r['Visit Plan No']), message: 'Visit cancelled.' };
+  _vpLog(String(r['Visit Plan No']), removed ? 'removed' : 'cancelled', was, 'Cancelled', removed ? _VP_REMOVED : reason, who);
+  return { success: true, visitPlanNo: String(r['Visit Plan No']), refNo: String(r['Visit Plan No']), removed: removed, message: removed ? _VP_REMOVED : 'Visit cancelled.' };
+}
+/** A434 — the Undo of a removal: the rep's own entry back as it was before it was removed (planned, or sent back). */
+function _vpRestore(r, role, who) {
+  var no = String(r['Visit Plan No']);
+  if (role !== 'sales') return { success: false, message: 'Only the rep who removed it can put it back.' };
+  if (String(r['Status']) !== 'Cancelled') return { success: false, message: 'Visit ' + no + ' is not removed.' };
+  var last = (_vpHas('VisitPlanLog') ? _rows('VisitPlanLog') : []).filter(function (l) { return String(l['Visit Plan No']) === no; }).pop();
+  if (!last || String(last['Kind']) !== 'removed') return { success: false, message: 'Visit ' + no + ' was cancelled, not removed; plan it again instead.' };
+  var back = String(last['From'] || 'Draft');
+  if (_vpTwin(_vpRows(), who, String(r['Client No']), _dateStr(r['Date']), no)) return { success: false, message: 'You have another visit to ' + r['Company'] + ' that day now.' };
+  var obj = _vpCopy(r);
+  Object.assign(obj, { 'Status': back, 'Cancelled By': '', 'Cancelled At': '', 'Cancel Reason': '', 'Updated By': who, 'Updated At': _now() });
+  _vpPut(r, obj);
+  _vpLog(no, 'restored', 'Cancelled', back, 'Put back on the calendar.', who);
+  return { success: true, visitPlanNo: no, refNo: no, status: back, plan: _vpOut(obj, true), message: 'Back on the calendar.' };
 }
 
 /** markVisitPlanDone({visitPlanNo, result}) — the rep, once the day of an approved visit has come: one line on how it went. */
@@ -20621,16 +20756,77 @@ function markVisitPlanDone(p) {
   if (!who) return { success: false, message: 'Sign in again — there is no name to save the change under.' };
   if (!r) return { success: false, message: 'Visit ' + (p.visitPlanNo || '') + ' was not found.' };
   if (!_cbSame(r['User'], who)) return { success: false, message: 'Visit ' + p.visitPlanNo + ' is not yours.' };
-  if (String(r['Status']) !== 'Approved') return { success: false, message: 'Only an approved visit can be marked done (this one is ' + r['Status'] + ').' };
+  var was = String(r['Status']);
+  if (was !== 'Approved' && was !== 'Confirmed') return { success: false, message: 'Only an approved visit can be marked done (this one is ' + r['Status'] + ').' };   // A434 — or a confirmed online presentation
   if (_dateStr(r['Date']) > _fieldToday()) return { success: false, message: 'The day of this visit has not come yet.' };
   var result = _webCell(p.result).slice(0, 300);
   if (!result) return { success: false, message: 'Say in a line how the visit went.' };
   var now = _now(), obj = _vpCopy(r);
   Object.assign(obj, { 'Status': 'Done', 'Done At': now, 'Result': result, 'Updated By': who, 'Updated At': now });
   _vpPut(r, obj);
-  _vpLog(String(r['Visit Plan No']), 'done', 'Approved', 'Done', result, who);
+  _vpLog(String(r['Visit Plan No']), 'done', was, 'Done', result, who);
   return { success: true, visitPlanNo: String(r['Visit Plan No']), refNo: String(r['Visit Plan No']), message: 'Marked done.' };
 }
+
+/* ═══ A434 · THE CALENDAR ═══════════════════════════════════════════════════════════════════════════════════════════
+ * Neil, 21 Dec 2026: "create a calendar for the next year … plant visits, or office visit, or online presentation …
+ * shutdown calendar … global, admin dashboard, hr, director, and management, and sales can see this … sales can update or
+ * input their planned monthly itinerary, or weekly, but they can also update it from planned to actual once the client
+ * confirms the schedule". His answers: the director still approves a confirmed plant or office visit; a planned entry
+ * always has a day; everyone sees every rep's entries.
+ * One READ over the two stores that exist (VisitPlans, Shutdowns), for everyone on calendarRoles: every rep's visits (never
+ * the travel estimate) and every live shutdown in the range. The writes stay saveVisitPlan & co and saveShutdown & co. */
+var _CAL_ROLES = ['sales', 'admin', 'hr', 'management', 'director'], _CAL_SPAN = 400;
+var _CAL_COLS = ['Visit Plan No', 'Date', 'Time', 'User', 'Client No', 'Company', 'Location', 'Address', 'Contacts JSON', 'Someone Else', 'Purpose', 'Status',
+                 'Updated At', 'Decision Note', 'Done At', 'Result', 'Kind', 'Client Confirmed At'];
+function _calCfg() {
+  var d = {};
+  try { d = getFlowSettings().data || {}; } catch (e) { d = {}; }
+  return { on: _bbSwitch(d.calendar), roles: _bbList(d.calendarRoles, _CAL_ROLES) };
+}
+/** planned (Draft) · sentback (Rejected: planned, with the director's note) · actual (the client confirmed) · done */
+function _calState(st) { return st === 'Done' ? 'done' : st === 'Rejected' ? 'sentback' : _vpActual(st) ? 'actual' : 'planned'; }
+/** getCalendar({from?, to?}) — yyyy-MM-dd, up to _CAL_SPAN days (default: from the 1st of this month, _CAL_SPAN days on, at most to
+ *  31 December next year). The page asks for one year at a time, a week either side for the month grid's spill. */
+function getCalendar(p) {
+  p = p || {};
+  var cfg = _calCfg(), role = _vpRole(p), who = _vpWho(p);
+  if (!cfg.on) return { success: false, message: 'The calendar is switched off (FlowSettings calendar).' };
+  if (cfg.roles.indexOf(role) < 0) return { success: false, message: 'The calendar is open to ' + cfg.roles.join(', ') + '.' };
+  if (!who) return { success: false, message: 'Sign in again — there is no name to read the calendar under.' };
+  var today = _fieldToday(), last = _vpLastDay();
+  var from = _cbDate(p.from) || today.slice(0, 7) + '-01', to = _cbDate(p.to) || _shdAdd(from, _CAL_SPAN);
+  if (!_cbDate(p.to) && to > last) to = last;
+  if (to < from) return { success: false, message: 'The range ends before it starts.' };
+  if (_shdDays(from, to) > _CAL_SPAN) return { success: false, message: 'Ask for up to ' + _CAL_SPAN + ' days at a time.' };
+  var reps = {}, visits = [];
+  _fugCols('VisitPlans', _CAL_COLS).forEach(function (r) {
+    var d = _dateStr(r['Date']), st = String(r['Status'] || ''), u = String(r['User'] || '').trim();
+    if (u) reps[u.toLowerCase()] = u;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < from || d > to || st === 'Cancelled' || !st) return;
+    var people = _cbParse(r['Contacts JSON']);
+    visits.push({ no: String(r['Visit Plan No']), date: d, time: _vpTime(r['Time']), user: u, clientNo: String(r['Client No'] || ''), company: String(r['Company'] || ''),
+                  kind: _vpKind(r), location: String(r['Location'] || ''), address: String(r['Address'] || ''),
+                  people: (Array.isArray(people) ? people : []).map(function (c) { return { id: String(c.id || ''), name: String(c.name || ''), position: String(c.position || '') }; }),
+                  someoneElse: String(r['Someone Else'] || ''), purpose: String(r['Purpose'] || ''), status: st, state: _calState(st),
+                  note: st === 'Rejected' ? String(r['Decision Note'] || '') : '', result: String(r['Result'] || ''), doneAt: _webIso(r['Done At']),
+                  confirmedAt: _webIso(r['Client Confirmed At']), updatedAt: _webIso(r['Updated At']), mine: role === 'sales' && _cbSame(u, who) });
+  });
+  visits.sort(function (a, b) { return a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99') || a.user.localeCompare(b.user) || a.no.localeCompare(b.no); });
+  var shd = _shdCfg(), shutdowns = [];
+  if (shd.on) _sbRows('Shutdowns').forEach(function (r) {
+    if (r['Archived At']) return;
+    var it = _shdOut(r, p, shd);
+    if (it.start && it.end >= from && it.start <= to) shutdowns.push(it);
+  });
+  shutdowns.sort(function (a, b) { return a.start.localeCompare(b.start) || a.company.localeCompare(b.company); });
+  if (role === 'sales') reps[who.toLowerCase()] = who;
+  return { success: true, today: today, from: from, to: to, lastDay: last, visits: visits, shutdowns: shutdowns,
+           reps: Object.keys(reps).map(function (k) { return reps[k]; }).sort(), kinds: VP_KINDS,
+           may: { plan: role === 'sales', decide: role === 'director', shutdowns: shd.on && shd.roles.indexOf(role) >= 0, editAllShutdowns: shd.editAll.indexOf(role) >= 0 },
+           shutdownLists: { statuses: _SHD_STATUSES, offers: _SHD_OFFERS, siteKinds: _SHD_SITE_KINDS } };
+}
+/* ═══ end A434 ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 /** The rep's approved or done client visits in a travel week (Monday to Sunday). submitTravelReplenishment lets a week
  *  through on these as it does on an approved weekly itinerary. */
@@ -20640,7 +20836,7 @@ function _travVisitsFor(user, weekStart) {
   var end = _travWeekEnd(wk);
   return _vpRows().filter(function (r) {
     var d = _dateStr(r['Date']), s = String(r['Status'] || '');
-    return _cbSame(r['User'], user) && (s === 'Approved' || s === 'Done') && d >= wk && d <= end;
+    return _cbSame(r['User'], user) && (s === 'Approved' || s === 'Done') && d >= wk && d <= end && !_vpOnline(r);   // A434 — an online presentation is never travel
   });
 }
 
@@ -27153,6 +27349,7 @@ var HANDLERS = {
   saveClientBookNames: saveClientBookNames, getOrderQuotationLinks: getOrderQuotationLinks, linkOrderQuotations: linkOrderQuotations,   // A407
   getVisitPlans: getVisitPlans, saveVisitPlan: saveVisitPlan, submitVisitPlans: submitVisitPlans, decideVisitPlans: decideVisitPlans,
   cancelVisitPlan: cancelVisitPlan, markVisitPlanDone: markVisitPlanDone,   // A369
+  getCalendar: getCalendar,   // A434
   getSupplierBook: getSupplierBook, saveSupplierBookSupplier: saveSupplierBookSupplier, mergeSupplierBookSupplier: mergeSupplierBookSupplier,   // A374
   archiveSupplierBookSupplier: archiveSupplierBookSupplier, importSupplierBookHistory: importSupplierBookHistory, importSupplierBookList: importSupplierBookList,
   getCollectionBook: getCollectionBook, saveCollectionDetails: saveCollectionDetails,   // A384
@@ -27328,6 +27525,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A434 THE CALENDAR (212; A327 takes 213 or later). Neil, 21 Dec 2026: one calendar for next year with plant visits, office visits, online presentations and client shutdowns, seen by sales, admin, HR, management and the director; a rep plans a monthly or weekly itinerary and turns an entry from planned to actual once the client confirms. His answers: the director still approves a confirmed plant or office visit; a planned entry always has a day; everyone sees every rep's entries. No new tab: VisitPlans gains Kind, Client Confirmed At and Client Confirmed By (28 -> 31; a row with no Kind is a plant visit when its Location is Plant, else an office visit; no backfill), and the status Confirmed (an online presentation the client confirmed: no approval, never travel). getCalendar({from, to}) (secured read; FlowSettings calendar, calendarRoles, default sales, admin, hr, management, director): every rep's visits in the range (never the travel estimate; cancelled ones left out) and every live shutdown overlapping it, the reps, what the caller may do. saveVisitPlan: kind; light (a planned entry needs only the client, kind and day); planning runs to 31 December of next year (was 92 days); send = the client confirmed (stamps Client Confirmed At / By; Pending Director, or Confirmed for an online presentation); entries (up to 40 planned lines, each saved or refused on its own; a twin answers with the existing visit, so a retried line is recognised); moveTo (a planned entry to another day); plan = 'planned' (back to planned, clearing the decision; the log keeps it). submitVisitPlans refuses an entry with no place or people yet and confirms an online presentation instead of sending it. cancelVisitPlan: the rep removes their own planned entry with no reason (Cancel Reason 'Removed from the calendar.', log 'removed') and restore: true puts it back as it was (the Undo). markVisitPlanDone also from Confirmed. Online presentations never reach the travel allowance (_travVisitsFor) or accounting's list (_vpForAccounting); the client hub, the follow-up guide and the Sales plan say 'Online presentation' / 'Online meeting' for them and the Sales plan's last and next visit leave them out. Shutdowns are unchanged. Test: tests/flow/calendar-store.js.
 A433 CLIENT TAX FIELDS AND FASTER JOURNAL WRITES (211; it carries 210; A327 takes 212 or later). The two backend gaps the A432 report left open, each behind a FlowSettings switch ('off' = exactly as 210). clientTaxOffice: saveClient accepted any role and rewrote the whole row, and since A432 the client row sets each order's VAT type, terms and EWT (Payment Terms sets every invoice's due date); sales call it from a pricing request to fill contacts. For a caller outside admin, accounting, management and the director, the VAT type, zero-rating reference, EWT rate, TIN and payment terms are now kept as on file whatever the page sends (the answer lists them in kept); contacts still save, nothing is refused, and a save that sends no terms no longer blanks them. A331's refusal of management's tax changes is unchanged. fastJournal: _postJournal read the whole Journal tab through _removeJournal and wrote each line with appendRow (an old-way invoice: 5 calls); now _journalRowsOf reads only Source and Source No, the lines found are deleted in runs (_journalDeleteRows, from the bottom), and the new lines go in as one block (_journalAppendBlock, which first adds rows when the tab has none spare). Same lines, same order, same values for all 29 callers; saves run one at a time under the script lock, so the block's place cannot be taken. Test: tests/flow/a433-flowapi-211.js.
 A432 THE PORTAL CLEAN-UP (210; it carries A430's 209; A327 takes 211 or later). Neil, 20 Dec 2026: the review of the portal (UI/UX and backend), built all, pushed once; his answers: the menus of accounting, admin and management regrouped; the General ledger (the Journal) is the official ledger and Books stays switched off; of the guards he was asked about, only o2cDirectorBillUnreceived (the director may bill new-way goods not yet received, with a written reason). READS: a get* without the server's secret is refused (_readBlocked; getVersion stays open); Flask /flow/read signs the person in and stamps it; FlowSettings flowReadsSecured = off (director only) is the way back. BANK NUMBERS: '•••• 1234' in getPaymentRequests and getSuppliers; the whole number only from getBankDetails, one record, accounting/admin/director; a masked value sent back keeps the number on file (_bankKeep). GUARDS, each a FlowSettings switch ('off' = exactly as 209): prPaidNeedsRef (paid needs a payment reference and value date), soClientFromMaster (a sales order's customer is on the client list; _soNeedsClient), soDeliveredReason (an old-way order set Delivered by hand with nothing delivered asks a reason), itemNoUnique (no second item with the same Item No; blank and N/A are not numbers), zeroCostWarn (an old-way invoice line costed at 0 asks first), poNeedsPurpose (a PO with no sales order says what it is for, kept in its notes), rcvNeedsPO (a receiving with no PO asks a reason), o2cDirectorBillUnreceived. CLIENT MASTER: getClientReview, previewClientMerge, mergeClientNames, undoClientMerge — a merge writes ONE row (ClientMerges) and rewrites no order, invoice or receivable; a merged spelling reads as its client. REVIEW LISTS (5.9): getReviewLists, read-only, all months, on the Month check (clients missing VAT/terms/TIN, SO customers not on the list, zero-cost stock and duplicate item numbers, invoices at 0 cost or cost above price, SOs billed above their total, receivables negative or with no due date, paid requests with no reference, POs with no SO or purpose, receivings with no PO, shipments delivered with no invoice). Nothing on the live sheet is corrected by this release: every finding is a list to read. The pages (Render) carry the rest: one list kit, the portal's own dialogs, the menus and tabs, the order sheet from every list.
 A430 ORDER TO COLLECTION, AFTER THE ROUND 5 TEST ON 208 (209; A327 takes 210 or later). The live test of 14 Dec on version 208 and Neil's go the same day, with the five defaults (A EWT is never filled by itself; B an order dated in an earlier month is one question, a closed month a reason; C an old-way order whose POs buy more than it sells is one question; D a move keeps its reason, with ready ones; E shipment statuses Partly arrived / Arrived / Partly delivered / Delivered). ACCURACY. _o2cShipView (inside _o2cShipStatus, new-way orders only): a shipment is measured against what it should bring: its typed ShipmentLines, else its PO's lines, else the order's goods lines (never a service) not claimed by another shipment or PO; what has not arrived yet stays with the members still to arrive (else the newest). Arrived = the ReceivingItems of its receivings (linked, or the A428 pick; reversed ones left out); delivered = the order's deliveries, given out oldest shipment first. Status Partly arrived / Arrived / Partly delivered / Delivered with a note (getShipments statusNote: "2 of 4 delivered; 2 not yet arrived."); with nothing arrived and nothing delivered the old rule decides. 208 called a shipment Delivered once anything it brought was delivered, while a line was still abroad. The Month check's open shipments say the status and the note. Nothing is written to Shipments. _sgEwtProblems: ewtMissing carries quick "No EWT withheld: the client paid without a 2307." (one tap; the page sends it ahead when the person pressed No EWT withheld). _o2cSoAsks: by the month: an order dated in an earlier month answers needsConfirm soDate (with the Client PO date tip), whatever the number of days (31 days let 15 Nov through on 14 Dec); a day in a month the month lock has closed takes a typed reason (soDateClosedMonth, Overrides); _O2C_SO_BACK_DAYS is no longer read. _o2cDayWords / _o2cMonthWords say a date as people read it. createPurchaseOrder, old-way order while o2c is on: POs (not Rejected) that would buy more of a line than the order sells answer needsConfirm poQtyOver (confirmPoQty), one question; the yes is kept in the activity log through the save's message (_o2cPOQtyOver, _o2cQtyWords). New-way orders keep their reasons. getSalesOrders adds hasInvoice (a live invoice) while o2c is on, for the director's "can still move to the new way". SPEED: setOrderMode joins _O2C_EARLY_MEMO (a move read 24 tabs, now 15; tests/flow/o2c-round5.js compares the writes with the memo on and off). No sheet, column or setting is added. Pages (Render): the shipment note and the two new statuses (Shipments, home cards); the collection EWT as a choice (Withheld ₱X / No EWT withheld, Record waits for one; the Collect app's one-tap reason); "No delivery receipt" bills only goods received (the rest left off, said under the line; the save held while it checks); the order date question by the month; the old-way PO question; Order recording: find an order by number or client, "Can still move to the new way", ready reasons, the page stays put after a move; slow saves say so (Still recording… past 20 s) and a save Flask gave up on (504) is asked once more with the same clientRef ("The first answer was slow."); window.flowTimings keeps the last 30 calls. Either order of release is safe: a 208 backend never sends statusNote, hasInvoice or poQtyOver (the pages show what they showed), and the pages' answers (quick reasons, confirmPoQty) are ignored by 208. REVERT: paste FlowAPI-before-A430 (208) and revert the merge (tag pre-a430); no sheet changes to undo.

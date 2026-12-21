@@ -170,7 +170,7 @@ function miVisitDays(list) {
     const rows = g.items.map(v => {
       const st = MI_VISIT[v.status];
       const co = open ? `<a href="client-visits.html?visit=${encodeURIComponent(v.visitPlanNo)}">${_mie(v.company || v.visitPlanNo)}</a>` : _mie(v.company || v.visitPlanNo);
-      const where = [v.location, _miTown(v.address)].filter(Boolean).join(' · ');
+      const where = [v.kind, v.location === 'Online' ? '' : v.location, _miTown(v.address)].filter(Boolean).join(' · ');   // A434 — the kind first
       const who = (v.contacts || []).map(c => c && c.name).concat(v.someoneElse).filter(Boolean).join(', ');
       return `<tr><td>${_mie(v.user)}</td><td class="t">${_mie(_miClock(v.time) || '—')}</td>
         <td class="k">${co}${v.purpose ? `<div class="mi-sub">${_mie(v.purpose)}</div>` : ''}</td>

@@ -118,7 +118,7 @@ sec('2 · contrast meets WCAG AA in both themes');
 
 /* ── 3 · the pages ─────────────────────────────────────────────────────────────────────────── */
 sec('3 · exactly the in-scope pages carry the look');
-const EXCLUDED = ['scan.html', 'collect.html', 'labels.html', 'index.html', 'director-recommender.html', 'clients.html', 'hr-memos.html',   // A385 · A390: redirect stubs
+const EXCLUDED = ['scan.html', 'collect.html', 'labels.html', 'index.html', 'director-recommender.html', 'clients.html', 'hr-memos.html', 'shutdown-calendar.html',   // A385 · A390 · A434: redirect stubs
   'report.html', 'my-reports.html', 'performance.html', 'quotation-summary.html', 'pending-items.html', 'weekly-itinerary.html',   // A407: redirect stubs (js/page-moved.js)
   'reconcile-2026-costs.html', 'replace-2026-sos.html', 'update-2025-costs.html'];
 const PAGES = fs.readdirSync(D).filter(f => f.endsWith('.html') && !f.startsWith('_')).sort();
@@ -310,15 +310,16 @@ function guardAdmits(page, role) {
   ok('  the bell, its badge, dropdown and list, and the theme toggle keep their ids, once', ids.length === 0, ids);
   /* A407 — one of everything (Neil, 25 Nov 2026): the sales menu is these 17 pages, in this order, in both looks; the
      personal pages (leave, payslips, email, password) sit apart, in the avatar menu or at the end of the classic bar. */
-  const SALES_17 = ['dashboard.html', 'product-finder.html', 'flow-pricing-request.html', 'flow-quotations.html', 'quotation-status.html', 'item-book.html',
-    'flow-inventory.html', 'director-client-book.html', 'follow-up-guide.html', 'sales-plan.html', 'shutdown-calendar.html', 'client-visits.html',
+  /* A434 — 16: the Calendar (after Home) took over the shutdown calendar and Client visits. */
+  const SALES_17 = ['dashboard.html', 'calendar.html', 'product-finder.html', 'flow-pricing-request.html', 'flow-quotations.html', 'quotation-status.html', 'item-book.html',
+    'flow-inventory.html', 'director-client-book.html', 'follow-up-guide.html', 'sales-plan.html',
     'flow-travel.html', 'flow-commissions.html', 'sales-emails.html', 'my-daily-report.html', 'flow-guide.html'];
   const ME_PAGES = ['leave-request.html', 'my-payslips.html', 'email-setup.html', 'change-password.html'];
   const salesOn = navbar(AUTH, 'sales', { on: true });
   const railSales = vm.runInContext('JSON.stringify(LEDGER_NAV.sales)', salesOn.ctx);
   const rail = JSON.parse(railSales).reduce((a, s) => a.concat(typeof s[2] === 'string' ? [s[2]] : s[2].map(x => x[0])), []);
-  eq('the sales menu, Apple look: exactly the 17 links, in order', rail, SALES_17);
-  eq('  classic look: the same 17, in the same order, then only the personal pages', hrefs(navbar(AUTH_BEFORE, 'sales', { nav: false }).html).filter(h => !ME_PAGES.includes(h)), SALES_17);
+  eq('the sales menu, Apple look: exactly the 16 links, in order', rail, SALES_17);
+  eq('  classic look: the same 16, in the same order, then only the personal pages', hrefs(navbar(AUTH_BEFORE, 'sales', { nav: false }).html).filter(h => !ME_PAGES.includes(h)), SALES_17);
   ok('  the daily report is one direct link, "Daily report", in both looks (no "New daily report" for a rep)',
     JSON.parse(railSales).some(s => s[0] === 'Daily report' && s[2] === 'my-daily-report.html') && !/New daily report/i.test(railSales)
     && /href="my-daily-report\.html"[^>]*>[\s\S]{0,400}?Daily Report\s*<\/a>/.test(navbar(AUTH_BEFORE, 'sales', { nav: false }).html)

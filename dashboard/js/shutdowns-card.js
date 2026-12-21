@@ -6,14 +6,14 @@
 
   function render(el, r) {
     const today = r.today || flowToday(), items = (r.items || []).slice(0, MAX), days = r.cardDays || 30;
-    const row = (it) => '<li><a class="cs-row" href="shutdown-calendar.html?id=' + encodeURIComponent(it.shutdownNo) + '">' +
+    const row = (it) => '<li><a class="cs-row" href="calendar.html?shd=' + encodeURIComponent(it.shutdownNo) + '">' +
       '<span class="cs-when">' + flowEsc(shdmRangeLabel(it.start, it.end, today)) + '</span>' +
       '<span class="cs-what"><b>' + flowEsc(it.company) + '</b>' + (it.site ? ' · ' + flowEsc(it.site) : '') + '</span>' +
       '<span class="cs-meta">' + flowEsc([it.status, shdmSoon(it, today), it.mine ? 'yours' : ''].filter(Boolean).join(' · ')) + '</span></a></li>';
     el.style.display = '';
     el.innerHTML = '<div class="cs-head"><h3>Coming shutdowns</h3><span>Clients\' plants stopping in the next ' + days + ' days</span>' +
-      '<a class="btn btn-sm btn-secondary" href="shutdown-calendar.html' + (items.length ? '' : '?new=1') + '">' + (items.length ? 'Open the calendar' : 'Add a shutdown') + '</a></div>' +
-      (items.length ? '<ol class="cs-list">' + items.map(row).join('') + '</ol>' + ((r.items || []).length > MAX ? '<p class="cs-more"><a href="shutdown-calendar.html?view=upcoming">' +
+      '<a class="btn btn-sm btn-secondary" href="calendar.html' + (items.length ? '?view=list' : '?new=shutdown') + '">' + (items.length ? 'Open the calendar' : 'Add a shutdown') + '</a></div>' +
+      (items.length ? '<ol class="cs-list">' + items.map(row).join('') + '</ol>' + ((r.items || []).length > MAX ? '<p class="cs-more"><a href="calendar.html?view=list">' +
         ((r.items || []).length - MAX) + ' more</a></p>' : '')
         : '<p class="cs-empty">No shutdowns in the next ' + days + ' days. Heard of one? Add it, so the team can prepare.</p>');
   }

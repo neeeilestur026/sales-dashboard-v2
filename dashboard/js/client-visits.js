@@ -170,7 +170,8 @@ function cvDayHtml(g, pick, who) {
 
 /** One visit: the time and company with its status; where, and who. */
 function cvRowHtml(v, pick, who) {
-  const st = cvStatus(v), place = v.location === 'Other' ? cvTown(v.address) || 'Other' : v.location + (cvTown(v.address) ? ' · ' + cvTown(v.address) : '');
+  const st = cvStatus(v), where = v.location === 'Other' ? cvTown(v.address) || 'Other' : v.location === 'Online' ? (v.address || 'Online') : v.location + (cvTown(v.address) ? ' · ' + cvTown(v.address) : '');
+  const place = (v.kind ? v.kind + ' · ' : '') + where;   // A434 — the kind first: plant visit, office visit or online presentation
   const people = cvPeople(v);
   const box = pick ? '<label class="cv-pick"><input type="checkbox" data-pick="' + _cvE(v.visitPlanNo) + '"' + (CV.sel[v.visitPlanNo] ? ' checked' : '') + ' aria-label="Choose the visit to ' + _cvE(v.company) + '"></label>' : '';
   return '<div class="cv-item' + (v.status === 'Cancelled' ? ' off' : '') + '" role="listitem">' + box +
@@ -244,7 +245,7 @@ function cvPlanDlg(v, day) {
   const many = !v && CV.v187;
   cvOpenDlg('<form class="cv-form" id="cvPlan" data-no="' + _cvE(v ? v.visitPlanNo : '') + '"><h3 id="cvDlgTitle">' + (v ? 'Change the visit' : many ? 'Plan a day of visits' : 'Plan a visit') + '</h3>' +
     (v && (v.status === 'Approved' || v.status === 'Pending Director') ? '<div class="dh-banner warn">A change sends the visit back to the director' + (v.status === 'Approved' ? ', and it stops counting as approved until they approve it again.' : '.') + '</div>' : '') +
-    '<label class="cv-fl cv-dayf">Day<input type="date" class="cv-in" name="date" required min="' + _cvE(CV.today) + '" max="' + _cvE(cvAddDays(CV.today, CV_AHEAD)) + '" value="' + _cvE(v ? v.date : day || cvAddDays(CV.today, 1)) + '"></label>' +
+    '<label class="cv-fl cv-dayf">Day<input type="date" class="cv-in" name="date" required min="' + _cvE(CV.today) + '" max="' + _cvE(cvLastDay(CV.today)) + '" value="' + _cvE(v ? v.date : day || cvAddDays(CV.today, 1)) + '"></label>' +
     '<div class="cv-stops one" id="cvStops">' + cvStopHtml(v, clients, v ? v.clientNo : clients[0].clientNo) + '</div>' +
     (many ? '<button type="button" class="dh-btn cv-addstop" data-act="addstop">Add another company</button>' : '') +
     '<div class="cv-msg" id="cvMsg" role="alert"></div><div class="modal-actions"><button type="button" class="dh-btn" data-act="close">Cancel</button>' +

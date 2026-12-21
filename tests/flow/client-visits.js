@@ -89,8 +89,9 @@ eq('a rep chooses from their own live clients, A to Z', M.cvClients(BOOK, { name
   eq('  Other carries the typed address, and an edit its number', M.cvPlanParams(Object.assign({}, f, { location: 'Other', address: 'Warehouse 3', visitPlanNo: 'VP-3' }), BOOK.clients[0], TODAY).params,
      { clientNo: 'CB-1', date: '2026-10-29', time: '10:00', location: 'Other', contactIds: '["P1","P2"]', someoneElse: '', purpose: 'Audit', address: 'Warehouse 3', visitPlanNo: 'VP-3' });
   const err = (o, cl) => M.cvPlanParams(Object.assign({}, f, o), cl === undefined ? BOOK.clients[0] : cl, TODAY).error;
-  eq('  and says what is missing first', [err({}, null), err({ date: '' }), err({ date: '2026-10-26' }), err({ date: '2027-01-28' }), err({ time: '9am' }), err({ location: 'Head office' }), err({ location: 'Other', address: ' ' }), err({ contactIds: [], someoneElse: '' })],
-     ['Choose the client.', 'Choose the day of the visit.', 'The day has passed; choose today or a later day.', 'A visit can be planned up to 92 days ahead.', 'The time must be like 09:30.',
+  eq('  and says what is missing first', [err({}, null), err({ date: '' }), err({ date: '2026-10-26' }), err({ date: '2028-01-03' }), err({ time: '9am' }), err({ location: 'Head office' }), err({ location: 'Other', address: ' ' }), err({ contactIds: [], someoneElse: '' })],
+     ['Choose the client.', 'Choose the day of the visit.', 'The day has passed; choose today or a later day.', 'A visit can be planned up to 31 December 2027.', 'The time must be like 09:30.',   // A434 — to 31 December of next year
+     
       'No head office address in the Client Book. Add it there, or choose Other and type the address.', 'Type the address of the visit.', 'Choose who you will visit, or type someone else.']);
   ok('  someone else alone is enough', !err({ contactIds: [], someoneElse: 'The guard' }));
 }
@@ -175,9 +176,9 @@ function fakeForm(date, stops, no) {
     ok('  and an approved one carries its history', /<ol class="cv-hist"><li><span>Planned<\/span>/.test(s.els.cvDlg.innerHTML) && /Approved<\/span><span class="cv-sub">Neil Estur/.test(s.els.cvDlg.innerHTML));
     s.run('cvPlanDlg(null)');
     const f = s.els.cvDlg.innerHTML;
-    ok('Plan a visit: my live clients only, the day from today to 92 days ahead, an optional time, where, who, the purpose, and two ways to save',
+    ok('Plan a visit: my live clients only, the day from today to 31 December of next year (A434), an optional time, where, who, the purpose, and two ways to save',
        /<option value="CB-1" selected>Philcement Corporation<\/option><option value="CB-2">Zeta Mining<\/option><\/select>/.test(f) && !/Gone Co|Kim Client/.test(f) &&
-       /name="date" required min="2026-10-27" max="2027-01-27" value="2026-10-28"/.test(f) && /name="time" value=""/.test(f) && /<legend>Where<\/legend><div class="cv-where">/.test(f) &&
+       /name="date" required min="2026-10-27" max="2027-12-31" value="2026-10-28"/.test(f) && /name="time" value=""/.test(f) && /<legend>Where<\/legend><div class="cv-where">/.test(f) &&
        /<div class="cv-stops one" id="cvStops"><fieldset class="cv-stop" data-stop="\d+">/.test(f) && !/Add another company/.test(f) && /<h3 id="cvDlgTitle">Plan a visit<\/h3>/.test(f) &&
        /<legend>Who to visit<\/legend>/.test(f) && /name="someoneElse"/.test(f) && /data-send="0">Save as draft/.test(f) && /data-send="1">Send to the director/.test(f), f);
     const st = fakeStop({ k: 9, clientNo: 'CB-1' });
@@ -293,20 +294,20 @@ function fakeForm(date, stops, no) {
     ok('the guard admits sales, the director, accounting and management', /\['sales', 'director', 'accounting', 'management'\]\.includes\(session\.role\)/.test(g));
     const ctx = {}; vm.createContext(ctx); vm.runInContext(L + '\nthis.__N = LEDGER_NAV;', ctx);
     const has = (role) => JSON.stringify(ctx.__N[role]).indexOf('client-visits.html') >= 0;
-    eq('the new navigation: sales, the director, accounting and management, nobody else', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(has), ['director', 'accounting', 'management', 'sales']);
+    eq('the new navigation: the director, accounting and management (A434: a rep plans on the Calendar)', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(has), ['director', 'accounting', 'management']);
     const field = ctx.__N.sales.filter(s => s[0] === 'Field')[0][2];
-    eq('  a rep\'s Field: Client visits first, and no weekly itinerary (A407)', field.map(x => x[0]), ['client-visits.html', 'flow-travel.html', 'flow-commissions.html', 'sales-emails.html']);
+    eq('  a rep\'s Field: no Client visits (A434: the Calendar) and no weekly itinerary (A407)', field.map(x => x[0]), ['flow-travel.html', 'flow-commissions.html', 'sales-emails.html']);
     const older = (role) => ctx.__N[role].filter(s => s[0] === 'Team')[0][2].map(x => x.join(':')).filter(x => /client-visits|management-itinerary/.test(x));
     ok('  the director and management: Client visits, then the weekly itineraries as "Older itineraries" (A407), in both looks',
        ['director', 'management'].every(r => JSON.stringify(older(r)) === JSON.stringify(['client-visits.html:Client visits', 'management-itinerary.html:Older itineraries'])) &&
        (A.match(/Client Visits<\/a>   <!-- A369 -->\s*<a href="management-itinerary\.html" class="\$\{activePage === 'management-itinerary' \? 'active' : ''\}">Older Itineraries<\/a>/g) || []).length === 2 && !/Weekly Itineraries</.test(A));
     ok('  accounting: under Team, before the travel allowance (A432 regroup)', JSON.stringify(ctx.__N.accounting.filter(s => s[0] === 'Team')[0][2]).indexOf('["client-visits.html","Client visits"],["flow-travel.html","Travel allowance"]') >= 0);
-    ok('the classic navbar carries it for the four roles', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 4);
+    ok('the classic navbar carries it for the three roles (A434: not sales)', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 3);
     const bell = A.slice(A.indexOf('A369 — client visits, the new itinerary: the director sees'), A.indexOf('A209 — for a role commissions'));
     ok('the bell: a rep is no longer told about a weekly itinerary sent back (A407)', !/weekly-itinerary\.html/.test(A) && !/getWeeklyItineraries', \{ user: session\.name \}/.test(A));
     ok('the bell: the director\'s waiting visits, a rep\'s visits sent back, only from 186, by a private read',
        /flowVersionAtLeast\(186\)/.test(bell) && /postFlow\('getVisitPlans', \{\}\)/.test(bell) && /isDir \? 'Pending Director' : 'Rejected'/.test(bell) &&
-       /client visit' \+ \(n === 1 \? '' : 's'\) \+ ' awaiting your approval', 'client-visits\.html'/.test(bell) && /' sent back', 'client-visits\.html'/.test(bell));
+       /client visit' \+ \(n === 1 \? '' : 's'\) \+ ' awaiting your approval', 'client-visits\.html'/.test(bell) && /' sent back', 'calendar\.html\?view=list'/.test(bell));   // A434 — a rep's visits sent back open the calendar
   }
 
   sec('6 · the sheet and the markup');
@@ -389,7 +390,7 @@ function fakeForm(date, stops, no) {
     const k1 = /data-stop="(\d+)"/.exec(s.run('cvStopHtml(null, cvClients(CV.book, CV.me), "CB-1")'))[1], k2 = /data-stop="(\d+)"/.exec(s.run('cvStopHtml(null, cvClients(CV.book, CV.me), "CB-2")'))[1];
     ok('  each company\'s block has its own number, so its radio buttons are its own', k1 !== k2);
     s.run('cvPlanDlg(null, "2026-11-02")');
-    ok('  Add a company to this day opens it on that day', /name="date" required min="2026-10-27" max="2027-01-27" value="2026-11-02"/.test(s.els.cvDlg.innerHTML));
+    ok('  Add a company to this day opens it on that day', /name="date" required min="2026-10-27" max="2027-12-31" value="2026-11-02"/.test(s.els.cvDlg.innerHTML));
     s.run('cvPlanDlg(CV.plans.filter(function (v) { return v.visitPlanNo === "VP-3"; })[0])');
     ok('  a change to one visit stays one visit', /Change the visit/.test(s.els.cvDlg.innerHTML) && !/Add another company/.test(s.els.cvDlg.innerHTML));
     const two = fakeForm('2026-10-31', [fakeStop({ clientNo: 'CB-1', time: '09:00', location: 'Plant', who: ['P1'] }), fakeStop({ clientNo: 'CB-2', time: '14:00', location: 'Head office', someoneElse: 'The buyer' })]);

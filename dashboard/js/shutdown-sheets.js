@@ -1,58 +1,19 @@
-/* shutdown-calendar.js — A391 · the shutdown calendar (shutdown-calendar.html): client plant shutdowns, one shared calendar.
+/* shutdown-sheets.js — A434 · the shutdown sheets, lifted out of the A391 shutdown page (js/shutdown-calendar.js, retired:
+ * shutdown-calendar.html now forwards to calendar.html). The same entry, add/edit and archive sheets, word for word; the
+ * page that opens them sets SHD.reload(item?) (read again after a save, an archive or a restore) and the lists below.
  *
- * Neil, 2 Nov 2026: when a client's plant stops for maintenance or a turnaround, the reps prepare the quotes, rentals and
- * tools before it starts. Sales, the director and management add shutdowns; every rep sees every one; only the rep who
- * added it, the director and management change it (the server decides; each entry says canEdit). Month (multi-day bars,
- * js/shutdown-calendar-model.js shdmMonthGrid) or Upcoming (under way, this week, the next 30 days, later). The add/edit
- * sheet suggests the client from the person's own Client Book and the client master, and offers a Book client's plant or
- * head office as the site. Archive has an Undo, never a confirm. Built to the apple-design skill (css/shutdown-calendar.css).
+ * A391 (Neil, 2 Nov 2026): sales, the director and management add shutdowns; every rep sees every one; only the rep who
+ * added it, the director and management change it (the server decides; each entry says canEdit). Archive has an Undo,
+ * never a confirm. Styles: css/shutdown-calendar.css (the shd- sheet rules).
  */
-const SHD = { s: null, items: [], log: [], today: '', may: {}, lists: { statuses: SHDM_STATUSES, offers: SHDM_OFFERS }, view: 'month', ym: '', f: { q: '', chip: 'all' },
-              book: [], master: [], roster: [], back: null };
+const SHD = { s: null, items: [], log: [], logRead: false, today: '', may: {}, lists: { statuses: SHDM_STATUSES, offers: SHDM_OFFERS },
+              book: [], master: [], roster: [], back: null, reload: function () { return Promise.resolve(); } };
 
 function _shdE(s) { return typeof flowEsc === 'function' ? flowEsc(s) : String(s == null ? '' : s); }
 function _shdId(id) { return document.getElementById(id); }
 function _shdToast(t, tone) { if (typeof hxToast === 'function') hxToast(t, { tone: tone }); }
 function _shdOld(r) { return /unknown action|not a secured action/i.test(String(r && r.message)); }
 
-document.addEventListener('DOMContentLoaded', async () => {
-  const s = typeof requireShutdownAccess === 'function' ? requireShutdownAccess() : null;
-  if (!s) return;
-  SHD.s = s;
-  if (typeof renderNavbar === 'function') renderNavbar('shutdown-calendar');
-  SHD.today = typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10);
-  SHD.ym = SHD.today.slice(0, 7);
-  const q = new URLSearchParams(location.search || '');
-  SHD.view = q.get('view') === 'upcoming' || (window.matchMedia && window.matchMedia('(max-width: 640px)').matches) ? 'upcoming' : 'month';
-  _shdId('shdAdd').addEventListener('click', (e) => shdEdit(null, e.currentTarget));
-  _shdId('shdSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) { SHD.view = b.getAttribute('data-view'); shdRender(); } });
-  _shdId('shdSeg').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); SHD.view = SHD.view === 'month' ? 'upcoming' : 'month'; shdRender();
-    const b = document.querySelector('#shdSeg [data-view="' + SHD.view + '"]'); if (b) b.focus(); } });
-  _shdId('shdStep').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (!b) return; const st = b.getAttribute('data-step');
-    SHD.ym = st === 'today' ? SHD.today.slice(0, 7) : shdmStepMonth(SHD.ym, st === 'next' ? 1 : -1); shdRender(); });
-  _shdId('shdQ').addEventListener('input', (e) => { SHD.f.q = e.target.value; shdRender(); });
-  _shdId('shdChips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (b) { SHD.f.chip = b.getAttribute('data-chip'); shdRender(); } });
-  _shdId('shdBody').addEventListener('click', shdBodyClick);
-  await shdLoad();
-  if (typeof hxDeepLink === 'function') hxDeepLink(() => shdEdit(null, null));
-  const id = q.get('id');
-  if (id) { const it = SHD.items.find(x => x.shutdownNo === id); if (it) shdDetail(it, null); }
-});
-
-async function shdLoad() {
-  _shdId('shdBody').innerHTML = '<p class="shd-empty">Reading the calendar…</p>';
-  const r = await postFlow('getShutdowns', { archived: true, log: true }).catch(e => ({ success: false, message: String(e && e.message || e) }));
-  if (!r || !r.success) {
-    _shdId('shdNotice').innerHTML = '<p class="shd-notice' + (_shdOld(r) ? '' : ' bad') + '">' + _shdE(_shdOld(r)
-      ? 'The shutdown calendar needs FlowAPI 195. Paste it in Apps Script and make a new deployment, then reload this page.'
-      : (r && r.message) || 'The calendar could not be read.') + '</p>';
-    _shdId('shdBody').innerHTML = '';
-    return;
-  }
-  SHD.items = r.items || []; SHD.log = r.log || []; SHD.today = r.today || SHD.today; SHD.may = r.may || {}; if (r.lists) SHD.lists = r.lists;
-  shdRender();
-  if (!SHD.master.length) shdSuggestions();
-}
 async function shdSuggestions() {
   const role = SHD.s.role;
   const [master, book, users] = await Promise.all([
@@ -65,52 +26,8 @@ async function shdSuggestions() {
     .map(u => String(u.fullName || u.name || u.username || '').trim()).filter(Boolean).sort();
 }
 
-/* ── the views ────────────────────────────────────────────────────────────────────────────────── */
+/* ── a row, and the sheets ───────────────────────────────────────────────────────────────────── */
 
-/** A segmented control's buttons are redrawn, its indicator is kept: it slides from wherever it stands (even mid-slide),
- *  a redraw to the same segment does not move it, and the first time it is simply placed, so nothing moves on load. */
-function _shdSegDraw(seg, thumbClass, buttonsHtml) {
-  let th = seg.querySelector('.' + thumbClass);
-  const first = !th;
-  Array.prototype.slice.call(seg.children).forEach(c => { if (c !== th) c.remove(); });
-  seg.insertAdjacentHTML('beforeend', buttonsHtml);
-  if (first) { th = document.createElement('span'); th.className = thumbClass + ' now'; th.setAttribute('aria-hidden', 'true'); seg.insertBefore(th, seg.firstChild); }
-  const on = seg.querySelector('[aria-selected="true"]');
-  if (on && typeof on.offsetLeft === 'number') { th.style.width = on.offsetWidth + 'px'; th.style.transform = 'translateX(' + on.offsetLeft + 'px)'; }
-  if (first) { void th.offsetWidth; th.classList.remove('now'); }
-}
-function shdRender() {
-  const seg = _shdId('shdSeg');
-  _shdSegDraw(seg, 'shd-thumb', [['month', 'Month'], ['upcoming', 'Upcoming']].map(v =>
-    '<button type="button" role="tab" class="shd-segb" data-view="' + v[0] + '" aria-selected="' + (SHD.view === v[0]) + '" tabindex="' + (SHD.view === v[0] ? 0 : -1) + '">' + v[1] + '</button>').join(''));
-  _shdId('shdStep').hidden = SHD.view !== 'month';
-  _shdId('shdMonth').textContent = shdmMonthLabel(SHD.ym);
-  const counts = { all: 0, mine: 0, Tentative: 0, Confirmed: 0, archived: 0 };
-  SHD.items.forEach(it => { if (it.archived) { counts.archived++; return; } counts.all++; if (it.mine) counts.mine++; if (counts[it.status] !== undefined) counts[it.status]++; });
-  _shdId('shdChips').innerHTML = [['all', 'All'], ['mine', 'Mine'], ['Tentative', 'Tentative'], ['Confirmed', 'Confirmed'], ['archived', 'Archived']]
-    .filter(c => c[0] === 'all' || counts[c[0]] || SHD.f.chip === c[0])
-    .map(c => '<button type="button" class="shd-chip' + (SHD.f.chip === c[0] ? ' on' : '') + '" data-chip="' + c[0] + '" aria-pressed="' + (SHD.f.chip === c[0]) + '">' + c[1] +
-      ' <span class="n">' + counts[c[0]] + '</span></button>').join('');
-  const shown = shdmFilter(SHD.items, SHD.f);
-  _shdId('shdBody').innerHTML = SHD.view === 'month' ? shdMonthHtml(shown) : shdUpcomingHtml(shown);
-}
-function shdBarClass(b) {
-  const st = String(b.item.status || 'Tentative').toLowerCase();
-  return 'shd-bar c' + (b.col + 1) + ' s' + b.span + ' l' + b.lane + ' st-' + st + (b.contL ? ' cl' : '') + (b.contR ? ' cr' : '') + (b.item.archived ? ' arch' : '');
-}
-function shdMonthHtml(items) {
-  const g = shdmMonthGrid(SHD.ym, items, { today: SHD.today, archived: SHD.f.chip === 'archived' });
-  const head = '<div class="shd-dow" aria-hidden="true">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => '<span>' + d + '</span>').join('') + '</div>';
-  const weeks = g.weeks.map(w => '<div class="shd-week">' +
-    w.days.map((d, i) => '<button type="button" class="shd-cell d' + (i + 1) + (d.inMonth ? '' : ' out') + (d.today ? ' today' : '') + '" data-day="' + d.date + '" aria-label="' +
-      _shdE(shdmDay(d.date, SHD.today) + (d.count ? ', ' + d.count + ' shutdown' + (d.count === 1 ? '' : 's') : '')) + '"><span class="shd-dn">' + d.day + '</span>' +
-      (d.count ? '<span class="shd-dot" aria-hidden="true"></span>' : '') + '</button>').join('') +
-    w.bars.map(b => '<button type="button" class="' + shdBarClass(b) + '" data-open="' + _shdE(b.no) + '" title="' + _shdE(b.item.company + ' · ' + shdmRangeLabel(b.item.start, b.item.end, SHD.today)) + '">' +
-      '<span>' + _shdE(b.item.company) + (b.item.site ? ' · ' + _shdE(b.item.site) : '') + '</span></button>').join('') +
-    w.more.map((n, i) => n ? '<button type="button" class="shd-more c' + (i + 1) + '" data-day="' + w.days[i].date + '">+' + n + ' more</button>' : '').join('') + '</div>').join('');
-  return '<div class="shd-month" role="grid" aria-label="' + _shdE(g.label) + '">' + head + weeks + '</div>' +
-    (!items.filter(it => !it.archived).length && SHD.f.chip !== 'archived' ? '<p class="shd-empty">No shutdowns yet. Heard of a client\'s plant stopping for maintenance? Add it, so the team can prepare.</p>' : '');
-}
 function shdRowHtml(it) {
   const soon = shdmSoon(it, SHD.today);
   return '<li><button type="button" class="shd-row" data-open="' + _shdE(it.shutdownNo) + '">' +
@@ -120,22 +37,6 @@ function shdRowHtml(it) {
     (soon && soon !== 'ended' ? '<span class="shd-soon">' + _shdE(soon) + '</span>' : '') + (it.offer.length ? '<span>' + _shdE(it.offer.join(' · ')) + '</span>' : '') +
     '<span class="shd-who">' + _shdE(it.followUpBy || it.createdBy) + (it.mine ? ' · yours' : '') + '</span></span></button></li>';
 }
-function shdUpcomingHtml(items) {
-  if (SHD.f.chip === 'archived') return items.length ? '<ol class="shd-list">' + items.map(shdRowHtml).join('') + '</ol>' : '<p class="shd-empty">Nothing archived.</p>';
-  const groups = shdmUpcoming(items, SHD.today);
-  return groups.length ? groups.map(g => '<section class="shd-group"><h2>' + _shdE(g.label) + ' <span class="n">' + g.items.length + '</span></h2><ol class="shd-list">' +
-    g.items.map(shdRowHtml).join('') + '</ol></section>').join('')
-    : '<p class="shd-empty">' + _shdE(SHD.f.q ? 'Nothing matches “' + SHD.f.q + '”.' : 'No shutdowns coming up. Heard of one? Add it, so the team can prepare.') + '</p>';
-}
-function shdBodyClick(e) {
-  const o = e.target.closest('[data-open]');
-  if (o) { const it = SHD.items.find(x => x.shutdownNo === o.getAttribute('data-open')); if (it) shdDetail(it, o); return; }
-  const d = e.target.closest('[data-day]');
-  if (d) shdDaySheet(d.getAttribute('data-day'), d);
-}
-
-/* ── the sheets ───────────────────────────────────────────────────────────────────────────────── */
-
 function shdSheet(html, back) {
   SHD.back = back || document.activeElement;
   let ov = _shdId('shdOverlay');
@@ -148,6 +49,7 @@ function shdSheet(html, back) {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ov.classList.contains('open')) shdClose(); });
   }
   const box = ov.querySelector('.shd-modal');
+  box.removeAttribute('data-shd'); box.onclick = null;
   box.innerHTML = html;
   ov.classList.add('open');
   const first = box.querySelector('input, textarea, button');
@@ -155,18 +57,9 @@ function shdSheet(html, back) {
   return box;
 }
 function shdClose() { const ov = _shdId('shdOverlay'); if (ov) ov.classList.remove('open'); if (SHD.back && SHD.back.focus) SHD.back.focus(); }
-function shdDaySheet(date, back) {
-  const on = shdmFilter(SHD.items, SHD.f).filter(it => it.start <= date && (it.end || it.start) >= date);
-  const box = shdSheet('<h3 id="shdSheetTitle">' + _shdE(shdmDay(date, SHD.today)) + '</h3>' + (on.length ? '<ol class="shd-list">' + on.map(shdRowHtml).join('') + '</ol>'
-    : '<p class="shd-empty">No shutdowns on this day.</p>') + '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Close</button>' +
-    '<button type="button" class="btn btn-primary primary" data-addon="' + date + '">Add one on this day</button></div>', back);
-  box.addEventListener('click', (e) => {
-    const o = e.target.closest('[data-open]'); if (o) { const it = SHD.items.find(x => x.shutdownNo === o.getAttribute('data-open')); if (it) shdDetail(it, back); }
-    const a = e.target.closest('[data-addon]'); if (a) shdEdit({ start: a.getAttribute('data-addon') }, back);
-  });
-}
 function shdFact(k, v) { return v ? '<div class="shd-fact"><dt>' + _shdE(k) + '</dt><dd>' + _shdE(v).replace(/\n/g, '<br>') + '</dd></div>' : ''; }
 function shdDetail(it, back) {
+  if (!SHD.logRead) shdLogRead().then(() => { const box = document.querySelector('#shdOverlay.open .shd-modal'); if (box && box.getAttribute('data-shd') === it.shutdownNo) shdDetail(it, back); });
   const log = SHD.log.filter(l => l.shutdownNo === it.shutdownNo).slice(0, 8);
   const box = shdSheet('<h3 id="shdSheetTitle">' + _shdE(it.company) + '</h3><p class="shd-sub"><span class="shd-st st-' + _shdE(String(it.status).toLowerCase()) + '">' + _shdE(it.status) + '</span> ' +
     _shdE(shdmRangeLabel(it.start, it.end, SHD.today)) + (shdmSoon(it, SHD.today) ? ' · ' + _shdE(shdmSoon(it, SHD.today)) : '') + (it.archived ? ' · archived' : '') + '</p>' +
@@ -179,17 +72,18 @@ function shdDetail(it, back) {
     (it.canEdit ? (it.archived ? '<button type="button" class="btn btn-secondary" data-restore>Restore</button>'
       : '<button type="button" class="btn btn-secondary" data-arch>Archive</button><button type="button" class="btn btn-primary primary" data-edit>Edit</button>')
       : '<span class="shd-dim">Only ' + _shdE(it.createdBy) + ', the director or management can change it.</span>') + '</div>', back);
-  box.addEventListener('click', (e) => {
+  box.setAttribute('data-shd', it.shutdownNo);
+  box.onclick = (e) => {
     if (e.target.closest('[data-edit]')) shdEdit(it, back);
     if (e.target.closest('[data-arch]')) shdArchive(it, false);
     if (e.target.closest('[data-restore]')) shdArchive(it, true);
-  });
+  };
 }
 async function shdArchive(it, restore) {
   const r = await postFlow('archiveShutdown', { shutdownNo: it.shutdownNo, restore }).catch(e => ({ success: false, message: String(e && e.message || e) }));
   if (!r || !r.success) return _shdToast((r && r.message) || 'Not saved.', 'error');
   shdClose();
-  await shdLoad();
+  await SHD.reload(it);
   if (!restore && typeof hxSnackbar === 'function') hxSnackbar(it.company + ' archived.', { action: 'Undo', onAction: () => shdArchive(it, true) });
   else _shdToast(r.message, 'ok');
 }
@@ -259,9 +153,17 @@ function shdEdit(it, back) {
     shdClose();
     _shdToast(r.unchanged ? 'Nothing changed.' : r.message, 'ok');
     try { sessionStorage.removeItem('hx_shd_n'); } catch (err) {}
-    SHD.ym = (r.item && r.item.start ? r.item.start.slice(0, 7) : SHD.ym);
-    shdLoad();
+    SHD.reload(r.item || null);
   });
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { SHD, shdRender };
+/** The changes log and the archived shutdowns, read once (getShutdowns), for the entry sheet and the Archived list. */
+async function shdLogRead() {
+  if (SHD.logRead) return;
+  SHD.logRead = true;
+  const r = await postFlow('getShutdowns', { archived: true, log: true }).catch(() => null);
+  if (r && r.success) { SHD.log = r.log || []; SHD.items = r.items || []; }
+  else SHD.logRead = false;
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { SHD, shdEdit, shdDetail, shdArchive, shdRowHtml };

@@ -6,9 +6,11 @@
  * address, contacts: [{id, name, position}], someoneElse, purpose, status, decision, decisionNote, cancelReason,
  * result, … }. The week view is js/client-visits-week.js. */
 
-const CV_STATUSES = ['Draft', 'Pending Director', 'Approved', 'Done', 'Rejected', 'Cancelled'];
+const CV_STATUSES = ['Draft', 'Pending Director', 'Approved', 'Confirmed', 'Done', 'Rejected', 'Cancelled'];   // A434 — Confirmed: an online presentation the client confirmed
 const CV_LOCATIONS = ['Plant', 'Head office', 'Other'];
-const CV_AHEAD = 92;
+const CV_AHEAD = 92;   // A434: no longer the limit — planning runs to 31 December of next year (cvLastDay), as FlowAPI 212 does
+/** The last day a visit can be planned: 31 December of the year after today's. */
+function cvLastDay(today) { return (+String(today).slice(0, 4) + 1) + '-12-31'; }
 const CV_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CV_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -61,6 +63,7 @@ function cvStatus(v) {
   const s = _cvS(v && v.status);
   if (s === 'Pending Director') return { text: 'With the director', tone: 'mid' };
   if (s === 'Approved') return { text: 'Approved', tone: 'ok' };
+  if (s === 'Confirmed') return { text: 'Confirmed', tone: 'ok' };   // A434 — an online presentation: no approval
   if (s === 'Done') return { text: 'Done', tone: 'done' };
   if (s === 'Rejected') return { text: 'Sent back', tone: 'bad' };
   if (s === 'Cancelled') return { text: 'Cancelled', tone: 'off' };
@@ -91,7 +94,7 @@ function cvCan(v, me, today) {
     edit: mine && open && future,
     send: mine && (s === 'Draft' || s === 'Rejected') && future,
     cancel: open && (mine || role === 'director'),
-    done: mine && s === 'Approved' && _cvS(v.date) <= today,
+    done: mine && (s === 'Approved' || s === 'Confirmed') && _cvS(v.date) <= today,   // A434
     decide: role === 'director' && s === 'Pending Director'
   };
 }
@@ -151,7 +154,7 @@ function cvDayCheck(date, today) {
   const d = _cvS(date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'Choose the day of the visit.';
   if (d < today) return 'The day has passed; choose today or a later day.';
-  if (d > cvAddDays(today, CV_AHEAD)) return 'A visit can be planned up to ' + CV_AHEAD + ' days ahead.';
+  if (d > cvLastDay(today)) return 'A visit can be planned up to 31 December ' + cvLastDay(today).slice(0, 4) + '.';
   return '';
 }
 /** One company of a plan, checked against its client: { stop } as the server takes it, or { error }. */
@@ -224,7 +227,7 @@ function cvLogLines(log, no) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CV_STATUSES, CV_LOCATIONS, CV_AHEAD, cvAddDays, cvMonday, cvDayLabel, cvWeekLabel, cvClock, cvTown, cvPeople, cvStatus,
+  module.exports = { CV_STATUSES, CV_LOCATIONS, CV_AHEAD, cvLastDay, cvAddDays, cvMonday, cvDayLabel, cvWeekLabel, cvClock, cvTown, cvPeople, cvStatus,
                      cvForAccounting, cvSort, cvSortUp, cvCan, cvSalesBuckets, cvByDay, cvByRep, cvReps, CV_DAY_MAX, cvDayCheck, cvStopCheck, cvTwin, cvDayParams,
                      cvPlaces, cvDefaultPlace, cvClients, cvPlanParams, cvLogLines };
 }

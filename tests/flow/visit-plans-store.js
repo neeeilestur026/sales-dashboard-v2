@@ -47,10 +47,11 @@ function setup() {
 sec('1 · the version, the roles, and a read of nothing');
 {
   const { c, store } = setup();
-  ok('getVersion = 211', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 211);
+  ok('getVersion = 212', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 212);
   const g = call(c, 'getVisitPlans', GERALD);
   ok('a read of no visits answers empty, creates no tab, and gives the lists', g.success && g.data.length === 0 && !('VisitPlans' in store) && !('VisitPlanLog' in store) &&
-     g.lists.statuses.join() === 'Draft,Pending Director,Approved,Done,Rejected,Cancelled' && g.lists.locations.join() === 'Plant,Head office,Other' && g.lists.ahead === 92 && !!g.today, g);
+     g.lists.statuses.join() === 'Draft,Pending Director,Approved,Confirmed,Done,Rejected,Cancelled' && g.lists.locations.join() === 'Plant,Head office,Other' &&
+     g.lists.lastDay === (+g.today.slice(0, 4) + 1) + '-12-31' && g.lists.kinds.join() === 'Plant visit,Office visit,Online presentation' && !!g.today, g);   // A434 — to 31 Dec next year
   ['admin', 'leadgen', ''].forEach(role => {
     const r = call(c, 'getVisitPlans', { actorName: 'X', actorRole: role });
     ok('  ' + (role || 'no role') + ' is refused', !r.success && /sales, the director, accounting, management and HR/.test(r.message), r);
@@ -66,7 +67,7 @@ sec('2 · a rep plans a visit');
   const { c, store, ids, day } = setup();
   const r = call(c, 'saveVisitPlan', Object.assign({ clientNo: ids.both, date: day(2), time: '09:30', location: 'Plant', contactIds: '["P1","P2"]', purpose: 'Hose audit' }, GERALD));
   const row = (store.VisitPlans || [])[0] || {};
-  ok('saved as a draft, numbered VP-, 28 wide', r.success && /^VP-\d{6}-\d{3}$/.test(r.visitPlanNo) && row['Status'] === 'Draft' && row.__arity === 28 && r.status === 'Draft', r);
+  ok('saved as a draft, numbered VP-, 31 wide (A434)', r.success && /^VP-\d{6}-\d{3}$/.test(r.visitPlanNo) && row['Status'] === 'Draft' && row.__arity === 31 && r.status === 'Draft', r);
   ok('  the client, the day and time, and the plant address copied from the Client Book', row['Client No'] === ids.both && row['Company'] === 'Both Plant Co' && row['Date'] === day(2) &&
      row['Time'] === '09:30' && row['Location'] === 'Plant' && row['Address'] === 'Brgy. Bigte, Norzagaray, Bulacan' && row['User'] === 'Gerald Lucena', row);
   const people = JSON.parse(row['Contacts JSON']);
@@ -98,7 +99,7 @@ sec('3 · what saveVisitPlan refuses — and writes nothing');
     ['an archived client', Object.assign({}, base, { clientNo: ids.gone }, GERALD), /live client/],
     ['no client', Object.assign({}, base, { clientNo: '' }, GERALD), /live client/],
     ['a day that has passed', Object.assign({}, base, { date: day(-1) }, GERALD), /has passed/],
-    ['more than 92 days ahead', Object.assign({}, base, { date: day(93) }, GERALD), /up to 92 days ahead/],
+    ['past 31 December of next year (A434)', Object.assign({}, base, { date: (+c._fieldToday().slice(0, 4) + 2) + '-01-01' }, GERALD), /up to 31 December \d{4}/],
     ['no day', Object.assign({}, base, { date: '25/10/2026' }, GERALD), /Choose the day/],
     ['a time not like 09:30', Object.assign({}, base, { time: '9.30am' }, GERALD), /like 09:30/],
     ['a place not on the list', Object.assign({}, base, { location: 'Office' }, GERALD), /Say where/],
@@ -177,7 +178,7 @@ sec('5 · sending, and the director deciding — all or none');
   const k2 = call(c, 'submitVisitPlans', Object.assign({ visitPlanNos: JSON.stringify([k1]) }, KIM));
   const bulk = call(c, 'decideVisitPlans', Object.assign({ visitPlanNos: JSON.stringify([d2, k1]), decision: 'approve' }, NEIL));
   ok('the director approves two reps\' visits at once', k2.success && bulk.success && bulk.decided === 2 && by(d2)['Status'] === 'Approved' && by(k1)['Status'] === 'Approved');
-  ok('every row still 28 wide, every log row 8', store.VisitPlans.every(v => v.__arity === 28) && store.VisitPlanLog.every(l => l.__arity === 8));
+  ok('every row still 31 wide, every log row 8', store.VisitPlans.every(v => v.__arity === 31) && store.VisitPlanLog.every(l => l.__arity === 8));
 }
 
 sec('6 · a change after approval goes back to the director');
@@ -191,7 +192,7 @@ sec('6 · a change after approval goes back to the director');
   ok('edited after approval: pending again, the decision cleared, logged as reopened', e.success && row['Status'] === 'Pending Director' && row['Decision'] === '' && row['Decided By'] === '' &&
      row['Address'] === '12F Tower, Ortigas, Pasig' && store.VisitPlanLog.some(l => l['Kind'] === 'reopened' && l['From'] === 'Approved' && /back with the director/.test(l['Note'])), row);
   ok('  and accounting no longer sees it', call(c, 'getVisitPlans', ACCT).data.length === 0);
-  ok('  still one row, 28 wide', store.VisitPlans.length === 1 && row.__arity === 28);
+  ok('  still one row, 31 wide', store.VisitPlans.length === 1 && row.__arity === 31);
 }
 
 sec('7 · cancelling');
@@ -278,7 +279,7 @@ sec('11 · A370: several companies on one day, all or none');
      !three.success && /Both Plant Co is in this day twice \(visits 1 and 3\)/.test(three.message) && !(store.VisitPlans || []).length && !(store.VisitPlanLog || []).length, three);
   const two = call(c, 'saveVisitPlan', Object.assign({ date: day(2), stops: JSON.stringify([S({ time: '09:00' }), S({ clientNo: ids.plant, time: '13:30', contactIds: '[]', someoneElse: 'The shift engineer' })]), send: true }, GERALD));
   ok('two companies on one day: two rows, numbered in order, both with the director', two.success && two.visitPlanNos.length === 2 && two.visitPlanNo === two.visitPlanNos[0] &&
-     store.VisitPlans.map(v => v['Visit Plan No']).join() === two.visitPlanNos.join() && store.VisitPlans.every(v => v['Status'] === 'Pending Director' && v['Date'] === day(2) && v.__arity === 28) &&
+     store.VisitPlans.map(v => v['Visit Plan No']).join() === two.visitPlanNos.join() && store.VisitPlans.every(v => v['Status'] === 'Pending Director' && v['Date'] === day(2) && v.__arity === 31) &&
      /2 visits sent to the director\./.test(two.message), two);
   ok('  each stop its own client, time, place and people', store.VisitPlans[0]['Company'] === 'Both Plant Co' && store.VisitPlans[0]['Time'] === '09:00' &&
      store.VisitPlans[1]['Company'] === 'Plant Only Co' && store.VisitPlans[1]['Address'] === 'Limay, Bataan' && store.VisitPlans[1]['Someone Else'] === 'The shift engineer');

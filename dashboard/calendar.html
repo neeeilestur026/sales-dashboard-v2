@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendar</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/flow.css">
+  <link rel="stylesheet" href="css/flow-screen.css">
+  <link rel="stylesheet" href="css/shutdown-calendar.css">
+  <link rel="stylesheet" href="css/calendar.css">
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body class="flow-screen cal">
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+  <main class="main-content cal-main">
+    <!-- A434 — the calendar (Neil, 21 Dec 2026): plant visits, office visits, online presentations and client shutdowns, for
+         sales, admin, HR, management and the director. A rep plans the itinerary; an entry is planned until the client
+         confirms, then actual (a plant or office visit goes to the director). js/calendar.js, js/calendar-model.js. -->
+    <header class="cal-head">
+      <div>
+        <h1>Calendar</h1>
+        <p class="cal-lede">Client visits, online presentations and plant shutdowns. Dashed is planned; filled is confirmed with the client.</p>
+      </div>
+      <div class="cal-actions">
+        <button type="button" class="btn btn-secondary" id="calPrint">Print</button>
+        <button type="button" class="btn btn-secondary" id="calAddShd" hidden>Add a shutdown</button>
+        <button type="button" class="btn btn-primary primary" id="calAdd" hidden>Plan a visit</button>
+      </div>
+    </header>
+    <div id="calNotice"></div>
+    <div class="cal-tools">
+      <div class="cal-seg" id="calSeg" role="tablist" aria-label="View"></div>
+      <div class="cal-step" id="calStep">
+        <button type="button" data-step="prev" aria-label="Previous">‹</button>
+        <h2 class="cal-title" id="calTitle" aria-live="polite"></h2>
+        <button type="button" data-step="next" aria-label="Next">›</button>
+        <button type="button" data-step="today">Today</button>
+      </div>
+      <label class="cal-search"><span class="shd-sr">Search the calendar</span><input type="search" id="calQ" autocomplete="off" placeholder="Search: client, rep, purpose"></label>
+    </div>
+    <div class="cal-filters" id="calFilters" role="group" aria-label="Show"></div>
+    <p class="cal-count" id="calCount" aria-live="polite"></p>
+    <div class="cal-body" id="calBody"></div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/flow-api.js"></script>
+  <script src="js/shutdown-calendar-model.js"></script>
+  <script src="js/calendar-model.js"></script>
+  <script src="js/shutdown-sheets.js"></script>
+  <script src="js/calendar.js"></script>
+</body>
+</html>

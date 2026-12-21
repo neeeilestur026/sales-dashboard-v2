@@ -168,6 +168,7 @@ const EXCEPTIONS = {
     getBulletinFile:               'A390 — a secured READ (an attachment, after an audience check)',
     previewBulletinMemos:          'A390 — a secured READ (what the HR memo import would do; nothing is written)',
     getShutdowns:                  'A391 — a secured READ (the shutdown calendar)',
+    getCalendar:                   'A434 — a secured READ (the calendar: every rep\'s visits and the shutdowns)',
     getFollowUpGuide:              'A393 — a secured READ (the follow-up guide)',
     getClientHub:                  'A396 — a secured READ (the client information hub)',
     getClientHubFile:              'A396 — a secured READ (an accreditation file)',
