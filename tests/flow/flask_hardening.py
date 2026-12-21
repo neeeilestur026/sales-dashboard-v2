@@ -114,9 +114,9 @@ print("\n7 · the location only where time in / out is tapped (A435)")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 def _pp(path):
     return c.get(path).headers.get("Permissions-Policy", "")
-for path in ["/dashboard.html", "/admin.html", "/hr-home.html", "/leadgen-home.html", "/management-home.html", "/director-home.html", "/hr-dtr.html"]:
+for path in ["/dashboard.html", "/admin.html", "/hr-home.html", "/leadgen-home.html", "/management-home.html", "/accounting-home.html", "/director-home.html", "/hr-dtr.html"]:
     ok(path + " may ask for the location", "geolocation=(self)" in _pp(path), _pp(path))
-for path in ["/calendar.html", "/accounting-home.html", "/scan.html", "/flow-quotations.html", "/login.html"]:
+for path in ["/calendar.html", "/accounting.html", "/scan.html", "/flow-quotations.html", "/login.html"]:
     ok(path + " may not", "geolocation=()" in _pp(path) and "geolocation=(self)" not in _pp(path), _pp(path))
 ok("the camera stays on the scanner only", "camera=(self)" in _pp("/scan.html") and "camera=()" in _pp("/dashboard.html"))
 
