@@ -44,6 +44,7 @@ const LEDGER_NAV = {
      Books (the switched-off engine) left every menu: the General ledger is the official one. */
   admin: [
     ['Home', 'home', 'admin.html'],
+    ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
     ['Sell', 'cart', [['website-requests.html', 'Website requests'], ['flow-pricing-request.html', 'Purchase requests'], ['purchase-request-tracker.html', 'PR tracker'], ['product-finder.html', 'Product finder'], ['flow-quotations.html', 'Quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],
     ['Buy', 'card', [['supplier-list.html', 'Supplier list'], ['flow-purchase-orders.html', 'Purchase orders'], ['flow-payment-requests.html', 'Payment requests'], ['flow-ap-aging.html', 'AP aging'], ['flow-payments.html', 'Payment register'], ['flow-other-payables.html', 'Other payables']]],   // A374 — the supplier list first
     ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory and items'], ['flow-shipments.html', 'Shipments'], ['scan.html', 'Scanner']]],
@@ -55,13 +56,14 @@ const LEDGER_NAV = {
   ],
   director: [
     ['Home', 'home', 'director-home.html'],
+    ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
     ['Pricing', 'tag', 'director-pricing-engine.html'],   // A340 — the standalone pricing engine
     ['Client Book', 'book', 'director-client-book.html'],   // A350 — the Client Book trial
     ['Client hub', 'users', 'client-hub.html'],   // A396 — every client's details and accreditation
     ['Quotes', 'file', [['website-requests.html', 'Website requests'], ['flow-quotations.html', 'All quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-purchase-orders.html', 'Purchase orders'], ['product-finder.html', 'Product finder']]],
     ['Payables', 'card', [['supplier-list.html', 'Supplier list'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['flow-payments.html', 'Payment register'], ['director-expenses.html', 'Expenses'], ['flow-travel.html', 'Travel allowance'], ['commission-payout-report.html', 'Commissions for payroll'], ['commission-rates.html', 'Commission rates']]],
     ['Reports', 'chart', [['director-sales-orders.html', 'Sales orders'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet'], ['payroll-books.html', 'Payroll in the books'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording']]],   // A426
-    ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['team-performance.html', 'Team performance'], ['shutdown-calendar.html', 'Shutdown calendar'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A391 · A393 · A403 · A407 the weekly itineraries are the older ones
+    ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['team-performance.html', 'Team performance'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A391 · A393 · A403 · A407 the weekly itineraries are the older ones
     ['Tools', 'tool', [['director-emails.html', 'Email'], ['pf-admin.html', 'Product finder data'], ['scan.html', 'Scanner'], ['item-book.html', 'Items'], ['collect.html', 'Collect'], ['collection-details.html', 'Collection details']]]
   ],
   accounting: [
@@ -76,8 +78,9 @@ const LEDGER_NAV = {
   ],
   management: [
     ['Home', 'home', 'management-home.html'],
+    ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
     ['Approvals', 'check', [['flow-quotations.html', 'Quotation approvals'], ['flow-pricing-request.html', 'Pricing requests'], ['purchase-request-tracker.html', 'PR tracker'], ['flow-purchase-orders.html', 'PO approvals'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['management-leave.html', 'Leave approvals']]],
-    ['Sell', 'cart', [['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle'], ['shutdown-calendar.html', 'Shutdown calendar']]],   // A391
+    ['Sell', 'cart', [['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],   // A391
     ['Buy', 'card', [['flow-ap-aging.html', 'AP aging'], ['flow-payments.html', 'Payment register'], ['commission-payout-report.html', 'Sales commissions']]],
     ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory and items'], ['flow-shipments.html', 'Shipments']]],
     ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections']]],
@@ -85,14 +88,15 @@ const LEDGER_NAV = {
     ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['hr-dtr.html', 'Daily time records'], ['team-performance.html', 'Team performance'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['flow-travel.html', 'Travel allowance'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A393 · A403 · A407
     ['Setup', 'sliders', [['client-hub.html', 'Client hub'], ['flow-clients.html', 'Clients'], ['flow-suppliers.html', 'Suppliers'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording'], ['flow-home.html', 'Process overview'], ['flow-guide.html', 'Process guide']]]
   ],
-  /* A407 — one of everything (Neil, 25 Nov 2026): 17 links. The old daily report, My reports, both client trackers,
+  /* A407 — one of everything (Neil, 25 Nov 2026): 17 links (A434: 16 — the Calendar took over Client visits and the shutdown calendar). The old daily report, My reports, both client trackers,
      Pending items, Quotation summary and the weekly itinerary left the sales menu; the classic navbar in auth.js lists
      the same pages in the same order (tests/flow/ledger-contract.js pins both). */
   sales: [   // A385 — PR tracker and Quotation board left the sales menu: the two lists are organized instead
     ['Home', 'home', 'dashboard.html'],
+    ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns (it took over Client visits and the shutdown calendar)
     ['Quote', 'file', [['product-finder.html', 'Product finder'], ['flow-pricing-request.html', 'Purchase requests'], ['flow-quotations.html', 'Quotations'], ['quotation-status.html', 'My quotations'], ['item-book.html', 'Items'], ['flow-inventory.html', 'Inventory']]],
-    ['Clients', 'users', [['director-client-book.html', 'Client Book'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan'], ['shutdown-calendar.html', 'Shutdown calendar']]],   // A358 — the Client Book
-    ['Field', 'pin', [['client-visits.html', 'Client visits'], ['flow-travel.html', 'Travel allowance'], ['flow-commissions.html', 'Commission requests'], ['sales-emails.html', 'My emails']]],   // A369 — client visits, the new itinerary
+    ['Clients', 'users', [['director-client-book.html', 'Client Book'], ['follow-up-guide.html', 'Follow-up guide'], ['sales-plan.html', 'Sales plan']]],   // A358 — the Client Book
+    ['Field', 'pin', [['flow-travel.html', 'Travel allowance'], ['flow-commissions.html', 'Commission requests'], ['sales-emails.html', 'My emails']]],   // A369 — client visits, the new itinerary
     ['Daily report', 'clip', 'my-daily-report.html'],
     ['Guide', 'compass', 'flow-guide.html']
   ],
@@ -108,6 +112,7 @@ const LEDGER_NAV = {
   ],
   hr: [
     ['Home', 'home', 'hr-home.html'],
+    ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
     ['People', 'users', [['hr-employees.html', 'Employees'], ['hr-recruitment.html', 'Recruitment'], ['hr-reviews.html', 'Reviews'], ['hr-accreditations.html', 'Accreditations'], ['hr-training.html', 'Training'], ['hr-grievances.html', 'Grievances']]],
     ['Leave', 'cal', 'hr-leave.html'],
     ['Work', 'bag', [['hr-tasks.html', 'Tasks'], ['hr-dtr.html', 'Daily time records'], ['hr-daily-report.html', 'Daily report'], ['bulletin.html', 'Bulletin board']]],   // A390 — the board replaced HR Memos

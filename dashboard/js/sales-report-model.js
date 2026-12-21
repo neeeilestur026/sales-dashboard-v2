@@ -213,12 +213,14 @@ function srLinked(report, day) {
 /* ── the day type ──────────────────────────────────────────────────────────────────────────── */
 
 /** The stops in the person's weekly plan for `day` (a plan that is submitted or approved; a draft is not a booking),
- *  and A369 their client visits that day (sent to the director, approved or done; not a draft, sent back or cancelled). */
+ *  and A369 their client visits that day (sent to the director, approved or done; not a draft, sent back or cancelled;
+ *  A434: not an online presentation, which is held from the desk). */
 function srPlanned(ix, me, day) {
   const out = [];
   (ix.plans || []).forEach(v => {
     const st = _srS(v.status);
     if (!_srSame(v.user, me.name) || _srS(v.date) !== day || ['Pending Director', 'Approved', 'Done'].indexOf(st) < 0) return;
+    if (_srS(v.location) === 'Online' || /^online/i.test(_srS(v.kind))) return;   // A434 — an online presentation is a desk-day meeting, not a visit stop
     const town = _srS(v.address).split(',').map(x => x.trim()).filter(Boolean).slice(-2).join(', ');
     out.push({ ref: _srS(v.visitPlanNo), time: srClock(v.time) || _srS(v.time), sort: srMinutes(v.time), company: _srS(v.company),
                person: (v.contacts || []).map(c => _srS(c && c.name)).concat(_srS(v.someoneElse)).filter(Boolean).join(', '),

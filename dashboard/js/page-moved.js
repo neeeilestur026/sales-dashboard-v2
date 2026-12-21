@@ -7,6 +7,7 @@
      quotation-summary.html         → quotation-status.html     (My quotations)
      pending-items.html             → flow-quotations.html      (Quotations)
      weekly-itinerary.html          → client-visits.html        (Client visits)
+     shutdown-calendar.html (A434)  → calendar.html             (the Calendar)
    Revert A407 to bring the old pages back. */
 (function () {
   var me = document.currentScript;

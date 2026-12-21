@@ -265,6 +265,7 @@ const FLOW_SECURED_ACTIONS = [
   'getItemBook', 'getItemCard', 'getItemHistory', 'getItemPhotos', 'saveItemDetails',   // A387 — the Item Book
   'getBulletin', 'getBulletinFile', 'saveBulletin', 'archiveBulletin', 'ackBulletin', 'previewBulletinMemos', 'importBulletinMemos',   // A390
   'getShutdowns', 'saveShutdown', 'archiveShutdown',   // A391 — the shutdown calendar
+  'getCalendar',   // A434 — the calendar
   'getFollowUpGuide', 'setFollowUpPlan',   // A393 — the follow-up guide
   'getSalesPlan', 'getSalesActivity', 'saveSalesPlanTarget', 'saveSalesPlanAccount', 'saveSalesOpp', 'archiveSalesOpp',   // A403 — the Sales plan
   'getClientHubSales', 'saveClientHubTier',   // A404 — the client hub's sales view

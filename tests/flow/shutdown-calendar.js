@@ -58,42 +58,17 @@ sec('2 · words, Upcoming, search');
      .map(x => x.name + (x.clientNo ? '#' + x.clientNo : '')).join('|') === 'Petra Cement Inc.#CB-1|Taganito HPAL');
 }
 
-sec('3 · the page, per role');
+sec('3 · the old page forwards to the calendar (A434); its sheets live in js/shutdown-sheets.js');
 (async () => {
   const who = (role) => ({ name: 'Kimberlyn Blones', username: role + '1', role, token: 't' });
-  const pg = (role, answers) => {
-    const p = page(['js/shutdown-calendar-model.js', 'js/shutdown-calendar.js'], 'shutdown-calendar.html', who(role), { withAuth: true });
-    p.ctx.__answers = answers || {};
-    p.ctx.matchMedia = () => ({ matches: false });
-    p.run('postFlow = function (a, q) { __calls.push("POST:" + a); __params.push({ action: a, params: q || {} }); var x = __answers[a]; ' +
-          'return Promise.resolve(typeof x === "function" ? x(q || {}) : (x || { success: false, message: "Unknown action: " + a })); };' +
-          'apiGetUsers = function () { return Promise.resolve({ success: true, data: [] }); };');
-    return p;
-  };
-  const DATA = { success: true, today: T, may: { add: true }, items: [it('SH-1', '2026-11-05', '2026-11-12', { company: 'Petra Cement Inc.', site: 'Palimbang plant', canEdit: false, createdBy: 'Gerald Lucena' })], log: [] };
-  for (const role of ['sales', 'director', 'management']) {
-    const p = pg(role, { getShutdowns: DATA, getClientBook: { success: true, clients: [] } });
-    await p.boot();
-    ok(role + ' opens the calendar: it reads every entry (archived too, for the chip) and draws the month', p.calls.indexOf('POST:getShutdowns') >= 0 &&
-       JSON.stringify(p.paramsFor('getShutdowns')) === '{"archived":true,"log":true}' && /Petra Cement Inc\./.test(p.els.shdBody.innerHTML) && /shd-bar c4 s4 l0/.test(p.els.shdBody.innerHTML), p.calls);
-  }
-  for (const role of ['hr', 'admin', 'accounting', 'warehouse']) {
-    const p = pg(role, {});
-    await p.boot();
-    ok(role + ' is sent home and asks for nothing', p.calls.length === 0);
-  }
-  const mg = pg('management', { getShutdowns: DATA });
-  await mg.boot();
-  await new Promise(r => setImmediate(r));
-  ok('management does not ask for the Client Book (it is closed to them): the client master only', mg.calls.indexOf('POST:getClientBook') < 0 && mg.calls.indexOf('getClients') >= 0, mg.calls);
-  const old = pg('sales', {});
-  await old.boot();
-  ok('an older backend: the page says to paste FlowAPI 195', /needs FlowAPI 195/.test(old.els.shdNotice.innerHTML));
-  const js = read('js/shutdown-calendar.js');
+  const stub = read('shutdown-calendar.html');
+  ok('shutdown-calendar.html only forwards to calendar.html (a saved link still works)', /<script src="js\/page-moved\.js" data-to="calendar\.html"><\/script>/.test(stub) && !/shutdown-calendar\.js/.test(stub) && !/postFlow|getShutdowns/.test(stub));
+  ok('  the retired page script is gone', !fs.existsSync(D + 'js/shutdown-calendar.js'));
+  const js = read('js/shutdown-sheets.js');
   ok('archive has an Undo (restore), never a confirm', /hxSnackbar\(it\.company \+ ' archived\.', \{ action: 'Undo', onAction: \(\) => shdArchive\(it, true\) \}\)/.test(js) && !/confirm\(/.test(js));
   ok('only someone who may change an entry sees Edit and Archive (the server says canEdit)', /it\.canEdit \?/.test(js) && /Only ' \+ _shdE\(it\.createdBy\) \+ ', the director or management can change it\./.test(js));
   ok('a twin answer links to the entry already there', /r\.duplicate \?/.test(js) && /data-twin/.test(js));
-  ok('?new=1 opens the add sheet; ?view=upcoming the list', /hxDeepLink\(\(\) => shdEdit\(null, null\)\)/.test(js) && /q\.get\('view'\) === 'upcoming'/.test(js));
+  ok('the calendar opens the add sheet from ?new=shutdown and an entry from ?shd=', /calendar\.html/.test(read('js/page-moved.js')) && /'shutdown'/.test(read('js/calendar.js')) && /q\.get\('shd'\)/.test(read('js/calendar.js')));
 
   sec('4 · the sales home card');
   const card = (role, answers) => {
@@ -117,14 +92,15 @@ sec('3 · the page, per role');
   sec('5 · menus, the + button, the bell, the site rules');
   const auth = read('js/auth.js'), nav = read('js/ledger-nav.js'), phone = read('js/apple-phone.js');
   ok('the guard admits sales, the director and management', /const FLOW_SHUTDOWN_ROLES = \['sales', 'director', 'management'\];/.test(auth));
-  ok('the classic navbar links it for sales (Clients), the director (Team) and management (Approvals)', (auth.match(/href="shutdown-calendar\.html"/g) || []).length === 3);
-  ok('  and the rail for the same three', (nav.match(/'shutdown-calendar\.html', 'Shutdown calendar'/g) || []).length === 3);
-  ok('the + button offers "New shutdown" to the same three', (phone.match(/'shutdown-calendar\.html\?new=1', 'New shutdown'/g) || []).length === 3);
+  ok('no menu links the old page any more: the Calendar replaced it (A434)', !/href="shutdown-calendar\.html"/.test(auth) && !/shutdown-calendar\.html/.test(nav));
+  ok('  the Calendar is in both menus for the five roles', (auth.match(/<a href="calendar\.html" class="\$\{activePage === 'calendar' \? 'active' : ''\}">/g) || []).length === 5 &&
+     (nav.match(/\['Calendar', 'cal', 'calendar\.html'\]/g) || []).length === 5);
+  ok('the + button offers "New shutdown" to sales, the director and management, on the calendar', (phone.match(/'calendar\.html\?new=shutdown', 'New shutdown'/g) || []).length === 3);
   ok('the bell: a count only, the rep\'s own, the others all', /postFlow\('getShutdowns', \{ countOnly: true \}\)/.test(auth) && /const n = isSales \? \(\+r\.mine \|\| 0\) : \(\+r\.count \|\| 0\);/.test(auth));
   const css = read('css/shutdown-calendar.css');
   ok('the stylesheet: tokens only, bars placed by classes, reduced motion handled', !/#[0-9a-fA-F]{3,6}\b|rgba?\(/.test(css) && /\.shd-week > \.s4 \{ grid-column-end: span 4; \}/.test(css) && /prefers-reduced-motion: reduce/.test(css));
   ok('the month stepper really hides in Upcoming (its display rule would beat the attribute)', /\.shd-step\[hidden\] \{ display: none; \}/.test(css));
-  ok('no inline style is written by the page (bars are classes)', !/style="/.test(js) && !/style="/.test(read('shutdown-calendar.html')));
+  ok('no inline style is written by the sheets or the calendar (bars are classes)', !/style="/.test(js) && !/style="/.test(read('js/calendar.js')) && !/style="/.test(read('calendar.html')));
 
   console.log('\n' + (FAIL ? FAIL + ' of ' + N + ' FAILED' : 'all ' + N + ' ok') + '\n');
   process.exit(FAIL ? 1 : 0);
