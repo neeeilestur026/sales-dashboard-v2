@@ -12,7 +12,7 @@
   var HOMES = { admin: 'admin.html', accounting: 'accounting-home.html', management: 'management-home.html', director: 'director-home.html',
                 hr: 'hr-home.html', marketing: 'marketing-home.html', leadgen: 'leadgen-home.html', warehouse: 'scan.html' };
   var HOST = { hx: ['.hx-col', '.hx-mast', 'hx-glass'], dh: ['.dh-col', '.dh-mast', 'dh-glass'], lg: ['.lg-main', '.lg-top', 'bb-solo'] };
-  var ROLES = ['sales', 'admin', 'hr', 'leadgen', 'management', 'director'];
+  var ROLES = ['sales', 'admin', 'hr', 'leadgen', 'accounting', 'management', 'director'];   // A436 — accounting
   var KEEP_MS = 10 * 60000, DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var S = { sec: null, data: null, skew: 0, key: '', busy: false, place: { 'in': null, out: null }, tick: null, undoT: null };
 

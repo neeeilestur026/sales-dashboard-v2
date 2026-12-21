@@ -62,7 +62,7 @@ def _scrub_json(response):
 
 # A435 — the pages that may ask for the location: each person's own home (the time in / time out card) and the
 # DTR page (the office point). Every other page keeps geolocation=() as before.
-_GEO_PAGES = frozenset(['/dashboard.html', '/admin.html', '/hr-home.html', '/leadgen-home.html', '/management-home.html',
+_GEO_PAGES = frozenset(['/dashboard.html', '/admin.html', '/hr-home.html', '/leadgen-home.html', '/management-home.html', '/accounting-home.html',
                         '/director-home.html', '/hr-dtr.html'])
 
 

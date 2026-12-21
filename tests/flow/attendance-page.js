@@ -30,7 +30,7 @@ function card(role, first, o) {
   let secEl = null;
   const ctx = {
     console, Promise, JSON, Math, Date, String, Number, Object, Array, parseFloat, isFinite,
-    location: { pathname: '/' + (o.page || ({ sales: 'dashboard.html', hr: 'hr-home.html', director: 'director-home.html' }[role] || 'dashboard.html')) },
+    location: { pathname: '/' + (o.page || ({ sales: 'dashboard.html', hr: 'hr-home.html', director: 'director-home.html', accounting: 'accounting-home.html' }[role] || 'dashboard.html')) },
     document: {
       readyState: 'complete',
       querySelector: s => (s === '.hx-col' || s === '.dh-col' || s === '.lg-main' ? col : null),
@@ -76,6 +76,12 @@ function card(role, first, o) {
   c = card('director', { success: true, on: false }, {});
   await tick();
   ok('the director (fixed salary: on: false) gets no card', c.sec.hidden === true);
+  c = card('accounting', mine('7:50'), { username: 'acct3' });
+  await tick();
+  ok('A436: an hourly person with an accounting login gets it on the accounting home', c.sec && !c.sec.hidden && c.col.children.indexOf(c.sec) === 1, c.sec && c.sec.innerHTML);
+  c = card('accounting', { success: true, on: false }, { username: 'steve' });
+  await tick();
+  ok('  a fixed-salary accounting login gets none', c.sec.hidden === true);
   c = card('sales', { success: false, message: "Unknown GET action: 'getMyAttendance'" });
   await tick();
   ok('before Code.gs 13: no card, no error', c.sec.hidden === true && !c.log.some(x => /^toast/.test(x)));
@@ -181,7 +187,7 @@ function card(role, first, o) {
   ok('the card never writes localStorage', !/localStorage\s*\.\s*setItem|localStorage\[/.test(CARD));
   ok('HR and the director get "Today: N of M in" on their home', /s\.role === 'hr' \|\| s\.role === 'director'/.test(DC) && /attSummaryText\(b\.summary, true\)/.test(DC) && /hr-dtr\.html\?view=taps/.test(DC));
   ok('api.js: the taps are POSTs, the reads never cached', /'timeIn', 'timeOut', 'undoTimeOut', 'attachTapLocation', 'saveAttendanceSettings', 'refreshDtrFromTaps'/.test(API) && /NO_CACHE_READS = \['getMyAttendance', 'getAttendance'/.test(API));
-  ok('app.py lets only the homes and hr-dtr ask for the location', /_GEO_PAGES = frozenset\(\['\/dashboard\.html', '\/admin\.html', '\/hr-home\.html', '\/leadgen-home\.html', '\/management-home\.html',\s*'\/director-home\.html', '\/hr-dtr\.html'\]\)/.test(APP));
+  ok('app.py lets only the homes and hr-dtr ask for the location', /_GEO_PAGES = frozenset\(\['\/dashboard\.html', '\/admin\.html', '\/hr-home\.html', '\/leadgen-home\.html', '\/management-home\.html', '\/accounting-home\.html',\s*'\/director-home\.html', '\/hr-dtr\.html'\]\)/.test(APP));
 
   console.log('\n' + (FAIL ? 'FAIL — ' + FAIL + ' of ' + N : 'all ' + N + ' ok'));
   process.exit(FAIL ? 1 : 0);

@@ -14,7 +14,7 @@
   var HOMES = { admin: 'admin.html', accounting: 'accounting-home.html', management: 'management-home.html', director: 'director-home.html',
                 hr: 'hr-home.html', marketing: 'marketing-home.html', leadgen: 'leadgen-home.html', warehouse: 'scan.html' };
   var HOST = { hx: ['.hx-col', '.hx-mast', 'hx-glass'], dh: ['.dh-col', '.dh-mast', 'dh-glass'], lg: ['.lg-main', '.lg-top', 'bb-solo'] };
-  var MINE = ['sales', 'admin', 'hr', 'leadgen'], TEAM = ['hr', 'admin', 'management', 'director'];
+  var MINE = ['sales', 'admin', 'hr', 'leadgen', 'accounting'], TEAM = ['hr', 'admin', 'management', 'director'];   // A436 — accounting has its own record too; Code.gs answers nothing for a login with no record
   function hostFor(page) { return page === 'director-home.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'; }
   function esc(s) { return typeof hxEsc === 'function' ? hxEsc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function today() { return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10); }
@@ -52,8 +52,11 @@
     if (!col || document.getElementById('hxDtr')) return;
     var sec = document.createElement('section');
     sec.id = 'hxDtr'; sec.className = h[2] + ' dtrc'; sec.setAttribute('aria-labelledby', 'dtrcH'); sec.hidden = true;
+    /* A436 — the accounting home keeps its bulletin under the key numbers, so there the record goes up top instead,
+       under the Today card (or the heading), where a record waiting for its owner is seen */
+    var upTop = page === 'accounting-home.html';
     var place = function () {
-      var after = document.getElementById('hxBoard') || col.querySelector(h[1]);
+      var after = (upTop ? document.getElementById('hxAtt') : document.getElementById('hxBoard')) || col.querySelector(h[1]);
       if (after && after.parentNode === col) col.insertBefore(sec, after.nextSibling); else col.insertBefore(sec, col.firstChild);
     };
     place();
