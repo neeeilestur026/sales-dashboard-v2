@@ -45,7 +45,7 @@ ok('<body class="dh"> — the scope every rule hangs off', /<body class="dh">/.t
 const TAGS = {
   select: ['payMonth', 'thirteenthYear', 'eeStatus', 'eePayType', 'eeUsername', 'incCategory'],
   input:  ['payYear', 'employerShareA', 'employerShareB', 'eeEditId', 'eeLastName', 'eeFirstName', 'eeDailyRate',
-           'eeOtherIncome', 'eeHdmf', 'eeSss', 'eePhilhealth', 'eeDateHired', 'eeFixedAmount', 'eeEffectiveDate', 'eeReason', 'incAmount', 'incReason'],
+           'eeOtherIncome', 'eeHdmf', 'eeSss', 'eePhilhealth', 'eeDateHired', 'eeFixedAmount', 'eeCutoffThis', 'eeCutoffNext', 'eeReason', 'incAmount', 'incReason'],
   tbody:  ['eeBody', 'thirteenthBody'],
   tfoot:  ['thirteenthFoot'],
   button: ['dirApprRefresh', 'incSaveBtn', 'submitApprovalABtn', 'submitApprovalBBtn'],
@@ -56,7 +56,7 @@ const TAGS = {
 };
 Object.keys(TAGS).forEach(tag => TAGS[tag].forEach(id => eq('#' + id, tagOf(id), tag)));
 ['navbar', 'greeting', 'hbDay', 'hbMon', 'periodLabel', 'inboxCount', 'spotTotal', 'spotGross', 'spotDed', 'spotTag',
- 'kpiActive', 'kpiNet', 'kpiShare', 'kpi13', 'eePayChangeMsg', 'incAddPeriod', 'incAddMsg', 'rateChangesBox', 'incentivesBox',
+ 'kpiActive', 'kpiNet', 'kpiShare', 'kpi13', 'eePayChangeMsg', 'incAddPeriod', 'incAddMsg', 'rateChangesBox', 'salaryNoticesBox', 'eeCutoffHelp', 'incentivesBox',
  'saveHoursAMsg', 'saveHoursBMsg', 'savePayAMsg', 'savePayBMsg'].forEach(id => ok('#' + id + ' exists', !!tagOf(id)));
 
 sec('1b · the seven tabs and their panels');
@@ -94,7 +94,7 @@ ok('the theme script is the FIRST child of <body> (no flash, and it is a src scr
    /<body class="dh">\s*<script src="js\/theme\.js"><\/script>/.test(HTML));
 ok('director-pulse.js loads after director-approvals.js', /director-approvals\.js[\s\S]*director-pulse\.js/.test(HTML));
 eq('the exact script list (A305: the page script last, where its inline block was)', (HTML.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','),
-   'theme.js,api.js,salary-deduction-card.js,payslip.js,auth.js,ledger-nav.js,flow-api.js,flow-docs.js,quotation-worklist.js,quotation-team-worklist.js,director-home.js,itinerary-week.js,itinerary-week-panel.js,director-approvals.js,director-pulse.js,client-book-model.js,client-book-card.js,clients-today-model.js,clients-today-card.js,director-home-inline.js');
+   'theme.js,api.js,salary-deduction-card.js,payslip.js,auth.js,ledger-nav.js,flow-api.js,flow-docs.js,quotation-worklist.js,quotation-team-worklist.js,dtr-model.js,salary-notice.js,director-home.js,itinerary-week.js,itinerary-week-panel.js,director-approvals.js,director-pulse.js,client-book-model.js,client-book-card.js,clients-today-model.js,clients-today-card.js,director-home-inline.js');
 /* A347/A348 — the Sales Daily Report and A351 — the accounting, lead gen and admin reports were private trials first in the
    column. A392 (Neil, 3 Nov 2026) took all four off the dashboard: the director reads everyone's on team-daily-reports.html
    (A366), each person keeps their own on my-daily-report.html (A363). The column now opens with the Client Book card. */

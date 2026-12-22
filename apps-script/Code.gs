@@ -79,8 +79,14 @@
  *       approve it, HR's under Prepared by when it is sent (getMySignature, saveMySignature through Flask
  *       only, undoDtrSign, resignDtr, verifyDtrSign). A record changed after a signature asks for a new
  *       one. Sheets My Signatures, DTR Signatures. Off until the director turns it on (saveDtrSettings
- *       sign: on), so pasting it changes nothing by itself. */
-var CODE_VERSION = 14;
+ *       sign: on), so pasting it changes nothing by itself.
+ *  15 — A440 the Salary Adjustment Notice: the director fills it from a salary change and sends it to HR,
+ *       HR signs and forwards it, the employee acknowledges it with their signature (saveSalaryNotice,
+ *       moveSalaryNotice, getSalaryNotices, getMySalaryNotices, getSalaryNoticeForPdf; sheets Salary
+ *       Notices, Salary Notice Log). A salary change now takes effect from a cutoff (Payroll Rate History
+ *       column 10, Effective Cutoff): the cutoffs before it are paid at the old rate (getPayrollEmployees
+ *       rateSteps). A change recorded before this has no cutoff and works as it did. */
+var CODE_VERSION = 15;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -153,6 +159,8 @@ var ACTION_ROLES = {                                   // the pages behind these
   // A422 — daily time records: HR enters, the director edits; the employee's own reads/answer check identity inside
   getDtrs: ['hr', 'director', 'admin', 'management'], startDtrs: ['hr', 'director'], saveDtr: ['hr', 'director'],
   sendDtr: ['hr', 'director'], fileDtrs: ['hr', 'director'], saveDtrSettings: ['hr', 'director'],
+  // A440 — salary notices: only the director and HR read them all; each step checks who takes it inside
+  getSalaryNotices: ['director', 'hr'], saveSalaryNotice: ['director'],
   verifyDtrSign: ['hr', 'director', 'admin', 'management'],   // A437 — a person's own signature actions check identity inside
   // A435 — time in and out: the board for the DTR's readers, its settings and the refresh for its editors
   getAttendance: ['hr', 'director', 'admin', 'management'], saveAttendanceSettings: ['hr', 'director'], refreshDtrFromTaps: ['hr', 'director'],
@@ -182,7 +190,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings saveMySignature undoDtrSign resignDtr timeIn timeOut undoTimeOut attachTapLocation saveAttendanceSettings refreshDtrFromTaps save13thMonthImport release13thMonth save13thMonthFromPayroll'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings saveMySignature undoDtrSign resignDtr timeIn timeOut undoTimeOut attachTapLocation saveAttendanceSettings refreshDtrFromTaps save13thMonthImport release13thMonth save13thMonthFromPayroll saveSalaryNotice moveSalaryNotice'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -925,6 +933,12 @@ function doGet(e) {
         break;
       case 'verifyDtrSign':                       // A437 — what a printed Ref stands for (hr, director, admin, management)
         result = handleVerifyDtrSign(params);
+        break;
+      case 'getSalaryNotices':                    // A440 — every salary notice (director, hr)
+        result = handleGetSalaryNotices(params);
+        break;
+      case 'getMySalaryNotices':                  // A440 — the signed-in person's own (identity from the token)
+        result = handleGetMySalaryNotices(params);
         break;
       case 'getMyAttendance':                     // A435 — the signed-in person's time in and out today
         result = handleGetMyAttendance(params);
@@ -3203,6 +3217,15 @@ function doPost(e) {
         break;
       case 'resignDtr':
         result = handleResignDtr(body);
+        break;
+      case 'saveSalaryNotice':                    // A440 — salary notices (POST only: _GET_MUTATIONS)
+        result = handleSaveSalaryNotice(body);
+        break;
+      case 'moveSalaryNotice':
+        result = handleMoveSalaryNotice(body);
+        break;
+      case 'getSalaryNoticeForPdf':               // A440 — Flask reads it by POST with the viewer's token
+        result = handleGetSalaryNoticeForPdf(body);
         break;
       case 'timeIn':                              // A435 — time in and out (POST only: _GET_MUTATIONS)
         result = handleTimeIn(body);
@@ -11407,10 +11430,13 @@ function _payrollApprovalsSheet() {
 // sheet only holds the CURRENT rate (overwritten on edit), so without this the prior value is lost.
 function _payrollRateHistorySheet() {
   var ss = SpreadsheetApp.openById(USERS_SHEET_ID);
-  return _getOrCreateSheet(ss, 'Payroll Rate History', [
+  var sheet = _getOrCreateSheet(ss, 'Payroll Rate History', [
     'Recorded At', 'Employee', 'Field', 'Old Value', 'New Value', 'Change',
-    'Effective Date', 'Reason', 'Changed By'
+    'Effective Date', 'Reason', 'Changed By', 'Effective Cutoff'
   ]);
+  // A440 — column 10, appended (every reader is positional); the live sheet is widened here
+  try { if (!String(sheet.getRange(1, 10).getValue()).trim()) sheet.getRange(1, 10).setValue('Effective Cutoff'); } catch (e) { /* a label only */ }
+  return sheet;
 }
 
 // A198 — record one pay-field change. Best-effort: a logging failure must never block the save.
@@ -11419,16 +11445,18 @@ function _logPayrollRateChange(employee, field, oldVal, newVal, params, isInitia
     var sheet = _payrollRateHistorySheet();
     var reason = String((params && params.reason) || '').trim() ||
       (isInitial ? 'Initial rate' : '');
+    var words = field === 'Pay Type';                    // A440 — 'Hourly' → 'Fixed' is a change of pay too
     sheet.appendRow([
-      new Date().toISOString(),
+      (params && params._recordedAt) || new Date().toISOString(),   // A440 — one save, one time on all its rows
       String(employee || ''),
       String(field || 'Daily Rate'),
-      isInitial ? '' : (parseFloat(oldVal) || 0),
-      parseFloat(newVal) || 0,
-      isInitial ? '' : ((parseFloat(newVal) || 0) - (parseFloat(oldVal) || 0)),
+      isInitial ? '' : words ? String(oldVal) : (parseFloat(oldVal) || 0),
+      words ? String(newVal) : parseFloat(newVal) || 0,
+      isInitial || words ? '' : ((parseFloat(newVal) || 0) - (parseFloat(oldVal) || 0)),
       String((params && params.effectiveDate) || ''),
       reason,
-      _resolveActor(params)
+      _resolveActor(params),
+      String((params && params.effectiveCutoff) || '')              // A440
     ]);
   } catch (e) { /* swallow — history is an audit, not a gate */ }
 }
@@ -11444,12 +11472,14 @@ function handleGetPayrollRateHistory(params) {
       var r = data[i];
       if (!r[1]) continue;
       if (wantEmp && String(r[1]).trim() !== wantEmp) continue;
+      var words = String(r[2]) === 'Pay Type';                       // A440
       out.push({
-        recordedAt: String(r[0] || ''), employee: String(r[1] || ''), field: String(r[2] || ''),
-        oldValue: (r[3] === '' ? '' : parseFloat(r[3]) || 0),
-        newValue: parseFloat(r[4]) || 0,
+        recordedAt: _dtrIso(r[0]), employee: String(r[1] || ''), field: String(r[2] || ''),
+        oldValue: (r[3] === '' ? '' : words ? String(r[3]) : parseFloat(r[3]) || 0),
+        newValue: words ? String(r[4]) : parseFloat(r[4]) || 0,
         change: (r[5] === '' ? '' : parseFloat(r[5]) || 0),
-        effectiveDate: String(r[6] || ''), reason: String(r[7] || ''), changedBy: String(r[8] || '')
+        effectiveDate: _payrollDateCell(r[6]) || String(r[6] || ''), reason: String(r[7] || ''), changedBy: String(r[8] || ''),
+        effectiveCutoff: _snCutoff(r[9])                              // A440
       });
     }
     out.reverse();                       // newest first
@@ -12638,7 +12668,8 @@ var SIG_HEADERS = ['Sig No', 'DTR No', 'Period', 'Employee', 'Signer Username', 
 var MYSIG_HEADERS = ['Image Id', 'Username', 'Image', 'Saved At', 'Consent At', 'Status', 'Seal'];
 var SIG_ST = { ok: 'Valid', changed: 'Changed', undone: 'Withdrawn', old: 'Replaced' };
 var SIG_UNDO_MS = 5 * 60 * 1000;
-var SIG_SAYS = { employee: 'I confirm this daily time record is true and correct.', prepared: 'Prepared by me and sent to the employee.' };
+var SIG_SAYS = { employee: 'I confirm this daily time record is true and correct.', prepared: 'Prepared by me and sent to the employee.',
+  issued: 'Issued by me for the company and sent to the employee.', received: 'I acknowledge receipt of this Salary Adjustment Notice.' };   // A440
 
 function _sigSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'DTR Signatures', SIG_HEADERS); }
 function _mySigSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'My Signatures', MYSIG_HEADERS); }
@@ -12680,9 +12711,9 @@ function _sigSet(o, status, note) {
   _sigSheet().getRange(o.rowIndex, 1, 1, SIG_HEADERS.length).setValues([SIG_HEADERS.map(function (h) { return o[h]; })]);
 }
 /** { dtrNo: { employee: row, prepared: row } } — the signature standing on each record, if any (the latest). */
-function _sigIndex() {
+function _sigIndex(always) {                               // A440 — always: salary notices are signed whether or not the DTR is
   var out = {};
-  if (!_sigOn()) return out;
+  if (!always && !_sigOn()) return out;
   _sigRead(_sigSheet(), SIG_HEADERS).forEach(function (r) {
     if (r['Status'] === SIG_ST.undone || r['Status'] === SIG_ST.old) return;
     var k = String(r['DTR No']); (out[k] = out[k] || {})[String(r['Role'])] = r;
@@ -12690,6 +12721,7 @@ function _sigIndex() {
   return out;
 }
 function _sigRecordHash(r) {
+  if (r && r.contentHash) return r.contentHash;            // A440 — a salary notice brings its own
   var days = []; try { days = JSON.parse(String(r['Days JSON'] || '[]')) || []; } catch (e) {}
   return _sigHash(dtrContentKey(String(r['Period']), String(r['Employee'] || ''), days));
 }
@@ -12753,7 +12785,7 @@ function handleGetMySignature(params) {
   try {
     var me = _dtrUser();
     if (!me) return _dtrRefuse('Sign in again.');
-    if (!_sigOn()) return { success: true, on: false, has: false };
+    if (!_sigOn() && String((params && params.use) || '') !== 'notice') return { success: true, on: false, has: false };   // A440 — a notice is signed even while the DTR's switch is off
     var m = _mySigCurrent(me.username);
     return m ? { success: true, on: true, has: true, image: String(m['Image']), savedAt: _dtrIso(m['Saved At']) } : { success: true, on: true, has: false };
   } catch (e) { return { success: false, message: e.message }; }
@@ -12765,7 +12797,7 @@ function handleSaveMySignature(params) {
       var me = _dtrUser();
       if (!me) return _dtrRefuse('Sign in again.');
       if (!_VIA_SERVER) return _dtrRefuse('Save the signature from the portal.');
-      if (!_sigOn()) return _dtrRefuse('Signatures are switched off.', { off: true });
+      if (!_sigOn() && String((params && params.use) || '') !== 'notice') return _dtrRefuse('Signatures are switched off.', { off: true });
       var img = String((params && params.image) || '');
       if (!/^iVBORw0KGgo[A-Za-z0-9+\/]+=*$/.test(img) || img.length > 45000) return _dtrRefuse('That is not a signature picture.');
       if (!(params && params.consent)) return _dtrRefuse('Agree to the use of your signature first.');
@@ -12834,15 +12866,378 @@ function handleVerifyDtrSign(params) {
     var want = String((params && params.ref) || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (want.length !== 8) return _dtrRefuse('Type the 8-character Ref printed under the signature.');
     var s = _sigRead(_sigSheet(), SIG_HEADERS).filter(function (o) { return String(o['Ref']).replace(/-/g, '') === want; })[0];
-    if (!s) return { success: true, found: false, message: 'No signature has this Ref.' };
-    var r = _dtrFind(s['DTR No']), st = r ? _sigState(s, _sigRecordHash(r)) : 'changed';
+    var isNotice = !!s && /^SAN-/.test(String(s['DTR No']));             // A440 — salary notices: HR and the director only
+    if (!s || (isNotice && me.role !== 'hr' && me.role !== 'director')) return { success: true, found: false, message: 'No signature has this Ref.' };
+    var r = isNotice ? _snSigRec(_snFind(s['DTR No'])) : _dtrFind(s['DTR No']), st = r ? _sigState(s, _sigRecordHash(r)) : 'changed';
     if (st !== 'broken' && s['Status'] === SIG_ST.undone) st = 'withdrawn';
     else if (st !== 'broken' && s['Status'] === SIG_ST.old) st = 'replaced';
-    return { success: true, found: true, state: st, ref: String(s['Ref']), dtrNo: String(s['DTR No']), period: String(s['Period']), employee: String(s['Employee']),
+    return { success: true, found: true, state: st, ref: String(s['Ref']), dtrNo: String(s['DTR No']), notice: isNotice, period: String(s['Period']), employee: String(s['Employee']),
              by: String(s['Signer Name']), role: String(s['Role']), at: _dtrIso(s['Signed At']), statement: String(s['Statement']), statusAt: _dtrIso(s['Status At']) };
   } catch (e) { return { success: false, message: e.message }; }
 }
 /* ═══ end A437 ═══════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ═══ A440 — THE SALARY ADJUSTMENT NOTICE ══════════════════════════════════════════════════════════════
+   Neil, 22 Dec 2026: after he changes a salary the notice fills itself; he checks it and sends it to HR; HR signs it
+   and forwards it to the employee, who acknowledges it with their signature. HR's own notice is signed by the
+   director. The salary starts with a cutoff ("this cutoff or next cutoff, not an exact date").
+
+   • A change of pay carries its Effective Cutoff in Payroll Rate History. _rateSteps turns those rows into the rate of
+     each cutoff, so the open cutoff keeps the old rate when the next one was chosen. No cutoff on a row = every cutoff,
+     as before Code.gs 15.
+   • Salary Notices: one row per notice, never deleted (Cancelled stays). Signatures are A437's: the picture from My
+     Signatures, the row in DTR Signatures (roles issued / received) with the hash of exactly what the notice prints.
+   • Who reads a notice: the director, HR (from the moment it is sent to them), and its employee once it is forwarded. */
+var SN_HEADERS = ['Notice No', 'Employee', 'Username', 'Title', 'Position', 'Department', 'Previous Amount', 'Previous Unit', 'New Amount', 'New Unit',
+  'Effective Cutoff', 'Type', 'Type Other', 'Letter Date', 'Signer Role', 'Signer Name', 'Status', 'Note', 'Question', 'Reply', 'Change Key', 'Created By',
+  'Created At', 'Sent By', 'Sent At', 'Signed At', 'Answered At', 'Answered How', 'Updated By', 'Updated At'];
+var SN_ST = { draft: 'Draft', hr: 'With HR', back: 'Returned to director', sent: 'With employee', ask: 'Question', done: 'Acknowledged', off: 'Cancelled' };
+var SN_TYPES = { merit: 1, market: 1, promotion: 1, other: 1 };
+var SN_TITLES = { 'Mr.': 1, 'Ms.': 1, 'Mrs.': 1, 'Mx.': 1 };
+
+function _snSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'Salary Notices', SN_HEADERS); }
+function _snLogSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'Salary Notice Log', ['At', 'Notice No', 'Action', 'By', 'Note', 'Before', 'After']); }
+function _snLog(no, action, by, note, before, after) {
+  try { _snLogSheet().appendRow([_dtrNow(), no, action, by, String(note || '').slice(0, 500), String(before || ''), String(after || '')]); } catch (e) {}
+}
+function _snCutoff(v) { var s = String(v || '').trim(); return dtrPeriodRange(s) ? s : ''; }
+function _snToday() { return Utilities.formatDate(new Date(), 'Asia/Manila', 'yyyy-MM-dd'); }
+function _snNextCutoff(p) { var r = dtrPeriodRange(p), t = dtrParts(r.to); return dtrPeriodOf(dtrYmd(t.y, t.m, t.d + 1)); }
+function _snRows() { return _sigRead(_snSheet(), SN_HEADERS); }
+function _snFind(no) { return no ? _snRows().filter(function (r) { return String(r['Notice No']) === String(no); })[0] || null : null; }
+function _snPut(r) {
+  var vals = SN_HEADERS.map(function (h) { var v = r[h]; return v === undefined || v === null ? '' : typeof v === 'string' && /^[=+@]/.test(v) ? "'" + v : v; });   // typed text is never a formula
+  if (r.rowIndex) _snSheet().getRange(r.rowIndex, 1, 1, SN_HEADERS.length).setValues([vals]); else _snSheet().appendRow(vals);
+}
+
+/* ── the rate of each cutoff ─────────────────────────────────────────────────────────────────────── */
+var _RATE_FIELDS = { 'Daily Rate': 'dailyRate', 'Other Income': 'otherIncome', 'HDMF Amount': 'hdmfAmount', 'Pay Type': 'payType', 'Fixed Amount': 'fixedAmount',
+  'SSS Amount': 'sssAmount', 'PhilHealth Amount': 'philhealthAmount' };
+/** { 'LAST, FIRST': { dailyRate: { base, steps: [{ from, value }] } } } from the history rows that carry a cutoff. */
+function _rateSteps() {
+  var out = {};
+  try {
+    var data = _payrollRateHistorySheet().getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      var r = data[i], key = _RATE_FIELDS[String(r[2])], emp = String(r[1] || '');
+      if (!emp || !key || r[3] === '') continue;                          // a first rate is no change
+      var val = function (v) { return key === 'payType' ? String(v) : parseFloat(v) || 0; }, cut = _snCutoff(r[9]), who = out[emp] = out[emp] || {};
+      if (!cut) { delete who[key]; continue; }                            // recorded without a cutoff: it counts for all of them
+      var f = who[key] = who[key] || { base: val(r[3]), steps: [] };
+      f.steps = f.steps.filter(function (s) { return s.from < cut; });    // a later decision replaces what it overtakes
+      f.steps.push({ from: cut, value: val(r[4]) });
+    }
+  } catch (e) { return {}; }
+  return out;
+}
+/** The steps of one employee for the page: only fields whose last step is the rate on their row (a hand edit wins). */
+function _rateStepsFor(who, emp) {
+  var out = null;
+  Object.keys(who || {}).forEach(function (k) {
+    var f = who[k], last = f.steps[f.steps.length - 1];
+    if (!last || last.value !== emp[k]) return;
+    (out = out || {})[k] = [{ from: '', value: f.base }].concat(f.steps);
+  });
+  return out;
+}
+/** The notice changed the cutoff: every history row of that same save follows, and so does the payroll. */
+function _rateSetCutoff(employee, key, cutoff) {
+  var sh = _payrollRateHistorySheet();
+  _rateRowsOf(sh, employee, key).forEach(function (h) {
+    if (_snCutoff(h.row[9]) !== cutoff) { sh.getRange(h.at, 10).setValue(cutoff); sh.getRange(h.at, 7).setValue(dtrPeriodRange(cutoff).from); }
+  });
+}
+/** The history rows of one save. Since Code.gs 15 they carry one time; before it, each its own, milliseconds apart. */
+function _rateRowsOf(sh, employee, key) {
+  var t = new Date(_dtrIso(key)).getTime();
+  if (isNaN(t)) return [];
+  var all = sh.getDataRange().getValues().map(function (row, i) { return { at: i + 1, row: row, off: Math.abs(new Date(_dtrIso(row[0])).getTime() - t) }; })
+    .filter(function (h) { return h.at > 1 && String(h.row[1]) === employee && h.row[3] !== ''; });
+  var same = all.filter(function (h) { return h.off === 0; });
+  return same.length && same.some(function (h) { return _snCutoff(h.row[9]); }) ? same : all.filter(function (h) { return h.off <= 5000; });
+}
+/** A corrected name: the salary history follows the person, and so do notices nobody has signed yet. A signed notice
+    keeps the name it was signed with (its signature is tied to it). */
+function _snRenameEmployee(oldName, newName) {
+  try {
+    var sh = _payrollRateHistorySheet(), data = sh.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) if (String(data[i][1]) === oldName) sh.getRange(i + 1, 2).setValue(newName);
+    _snRows().forEach(function (r) {
+      if (String(r['Employee']) !== oldName || [SN_ST.draft, SN_ST.hr, SN_ST.back].indexOf(String(r['Status'])) < 0) return;
+      r['Employee'] = newName; _snPut(r);
+    });
+  } catch (e) { /* the rename itself must not fail over this */ }
+}
+/** Hourly or Fixed in one cutoff: a change of pay type that starts later does not count yet. */
+function _payTypeAt(steps, name, type, period) {
+  var f = steps[name] && steps[name].payType, out = f ? f.base : type;
+  if (!f || f.steps[f.steps.length - 1].value !== type) return type;
+  f.steps.forEach(function (s) { if (s.from <= period) out = s.value; });
+  return out;
+}
+
+/* ── one notice ──────────────────────────────────────────────────────────────────────────────────── */
+/** Exactly what the notice prints, as one text: a signature holds only while this stays the same. */
+function _snContent(r) {
+  return ['notice', r['Notice No'], r['Employee'], r['Title'], r['Position'], r['Department'], (parseFloat(r['Previous Amount']) || 0).toFixed(2), r['Previous Unit'],
+    (parseFloat(r['New Amount']) || 0).toFixed(2), r['New Unit'], r['Effective Cutoff'], r['Type'], r['Type'] === 'other' ? r['Type Other'] : '',
+    _payrollDateCell(r['Letter Date']), r['Signer Role'], r['Signer Name']].map(String).join('\n');
+}
+/** The notice as A437's signature functions read a record. */
+function _snSigRec(r) {
+  return r ? { 'DTR No': r['Notice No'], 'Period': r['Effective Cutoff'], 'Employee': r['Employee'], 'Updated At': r['Updated At'], contentHash: _sigHash(_snContent(r)) } : null;
+}
+/** The login of someone on the payroll list ('' = none linked, null = not on the list). */
+function _snLogin(name) {
+  var emps = _payrollEmployeesSheet().getDataRange().getValues();
+  for (var i = 1; i < emps.length; i++) if (String(emps[i][0] || '') + ', ' + String(emps[i][1] || '') === name) return String(emps[i][11] || '').trim();
+  return null;
+}
+function _snRoleOf(username) {
+  if (!username) return '';
+  var data = SpreadsheetApp.openById(USERS_SHEET_ID).getSheets()[0].getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) if (_dtrSame(data[i][0], username)) return String(data[i][2] || '').trim().toLowerCase();
+  return '';
+}
+function _snAgo(v) { var t = new Date(_dtrIso(v)).getTime(); return isNaN(t) ? Infinity : new Date().getTime() - t; }
+/** How long the last signature can still be taken back by the person who gave it (0 = not any more). */
+function _snUndoMs(r, me) {
+  var st = String(r['Status']), left = 0, own = !!r['Username'] && _dtrSame(r['Username'], me.username);
+  if (st === SN_ST.done && own && r['Answered How'] === 'portal') left = SIG_UNDO_MS - _snAgo(r['Answered At']);
+  else if (st === SN_ST.sent && !own && !r['Question'] && me.role === String(r['Signer Role']) && me.name === String(r['Signer Name'])) left = SIG_UNDO_MS - _snAgo(r['Signed At']);
+  return Math.max(0, left);
+}
+/** For a reply. The employee never gets the note between HR and the director. */
+function _snOut(r, idx, me) {
+  var st = String(r['Status']), own = !!r['Username'] && _dtrSame(r['Username'], me.username), sig = {};
+  if (st === SN_ST.sent || st === SN_ST.ask || st === SN_ST.done) sig = _sigOut(_snSigRec(r), idx);
+  if (st !== SN_ST.done) delete sig.received;
+  var o = { no: String(r['Notice No']), employee: String(r['Employee']), title: String(r['Title']), position: String(r['Position']), department: String(r['Department']),
+    prevAmount: parseFloat(r['Previous Amount']) || 0, prevUnit: String(r['Previous Unit']), newAmount: parseFloat(r['New Amount']) || 0, newUnit: String(r['New Unit']),
+    cutoff: String(r['Effective Cutoff']), type: String(r['Type']), typeOther: String(r['Type Other']), letterDate: _payrollDateCell(r['Letter Date']) || _snToday(),
+    signerRole: String(r['Signer Role']), signerName: String(r['Signer Name']), status: st, question: String(r['Question']), reply: String(r['Reply']),
+    sentAt: _dtrIso(r['Sent At']), signedAt: _dtrIso(r['Signed At']), answeredAt: _dtrIso(r['Answered At']), how: String(r['Answered How']),
+    hasLogin: !!String(r['Username'] || '').trim(), mine: own, undoMs: _snUndoMs(r, me), sig: sig };
+  if (me.role === 'director' || (me.role === 'hr' && !own)) { o.note = String(r['Note']); o.key = _dtrIso(r['Change Key']); o.sentBy = String(r['Sent By']); o.updatedAt = _dtrIso(r['Updated At']); }
+  return o;
+}
+function _snSees(r, me) {
+  var st = String(r['Status']), own = !!r['Username'] && _dtrSame(r['Username'], me.username);
+  if (me.role === 'director') return true;
+  if (own) return st === SN_ST.sent || st === SN_ST.ask || st === SN_ST.done;
+  return me.role === 'hr' && String(r['Signer Role']) === 'hr' && st !== SN_ST.draft && st !== SN_ST.off && !!r['Sent At'];
+}
+/** What the notice still lacks, in words, or ''. */
+function _snLacks(r) {
+  if (!SN_TITLES[String(r['Title'])]) return 'Choose Mr. or Ms. for the greeting.';
+  if (!String(r['Position']).trim()) return 'Type the position.';
+  if (!String(r['Department']).trim()) return 'Type the department.';
+  if (!_snCutoff(r['Effective Cutoff'])) return 'Choose the cutoff the new salary starts with.';
+  if (!SN_TYPES[String(r['Type'])]) return 'Choose the type of adjustment.';
+  if (r['Type'] === 'other' && !String(r['Type Other']).trim()) return 'Say what the other type is.';
+  return '';
+}
+/** What the form can fill by itself: { 'LAST, FIRST': { title, position, department, hasLogin, signer } }. */
+function _snPeople(rows) {
+  var out = {}, roles = {}, last = {}, set = {}, list = [];
+  var users = SpreadsheetApp.openById(USERS_SHEET_ID).getSheets()[0].getDataRange().getValues();
+  for (var u = 1; u < users.length; u++) roles[String(users[u][0] || '').trim().toLowerCase()] = String(users[u][2] || '').trim().toLowerCase();
+  rows.forEach(function (r) { if (String(r['Title'])) last[String(r['Employee'])] = r; });
+  try { set = _dtrSettings(); } catch (e) {}
+  try { list = _employeesSheet().getDataRange().getValues().slice(1); } catch (e) {}
+  var words = function (s) { return String(s || '').toLowerCase().replace(/[^a-zñ\s]/g, ' ').split(/\s+/).filter(Boolean); };
+  var emps = _payrollEmployeesSheet().getDataRange().getValues();
+  for (var i = 1; i < emps.length; i++) {
+    if (!emps[i][0] && !emps[i][1]) continue;
+    var name = String(emps[i][0] || '') + ', ' + String(emps[i][1] || ''), need = words(emps[i][0]).concat(words(emps[i][1]).slice(0, 1)), un = String(emps[i][11] || '').trim();
+    var hit = list.filter(function (m) { var w = words(m[0]); return need.length > 1 && need.every(function (x) { return w.indexOf(x) >= 0; }); });
+    var m = hit.length === 1 ? hit[0] : [], l = last[name] || {};
+    out[name] = { title: String(l['Title'] || ''), position: String(l['Position'] || (set[name] && set[name].position) || m[1] || '').trim(),
+      department: String(l['Department'] || m[2] || '').trim(), hasLogin: !!un, signer: roles[un.toLowerCase()] === 'hr' ? 'director' : 'hr' };
+  }
+  return out;
+}
+
+/** getSalaryNotices — the director (all, with what the form can fill) and HR (those sent to them, never their own). */
+function handleGetSalaryNotices(params) {
+  try {
+    var me = _dtrUser();
+    if (!me || (me.role !== 'director' && me.role !== 'hr')) return _dtrRefuse('Only the director and HR read the salary notices.');
+    var rows = _snRows(), idx = _sigIndex(true), cut = dtrPeriodOf(_snToday());
+    var out = { success: true, today: _snToday(), thisCutoff: cut, nextCutoff: _snNextCutoff(cut),
+      data: rows.filter(function (r) { return _snSees(r, me) && !(me.role === 'hr' && _dtrSame(r['Username'], me.username)); }).map(function (r) { return _snOut(r, idx, me); }).reverse() };
+    if (me.role === 'director') out.people = _snPeople(rows);
+    return out;
+  } catch (e) { return { success: false, message: e.message }; }
+}
+/** getMySalaryNotices — the signed-in person's own, newest first. Identity from the token only. */
+function handleGetMySalaryNotices(params) {
+  try {
+    var me = _dtrUser();
+    if (!me) return _dtrRefuse('Sign in again.');
+    var mine = _snRows().filter(function (r) { return r['Username'] && _dtrSame(r['Username'], me.username) && _snSees(r, { role: '', username: me.username }); });
+    var idx = mine.length ? _sigIndex(true) : {}, as = { role: '', username: me.username, name: me.name };
+    return { success: true, data: mine.map(function (r) { return _snOut(r, idx, as); }).reverse() };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+/** getSalaryNoticeForPdf({no}) — whoever may read it; the pictures go to Flask only. */
+function handleGetSalaryNoticeForPdf(params) {
+  try {
+    var me = _dtrUser();
+    if (!me) return _dtrRefuse('Sign in again.');
+    var r = _snFind(params && params.no);
+    if (!r || !_snSees(r, me)) return _dtrRefuse('This is not your salary notice.');
+    var o = _snOut(r, _sigIndex(true), me), images = {};
+    if (_VIA_SERVER) {
+      Object.keys(o.sig).forEach(function (k) { if (o.sig[k].state === 'valid') images[o.sig[k].imageId] = ''; });
+      if (Object.keys(images).length) _sigRead(_mySigSheet(), MYSIG_HEADERS).forEach(function (m) {
+        var id = String(m['Image Id']);
+        if (id in images && _ctEq(String(m['Seal']), _mySigSeal(m))) images[id] = String(m['Image']);
+      });
+    }
+    return { success: true, data: o, images: images };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+
+/** saveSalaryNotice({no?, employee, key, prevAmount, prevUnit, newAmount, newUnit, cutoff, title, position, department, type, typeOther}) —
+    the director: a new draft, or a draft / returned one corrected. The amounts of a saved notice never change. */
+function handleSaveSalaryNotice(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser(), p = params || {};
+      if (!me || me.role !== 'director') return _dtrRefuse('Only the director writes salary notices.');
+      var rows = _snRows(), r = p.no ? rows.filter(function (x) { return String(x['Notice No']) === String(p.no); })[0] : null, before = r ? String(r['Status']) : '';
+      if (p.no && !r) return _dtrRefuse('That notice was not found.');
+      if (r && before !== SN_ST.draft && before !== SN_ST.back) return _dtrRefuse('This notice is ' + before.toLowerCase() + '. It can be changed only as a draft or when HR returned it.');
+      var cut = _snCutoff(p.cutoff);
+      if (!cut) return _dtrRefuse('Choose the cutoff the new salary starts with.');
+      if (!r) {
+        var name = String(p.employee || ''), un = _snLogin(name);
+        if (un === null) return _dtrRefuse('That employee is not on the payroll list.');
+        var a = parseFloat(p.prevAmount) || 0, b = parseFloat(p.newAmount) || 0, unit = function (v) { return v === 'cutoff' ? 'cutoff' : 'day'; };
+        if (b <= 0 || (a === b && unit(p.prevUnit) === unit(p.newUnit))) return _dtrRefuse('The new salary is the same as the previous one.');
+        var year = _snToday().slice(0, 4), top = 0;
+        rows.forEach(function (x) { var m = /^SAN-(\d{4})-(\d+)$/.exec(String(x['Notice No'])); if (m && m[1] === year) top = Math.max(top, +m[2]); });
+        r = { 'Notice No': 'SAN-' + year + '-' + ('00' + (top + 1)).slice(-3), 'Employee': name, 'Username': un, 'Previous Amount': a, 'Previous Unit': unit(p.prevUnit),
+          'New Amount': b, 'New Unit': unit(p.newUnit), 'Status': SN_ST.draft, 'Change Key': _dtrIso(p.key || ''), 'Created By': me.name, 'Created At': _dtrNow(),
+          'Signer Role': _snRoleOf(un) === 'hr' ? 'director' : 'hr' };
+      }
+      if (String(r['Effective Cutoff'] || '') !== cut && r['Change Key']) {
+        var had = (_rateRowsOf(_payrollRateHistorySheet(), r['Employee'], r['Change Key'])[0] || {}).row;
+        var was = had ? _snCutoff(had[9]) || dtrPeriodOf(_payrollDateCell(had[6]) || _dtrIso(had[0]).slice(0, 10)) : '';
+        if (was !== cut && _dtrApproved(cut)) return _dtrRefuse('The payroll of the ' + dtrLabels(cut).short + ' cutoff is already approved. Choose the next cutoff.');
+        _rateSetCutoff(r['Employee'], _dtrIso(r['Change Key']), cut);
+      }
+      r['Effective Cutoff'] = cut;
+      r['Title'] = SN_TITLES[String(p.title)] ? String(p.title) : '';
+      r['Position'] = String(p.position || '').trim().slice(0, 80); r['Department'] = String(p.department || '').trim().slice(0, 60);
+      r['Type'] = SN_TYPES[String(p.type)] ? String(p.type) : ''; r['Type Other'] = r['Type'] === 'other' ? String(p.typeOther || '').trim().slice(0, 40) : '';
+      r['Updated By'] = me.name; r['Updated At'] = _dtrNow();
+      _snPut(r);
+      _snLog(r['Notice No'], p.no ? 'changed' : 'made', me.name, '', before, r['Status']);
+      return { success: true, no: String(r['Notice No']), notice: _snOut(r, {}, me), lacks: _snLacks(r), message: 'Kept as a draft.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+
+/** moveSalaryNotice({no, act, note}) — one step of its way. Who may take it is checked here, from the token:
+      send    director  Draft / Returned   → With HR (HR's own notice: the director signs → With employee)
+      recall  director  With HR            → Draft
+      cancel  director  anything unfinished → Cancelled (the salary stays)
+      sign    HR        With HR            → With employee, signed
+      return  HR        With HR / Question → Returned to director, with a note
+      reply   who signed it  Question      → With employee, with the answer
+      paper   who signed it  With employee → Acknowledged, signed on paper
+      acknowledge  the employee  With employee → Acknowledged, signed
+      ask     the employee  With employee  → Question, with a note
+      undo    who signed last, 5 minutes */
+function handleMoveSalaryNotice(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser(), p = params || {}, act = String(p.act || ''), note = String(p.note || '').trim().slice(0, 500);
+      if (!me) return _dtrRefuse('Sign in again.');
+      var r = _snFind(p.no);
+      if (!r || !_snSees(r, me)) return _dtrRefuse('This is not your salary notice.');
+      var st = String(r['Status']), own = !!r['Username'] && _dtrSame(r['Username'], me.username), dir = me.role === 'director' && !own;
+      var byDir = String(r['Signer Role']) === 'director', signer = byDir ? dir : me.role === 'hr' && !own, who = _snName(r), mine = null, made = null, msg = '', now = _dtrNow(), sigRole = '';
+      var not = function (say) { return _dtrRefuse('This notice is ' + st.toLowerCase() + '. ' + say); };
+      if (act === 'send') {
+        if (!dir) return _dtrRefuse('Only the director sends a salary notice.');
+        if (st !== SN_ST.draft && st !== SN_ST.back) return not('It is already on its way.');
+        var lacks = _snLacks(r); if (lacks) return _dtrRefuse(lacks, { lacks: true });
+        r['Username'] = _snLogin(r['Employee']) || r['Username'];            // a login linked after the draft was made
+        byDir = _snRoleOf(r['Username']) === 'hr';
+        if (byDir && !(mine = _mySigCurrent(me.username))) return _sigNeed();
+        r['Signer Role'] = byDir ? 'director' : 'hr'; r['Signer Name'] = byDir ? me.name : ''; r['Letter Date'] = _snToday();
+        r['Sent By'] = me.name; r['Sent At'] = now; r['Note'] = ''; r['Question'] = ''; r['Reply'] = '';
+        r['Status'] = byDir ? SN_ST.sent : SN_ST.hr; if (byDir) { r['Signed At'] = now; sigRole = 'issued'; }
+        msg = byDir ? 'Signed and sent to ' + who + '.' : 'Sent to HR.';
+      } else if (act === 'recall') {
+        if (!dir) return _dtrRefuse('Only the director takes it back.');
+        if (st !== SN_ST.hr) return not('It can be taken back only while HR has not signed it.');
+        r['Status'] = SN_ST.draft; msg = 'Taken back. It is a draft again.';
+      } else if (act === 'cancel') {
+        if (!dir) return _dtrRefuse('Only the director cancels a salary notice.');
+        if (st === SN_ST.done || st === SN_ST.off) return not('It cannot be cancelled.');
+        r['Status'] = SN_ST.off; r['Note'] = note; msg = 'Cancelled. The salary itself does not change.';
+      } else if (act === 'sign') {
+        if (me.role !== 'hr' || own || byDir) return _dtrRefuse('Only HR signs this notice.');
+        if (st !== SN_ST.hr) return not('It is not waiting for HR.');
+        if (!(mine = _mySigCurrent(me.username))) return _sigNeed();
+        r['Signer Name'] = me.name; r['Signed At'] = now; r['Status'] = SN_ST.sent; r['Note'] = ''; r['Question'] = ''; r['Reply'] = ''; sigRole = 'issued';
+        msg = r['Username'] ? 'Signed and forwarded to ' + who + '.' : 'Signed. ' + who + ' has no login: print it for their signature.';
+      } else if (act === 'return') {
+        if (me.role !== 'hr' || own || byDir) return _dtrRefuse('Only HR returns this notice.');
+        if (st !== SN_ST.hr && st !== SN_ST.ask) return not('It cannot be returned now.');
+        if (!note) return _dtrRefuse('Say what the director should change.');
+        r['Status'] = SN_ST.back; r['Note'] = note; msg = 'Returned to the director with your note.';
+      } else if (act === 'reply') {
+        if (!signer) return _dtrRefuse('Only the person who signed it answers.');
+        if (st !== SN_ST.ask) return not('There is no question to answer.');
+        if (!note) return _dtrRefuse('Type your answer.');
+        r['Reply'] = note; r['Status'] = SN_ST.sent; msg = 'Your answer is sent to ' + who + '.';
+      } else if (act === 'paper') {
+        if (!signer) return _dtrRefuse('Only the person who signed it records this.');
+        if (st !== SN_ST.sent) return not('It is not waiting for the employee.');
+        r['Status'] = SN_ST.done; r['Answered How'] = 'paper'; r['Answered At'] = now; msg = 'Recorded: ' + who + ' signed it on paper.';
+      } else if (act === 'acknowledge') {
+        if (!own) return _dtrRefuse('This is not your salary notice.');
+        if (st !== SN_ST.sent) return not('It is not waiting for you.');
+        if (!(mine = _mySigCurrent(me.username))) return _sigNeed();
+        r['Status'] = SN_ST.done; r['Answered How'] = 'portal'; r['Answered At'] = now; sigRole = 'received'; msg = 'Signed. HR and the director can see it.';
+      } else if (act === 'ask') {
+        if (!own) return _dtrRefuse('This is not your salary notice.');
+        if (st !== SN_ST.sent) return not('It is not waiting for you.');
+        if (!note) return _dtrRefuse('Type your question.');
+        r['Status'] = SN_ST.ask; r['Question'] = note; r['Reply'] = ''; msg = 'Your question is sent to ' + (byDir ? 'the director' : 'HR') + '.';
+      } else if (act === 'undo') {
+        var asMe = own ? { role: '', username: me.username, name: me.name } : me;
+        if (!_snUndoMs(r, asMe)) return _dtrRefuse('It can be undone for 5 minutes only.');
+        var s = (_sigIndex(true)[String(r['Notice No'])] || {})[own ? 'received' : 'issued'];
+        if (s) _sigSet(s, SIG_ST.undone, 'undone by ' + me.name);
+        if (own) { r['Status'] = SN_ST.sent; r['Answered At'] = ''; r['Answered How'] = ''; msg = 'Undone. The notice is waiting for you again.'; }
+        else { r['Status'] = byDir ? SN_ST.draft : SN_ST.hr; r['Signed At'] = ''; r['Signer Name'] = ''; msg = 'Undone. ' + who + ' does not see it any more.'; }
+      } else return _dtrRefuse('Unknown step.');
+      r['Updated By'] = me.name; r['Updated At'] = now;
+      _snPut(r);
+      if (sigRole) made = _sigAdd(_snSigRec(r), sigRole, me, mine);
+      _snLog(r['Notice No'], act, me.name, made ? made.ref : note, st, r['Status']);
+      if (act === 'send') _snReplaceOthers(r, me);
+      return { success: true, status: String(r['Status']), signed: made, undoMs: made ? SIG_UNDO_MS : 0, notice: _snOut(r, _sigIndex(true), own ? { role: '', username: me.username, name: me.name } : me), message: msg };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+function _snName(r) { var p = String(r['Employee']).split(','); return dtrPersonName(p[0], (p[1] || '').trim()); }
+/** One salary, one notice on its way: sending a new one cancels the person's older unfinished ones (they stay listed). */
+function _snReplaceOthers(r, me) {
+  _snRows().forEach(function (o) {
+    var st = String(o['Status']);
+    if (String(o['Employee']) !== String(r['Employee']) || String(o['Notice No']) === String(r['Notice No']) || st === SN_ST.done || st === SN_ST.off) return;
+    o['Status'] = SN_ST.off; o['Note'] = 'Replaced by ' + r['Notice No']; o['Updated By'] = me.name; o['Updated At'] = _dtrNow();
+    _snPut(o); _snLog(o['Notice No'], 'cancel', me.name, o['Note'], st, SN_ST.off);
+  });
+}
+/* ═══ end A440 ═══════════════════════════════════════════════════════════════════════════════════════ */
 
 
 function handleGetPayrollEmployees() {
@@ -12850,7 +13245,7 @@ function handleGetPayrollEmployees() {
     var sheet = _payrollEmployeesSheet();
     var data  = sheet.getDataRange().getValues();
     if (data.length < 2) return { success: true, data: [] };
-    var results = [];
+    var results = [], steps = _rateSteps();                            // A440
     for (var i = 1; i < data.length; i++) {
       var row = data[i];
       if (!row[0] && !row[1]) continue;
@@ -12868,8 +13263,10 @@ function handleGetPayrollEmployees() {
         dateHired: _payrollDateCell(row[10]),
         username: String(row[11]||'').trim(),                         // A312
         tin: String(row[12]||'').trim() });                           // A321
+      var st = _rateStepsFor(steps[String(row[0]||'') + ', ' + String(row[1]||'')], results[results.length - 1]);
+      if (st) results[results.length - 1].rateSteps = st;             // A440 — the rate of the cutoffs before a change
     }
-    return { success: true, data: results };
+    return { success: true, data: results, cutoffRates: true };
   } catch(e) { return { success: false, message: e.message }; }
 }
 
@@ -12907,6 +13304,15 @@ function handleSavePayrollEmployee(params) {
     if (isEdit) {
       var prev = data[id];                                // header is row 0, so employee id maps to data[id]
       var oldRate = parseFloat(prev[2])||0, oldOther = parseFloat(prev[3])||0, oldHdmf = parseFloat(prev[4])||0;
+      /* A440 — the change starts with a cutoff the director chose (this one or the next). An older page sends none:
+         the change then works as before, on every cutoff that is not approved yet. */
+      var oldType = String(prev[6]||'') === 'Fixed' ? 'Fixed' : 'Hourly', cut = _snCutoff(params.effectiveCutoff);
+      var paid = newRate !== oldRate || newOther !== oldOther || newHdmf !== oldHdmf || newType !== oldType || newFixed !== (parseFloat(prev[7])||0) ||
+                 newSss !== (parseFloat(prev[8])||0) || newPhic !== (parseFloat(prev[9])||0);
+      if (paid && cut && _dtrApproved(cut)) return { success: false, approvedCutoff: true, message: 'The payroll of the ' + dtrLabels(cut).short + ' cutoff is already approved. Choose the next cutoff.' };
+      params = Object.assign({}, params, { _recordedAt: new Date().toISOString(), effectiveCutoff: cut });
+      if (cut) params.effectiveDate = dtrPeriodRange(cut).from;
+      if (newType !== oldType) _logPayrollRateChange(empName, 'Pay Type', oldType, newType, params, false);
       if (newRate  !== oldRate)  _logPayrollRateChange(empName, 'Daily Rate',   oldRate,  newRate,  params, false);
       if (newOther !== oldOther) _logPayrollRateChange(empName, 'Other Income', oldOther, newOther, params, false);
       if (newHdmf  !== oldHdmf)  _logPayrollRateChange(empName, 'HDMF Amount',  oldHdmf,  newHdmf,  params, false);
@@ -12926,8 +13332,13 @@ function handleSavePayrollEmployee(params) {
          deduction pointing at a name nobody has any more simply stops collecting with a balance
          outstanding and no error. */
       var oldName = String(prev[0]||'') + ', ' + String(prev[1]||'');
-      if (oldName !== empName) _sdRenameEmployee(oldName, empName);
+      if (oldName !== empName) { _sdRenameEmployee(oldName, empName); _snRenameEmployee(oldName, empName); }   // A440 — the history follows the person
       sheet.getRange(id+1,1,1,row.length).setValues([row]);
+      // A440 — what a Salary Adjustment Notice would say, when the salary itself changed
+      var was = newType !== oldType || (newType === 'Fixed' ? newFixed !== oldFixed : newRate !== oldRate);
+      if (was) return { success: true, salaryChange: { employee: empName, key: params._recordedAt, cutoff: cut,
+        prevAmount: oldType === 'Fixed' ? oldFixed : oldRate, prevUnit: oldType === 'Fixed' ? 'cutoff' : 'day',
+        newAmount: newType === 'Fixed' ? newFixed : newRate, newUnit: newType === 'Fixed' ? 'cutoff' : 'day' } };
     } else {
       sheet.appendRow(row);
       // A new hire's starting rate is an initial record, not a "change".
@@ -13370,11 +13781,12 @@ function handleReleasePayslips(params) {
     try { rows = JSON.parse(String((params && params.rows) || '[]')); } catch (e) { rows = null; }
     if (!rows || !rows.length) return { success: false, message: 'Nothing to release.' };
 
-    var emps = _payrollEmployeesSheet().getDataRange().getValues(), byName = {};
+    var emps = _payrollEmployeesSheet().getDataRange().getValues(), byName = {}, steps = _rateSteps();
     for (var i = 1; i < emps.length; i++) {
       if (!emps[i][0] && !emps[i][1]) continue;
-      byName[String(emps[i][0] || '') + ', ' + String(emps[i][1] || '')] =
-        { fixed: String(emps[i][6] || '') === 'Fixed', username: String(emps[i][11] || '').trim() };
+      var nm = String(emps[i][0] || '') + ', ' + String(emps[i][1] || '');                     // A440 — fixed or hourly as of this cutoff
+      byName[nm] =
+        { fixed: _payTypeAt(steps, nm, String(emps[i][6] || '') === 'Fixed' ? 'Fixed' : 'Hourly', period) === 'Fixed', username: String(emps[i][11] || '').trim() };
     }
     var roster = null, sheet = _payslipsSheet();
     lock.waitLock(10000);

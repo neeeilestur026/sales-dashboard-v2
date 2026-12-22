@@ -43,7 +43,7 @@ const tap = (ctx, tok, action, extra) => post(ctx, Object.assign({ action, token
 
 let ctx = fresh();
 sec('0 · the build');
-ok('Code.gs is version 14', /var CODE_VERSION = 14;/.test(GS));
+ok('Code.gs is version 15', /var CODE_VERSION = 15;/.test(GS));
 ok('a sign-in now lasts 10 hours (one sign-in covers 8:00 to the 5:00 PM time out)', /10 \* 60 \* 60 \* 1000\); \/\/ 10 hours/.test(GS) && !/8 \* 60 \* 60 \* 1000\); \/\/ 8 hours/.test(GS));
 ok('the browser drops a sign-in after 10 hours too', /const TEN_HOURS = 10 \* 60 \* 60 \* 1000;/.test(fs.readFileSync(path.join(__dirname, '../../dashboard/js/auth.js'), 'utf8')));
 ok('Code.gs reads the time only through _attNow (one clock, the server\'s)', (GS.slice(GS.indexOf('═══ A435'), GS.indexOf('═══ end A435')).match(/new Date\(\)/g) || []).length === 1);

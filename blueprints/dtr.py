@@ -12,6 +12,10 @@ A437 — the signature on it:
     POST /payroll/signature-clean   picture=<file>      → {image}: only the ink, for the preview. Nothing is stored.
     POST /payroll/signature-save    {image, consent}    → checked, made again here, and saved to the person's own login
 
+A440 — the Salary Adjustment Notice:
+
+    POST /payroll/salary-notice-pdf {no}                → the letter, for the director, HR or its employee
+
 Code.gs takes a signature picture from this server only (the shared secret), for the person whose token it carries.
 """
 import base64
@@ -24,6 +28,7 @@ from blueprints import _config
 from blueprints._upstream import gs_json
 from blueprints.session_auth import require_session
 from pdf_generators.dtr_pdf import build_dtr_pdf_bytes, dtr_page_from_record
+from pdf_generators.salary_notice_pdf import build_salary_notice_pdf_bytes, notice_from_record
 from pdf_generators.dtr_sign_image import SignatureError, check_signature_png, clean_signature
 
 logger = logging.getLogger(__name__)
@@ -67,6 +72,27 @@ def dtr_pdf():
                     headers={"Content-Disposition": 'inline; filename="%s.pdf"' % name, "Cache-Control": "no-store"})
 
 
+@dtr_bp.route("/payroll/salary-notice-pdf", methods=["POST"])
+@require_session()
+def salary_notice_pdf():
+    no = str((request.get_json(silent=True) or {}).get("no") or "").strip()
+    if not re.match(r"^SAN-\d{4}-\d{1,6}$", no):
+        return jsonify({"success": False, "message": "Name a salary notice."}), 400
+    res = gs_json(_config.DASHBOARD_APPS_SCRIPT_URL, json={"action": "getSalaryNoticeForPdf", "no": no}, timeout=60)
+    if not isinstance(res, dict) or not res.get("success"):
+        msg = str((res or {}).get("message") or "Could not read the notice.") if isinstance(res, dict) else "Could not read the notice."
+        return jsonify({"success": False, "message": msg}), 403 if "not your" in msg.lower() else 502
+    try:
+        rec = res.get("data") or {}
+        pdf = build_salary_notice_pdf_bytes(notice_from_record(rec, res.get("images") or {}))
+    except Exception:
+        logger.exception("salary_notice_pdf: build failed")
+        return jsonify({"success": False, "message": "The PDF could not be made."}), 500
+    return Response(pdf, mimetype="application/pdf",
+                    headers={"Content-Disposition": 'inline; filename="Salary_Adjustment_Notice_%s_%s.pdf"' % (_safe(rec.get("employee")), _safe(no)),
+                             "Cache-Control": "no-store"})
+
+
 _MAX_PICTURE = 8 * 1024 * 1024
 
 
@@ -104,7 +130,8 @@ def signature_save():
     except Exception:
         return jsonify({"success": False, "message": "That is not a signature picture."}), 422
     res = gs_json(_config.DASHBOARD_APPS_SCRIPT_URL, timeout=45,
-                  json={"action": "saveMySignature", "image": base64.b64encode(png).decode("ascii"), "consent": "1"})
+                  json={"action": "saveMySignature", "image": base64.b64encode(png).decode("ascii"), "consent": "1",
+                        "use": "notice" if data.get("use") == "notice" else ""})
     if not isinstance(res, dict) or not res.get("success"):
         return jsonify({"success": False, "message": str((res or {}).get("message") or "Your signature could not be saved. Try again.")}), 502
     return jsonify({"success": True, "message": "Your signature is saved."})

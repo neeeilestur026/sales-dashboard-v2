@@ -73,7 +73,7 @@ const state = (r, p) => (r.periods.find(x => x.period === p) || {}).state;
 sec('1 · the 13th month year is 24 cutoffs by pay date');
 {
   const ctx = fresh();
-  ok('CODE_VERSION is 14 (A437 carries A435, A432)', /var CODE_VERSION = 14;/.test(GS));
+  ok('CODE_VERSION is 15 (A440 carries A437, A435, A432)', /var CODE_VERSION = 15;/.test(GS));
   const w = ctx._m13Window(2027);
   eq('24 cutoffs', w.length, 24);
   eq('the first is the December 1st cutoff of 2026', [w[0].period, w[0].from, w[0].to, w[0].label], ['2026-12-A', '2026-11-26', '2026-12-10', 'Dec 2026 · 15th']);
@@ -256,7 +256,7 @@ sec('5 · the finished year becomes the slips');
 sec('6 · where it is registered');
 {
   ok('the role gate lists it for the director only', /save13thMonthFromPayroll: \['director'\]/.test(GS));
-  ok('it is POST only', /release13thMonth save13thMonthFromPayroll'\.split/.test(GS));
+  ok('it is POST only', /release13thMonth save13thMonthFromPayroll saveSalaryNotice moveSalaryNotice'\.split/.test(GS));
   const API = fs.readFileSync(path.join(__dirname, '../../dashboard/js/api.js'), 'utf8');
   ok('api.js sends it as a POST', /'save13thMonthFromPayroll'/.test(API));
   ok('the calendar-year sum is gone from Code.gs', !/yearPrefix/.test(GS.slice(GS.indexOf('function handleGet13thMonthPay'), GS.indexOf('function handleGet13thMonthPay') + 600)));

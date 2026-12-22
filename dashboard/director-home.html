@@ -9,6 +9,7 @@
   <!-- A288 — the director's shared system (tokens, both themes, glass, buttons, tables) then this page's own look. -->
   <link rel="stylesheet" href="css/director.css">
   <link rel="stylesheet" href="css/director-home.css">
+  <link rel="stylesheet" href="css/salary-notice.css">   <!-- A440 -->
   <link rel="stylesheet" href="css/clients-today-card.css">   <!-- A438 -->
   <link rel="stylesheet" href="css/ledger.css">
   <link rel="stylesheet" href="css/apple.css">
@@ -226,6 +227,9 @@
             <!-- A198 — recent salary changes across everyone, so a raise is visible at a glance -->
             <h4 class="dh-sub">Recent salary changes</h4>
             <div id="rateChangesBox"><div class="dh-skel"><i></i><i></i></div></div>
+            <!-- A440 — the notices made from them: drafts, with HR, with the employee, acknowledged -->
+            <h4 class="dh-sub">Salary notices</h4>
+            <div id="salaryNoticesBox"><div class="dh-skel"><i></i><i></i></div></div>
             <!-- A229 — the same, for incentives, so the cutoff's bonuses read without opening each person -->
             <h4 class="dh-sub">Recent incentives</h4>
             <div id="incentivesBox"><div class="dh-skel"><i></i><i></i></div></div>
@@ -369,7 +373,14 @@
       <!-- A198 — revealed only when the pay changes on an edit, so the raise is recorded with a date + reason -->
       <div class="dh-banner ok" id="eePayChange" style="display:none;">
         <strong id="eePayChangeMsg">Pay change, recorded in the salary history</strong>
-        <div class="dh-field"><label for="eeEffectiveDate">Effective date</label><input type="date" id="eeEffectiveDate"></div>
+        <!-- A440 — the change starts with a cutoff, not on a date (Neil, 22 Dec 2026). Nothing is preselected: it decides pay. -->
+        <div class="sn-start" id="eeStart"><span id="eeStartL">Starts with</span>
+          <div class="snx-seg" role="radiogroup" aria-labelledby="eeStartL">
+            <label><input type="radio" name="eeCutoff" id="eeCutoffThis" value=""><span>This cutoff<small id="eeCutoffThisL"></small></span></label>
+            <label><input type="radio" name="eeCutoff" id="eeCutoffNext" value=""><span>Next cutoff<small id="eeCutoffNextL"></small></span></label>
+          </div>
+          <div class="help" id="eeCutoffHelp"></div>
+        </div>
         <div class="dh-field"><label for="eeReason">Reason</label><input type="text" id="eeReason" placeholder="e.g. annual increase"></div>
       </div>
       <div class="modal-actions"><button type="button" class="btn-sm" onclick="closeEEModal()">Cancel</button><button type="button" class="btn-sm primary" onclick="saveEE()">Save</button></div>
@@ -439,6 +450,8 @@
   <script src="js/flow-docs.js"></script>   <!-- A275: receipts on a salary deduction -->
   <script src="js/quotation-worklist.js"></script>
   <script src="js/quotation-team-worklist.js"></script>
+  <script src="js/dtr-model.js"></script>
+  <script src="js/salary-notice.js"></script>           <!-- A440: the Salary Adjustment Notice -->
   <script src="js/director-home.js"></script>
   <script src="js/itinerary-week.js"></script>       <!-- A216: iwTime12 + the engine the panel shares with the full page -->
   <script src="js/itinerary-week-panel.js"></script> <!-- A216 -->

@@ -145,7 +145,24 @@
     if (typeof requireAuth === 'function' && !requireAuth()) return;
     if (typeof renderNavbar === 'function') renderNavbar('my-payslips');
     load();
+    loadNotices();                                                           // A440
+    if (document.addEventListener) document.addEventListener('hx:salary-notice', loadNotices);
   });
+  /* A440 — the person's own salary notices, under the payslips. A failure hides the section, never the payslips. */
+  function loadNotices() {
+    const el = document.getElementById('mpNotices');
+    if (!el || typeof apiGetMySalaryNotices !== 'function' || typeof hxSalaryNeed !== 'function') return Promise.resolve();
+    return apiGetMySalaryNotices().then(res => {
+      const list = (res && res.success && res.data) || [];
+      if (!list.length) { el.hidden = true; return; }
+      return hxSalaryNeed().then(() => {                                     // the letter's own files, only for someone who has one
+      el.hidden = false;
+      el.innerHTML = '<section class="mp-month"><h3 id="mpNoticesH">Salary notices<span class="hx-count">' + list.length + '</span></h3>' + snListHtml(list, { who: '' }) + '</section>';
+      el.snList = list;
+      snWireList(el, no => el.snList.filter(n => n.no === no)[0]);
+      });
+    }).catch(() => {});
+  }
   window.reloadMyPayslips = load;
   window.__myPayslipsRender = render;   // tests
 })();

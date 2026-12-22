@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Salary notices</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/salary-notice.css">
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body>
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+
+  <!-- A440: every Salary Adjustment Notice, for the director and HR. The director makes one from a salary change on the
+       payroll page; HR signs it and forwards it; the employee acknowledges it. Nothing here is ever deleted. -->
+  <main class="main-content snpg">
+    <div class="page-header">
+      <h1>Salary notices</h1>
+      <p id="snLead"></p>
+    </div>
+    <div id="snPage"><section class="chart-card"><p class="snl-none">Loading…</p></section></div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/dtr-model.js"></script>
+  <script src="js/salary-notice.js"></script>
+  <script src="js/salary-notices-page.js"></script>
+</body>
+</html>

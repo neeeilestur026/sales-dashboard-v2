@@ -404,12 +404,42 @@ async function _prefillEmployerShare(pA, pB, given) {
   if (touched) _updateKpis();
 }
 
+/* ── A440: the salary of a cutoff ────────────────────────────────────────────────────────────────
+   A change starts with a cutoff. The employee row holds the newest salary; rateSteps (Code.gs) says what it was in the
+   cutoffs before. Everything that works out pay asks _empAt first, so an open cutoff keeps the old rate when the change
+   starts with the next one, and an older cutoff opened again shows what was paid. */
+let _cutoffRates = false;
+function _empAt(emp, cutoff) {
+  const st = emp && emp.rateSteps;
+  if (!st) return emp;
+  const period = _currentYear + '-' + _currentMonth + '-' + cutoff;
+  let out = emp;
+  Object.keys(st).forEach(k => {
+    const v = st[k].filter(s => s.from <= period).pop().value;
+    if (v === emp[k]) return;
+    if (out === emp) out = Object.assign({}, emp, { rateSteps: null, rateOld: true });
+    out[k] = v;
+  });
+  if (out !== emp) out.hourlyRate = out.dailyRate / 8;
+  return out;
+}
+function _openCutoff() { return dtrPeriodOf(_eeToday()); }
+function _nextCutoff() { const t = dtrParts(dtrPeriodRange(_openCutoff()).to); return dtrPeriodOf(dtrYmd(t.y, t.m, t.d + 1)); }
+/** Under a rate in the employee list: when it starts, while the cutoff before it is still open. */
+function _rateStartsHtml(e, key) {
+  const st = ((e.rateSteps || {})[key] || []).filter(s => s.from).pop();
+  if (!st || typeof dtrPeriodOf !== 'function' || st.from <= _openCutoff()) return '';
+  return `<div class="dh-dim sm">from the ${esc(snCutoffShort(st.from))} cutoff</div>`;
+}
+
 // ── EE: Load ──────────────────────────────────────────────────
 async function loadEmployees() {
   try {
     const res = await apiGetPayrollEmployees();
     _employees = (res.data || []).filter(e => e.status !== 'Inactive');
+    _cutoffRates = !!res.cutoffRates;                               // A440 — Code.gs 15 or later
     renderEETable();
+    if (typeof loadSalaryNotices === 'function') loadSalaryNotices();
     if (typeof loadRateChanges === 'function') loadRateChanges();   // A198 — refresh the recent-changes panel
     if (typeof loadRecentIncentives === 'function') loadRecentIncentives();  // A229
     // Re-render grids in case period was already loaded (they need employee list)
@@ -438,9 +468,9 @@ function renderEETable() {
       <td>${esc(e.lastName)}</td>
       <td>${esc(e.firstName)}</td>
       <td>${_isFixedPay(e)
-            ? `<span class="dh-badge s-fixed" title="Fixed salary per cutoff — no Pag-IBIG, SSS or PhilHealth, and holiday pay does not apply">FIXED ${peso(e.fixedAmount)}</span>`
+            ? `<span class="dh-badge s-fixed" title="Fixed salary per cutoff — no Pag-IBIG, SSS or PhilHealth, and holiday pay does not apply">FIXED ${peso(e.fixedAmount)}</span>${_rateStartsHtml(e, 'fixedAmount')}`
             : '<span class="dh-dim">Hourly</span>'}</td>
-      <td class="num">${_isFixedPay(e) ? '—' : peso(e.dailyRate)}</td>
+      <td class="num">${_isFixedPay(e) ? '—' : peso(e.dailyRate) + _rateStartsHtml(e, 'dailyRate')}</td>
       <td class="num">${_isFixedPay(e) ? '—' : peso(e.hourlyRate)}</td>
       <td class="num">${peso(e.otherIncome)}</td>
       <td class="num">${_isFixedPay(e) ? '—' : peso(e.hdmfAmount || 200)}</td>
@@ -511,9 +541,33 @@ function _eeCheckPayChange() {
   }
 }
 
+/* A440 — the two cutoffs the change can start with, by name and by date, and what each choice does. */
+function _eeCutoffs() {
+  const box = document.getElementById('eeStart');
+  if (!box) return;
+  box.style.display = _cutoffRates ? '' : 'none';
+  if (!_cutoffRates) return;
+  [['eeCutoffThis', _openCutoff()], ['eeCutoffNext', _nextCutoff()]].forEach(([id, p]) => {
+    const el = document.getElementById(id);
+    el.value = p; el.checked = false; el.onchange = _eeCutoffHelp;
+    document.getElementById(id + 'L').textContent = snCutoffShort(p);
+  });
+  _eeCutoffHelp();
+}
+function _eeCutoff() {
+  const t = document.getElementById('eeCutoffThis'), n = document.getElementById('eeCutoffNext');
+  return t && t.checked ? t.value : n && n.checked ? n.value : '';
+}
+function _eeCutoffHelp() {
+  const c = _eeCutoff(), h = document.getElementById('eeCutoffHelp');
+  if (h) h.textContent = !c ? 'Choose one. The cutoffs before it stay at the old pay.'
+    : c === _openCutoff() ? 'The payroll of ' + snCutoffShort(c) + ' is paid at the new pay.'
+    : 'The payroll of ' + snCutoffShort(_openCutoff()) + ' stays at the old pay. The new pay starts ' + snCutoffShort(c) + '.';
+}
+
 function openEEModal(idx) {
   const overlay = document.getElementById('eeOverlay');
-  document.getElementById('eeEffectiveDate').value = _eeToday();
+  _eeCutoffs();
   document.getElementById('eeReason').value = '';
   if (idx === null) {
     _eeOrig = { dailyRate: null, otherIncome: null, hdmf: null, fixed: null, sss: null, phic: null };   // a new employee has no prior pay
@@ -619,17 +673,25 @@ async function saveEE() {
     payType:     document.getElementById('eePayType').value,             // A260
     fixedAmount: document.getElementById('eeFixedAmount').value,
     // A198 — passed through so the backend stamps the history row; ignored when nothing pay-related changed.
-    effectiveDate: document.getElementById('eeEffectiveDate').value || _eeToday(),
+    // A440 — the cutoff it starts with; Code.gs writes that cutoff's first day as the effective date
+    effectiveDate: _eeToday(),
+    effectiveCutoff: _eeCutoff(),
     reason:        document.getElementById('eeReason').value.trim(),
     actorName:     _eeActor()   // `session` is scoped to init; read the actor from localStorage instead
   };
   if (!data.lastName || !data.firstName) { alert('Last name and first name are required.'); return; }
   if (data.tin === null) { alert('A TIN is 9 digits, with a 3- to 5-digit branch code if there is one (123-456-789-00000).'); return; }
   if (data.tin === undefined) delete data.tin;                        // no field on the page: Code.gs keeps the stored TIN
+  const paid = document.getElementById('eePayChange').style.display !== 'none';
+  if (_cutoffRates && paid && !data.effectiveCutoff) {                // A440 — it decides what the open cutoff pays
+    alert('Choose when the new pay starts: this cutoff or the next one.');
+    document.getElementById('eeCutoffThis').focus(); return;
+  }
   const res = await apiSavePayrollEmployee(data);
   if (!res.success) { alert('Error: ' + res.message); return; }
   closeEEModal();
   await loadEmployees();
+  if (res.salaryChange && typeof snOpenNew === 'function') snOpenNew(res.salaryChange);   // A440 — the notice, already filled
   if (typeof loadRateChanges === 'function') loadRateChanges();
   if (typeof loadRecentIncentives === 'function') loadRecentIncentives();   // A229
 }
@@ -640,22 +702,73 @@ function closeRateHistory() { document.getElementById('rhOverlay').classList.rem
 function _rhRowsHtml(rows) {
   if (!rows.length) return '<div class="dh-empty">No changes recorded yet.</div>';
   return `<table class="pay-table compact"><thead>
-    <tr><th>Effective</th><th>Field</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>Reason</th><th>By</th><th>Recorded</th></tr></thead><tbody>
+    <tr><th>Effective</th><th>Field</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>Reason</th><th>By</th><th>Recorded</th><th></th></tr></thead><tbody>
     ${rows.map(h => {
       const chg = h.change === '' ? '—' : (h.change >= 0 ? '+' : '') + peso(h.change);
       const chgCls = h.change === '' ? '' : (h.change >= 0 ? ' dh-pos' : ' dh-neg');
       return `<tr>
-        <td>${esc(h.effectiveDate || '—')}</td>
+        <td>${_rhWhen(h)}</td>
         <td>${esc(h.field || 'Daily Rate')}</td>
-        <td class="num">${h.oldValue === '' ? '—' : peso(h.oldValue)}</td>
-        <td class="num">${peso(h.newValue)}</td>
+        <td class="num">${h.oldValue === '' ? '—' : _rhVal(h, h.oldValue)}</td>
+        <td class="num">${_rhVal(h, h.newValue)}</td>
         <td class="num${chgCls}">${chg}</td>
         <td>${esc(h.reason || '')}</td>
         <td>${esc(h.changedBy || '')}</td>
         <td class="dh-dim">${esc(String(h.recordedAt || '').slice(0, 10))}</td>
+        <td>${_rhNoticeBtn(h, rows)}</td>
       </tr>`;
     }).join('')}</tbody></table>`;
 }
+
+/* ── A440: the Salary Adjustment Notice, from any recorded change of salary ────────────────────── */
+let _snRowsSeen = [], _snNotices = null;
+function _rhVal(h, v) { return h.field === 'Pay Type' ? esc(v) : peso(v); }
+function _rhWhen(h) { return h.effectiveCutoff ? esc(snCutoffShort(h.effectiveCutoff)) + ' <span class="dh-dim sm">cutoff</span>' : esc(h.effectiveDate || '—'); }
+/** What the notice would say about one history row; null when the salary itself did not change. */
+function _rhChange(h, rows) {
+  if (h.oldValue === '' || (h.field !== 'Daily Rate' && h.field !== 'Fixed Amount')) return null;
+  const near = f => rows.filter(x => x.employee === h.employee && x.field === f && Math.abs(new Date(x.recordedAt) - new Date(h.recordedAt)) <= (h.effectiveCutoff ? 0 : 5000))[0];
+  const type = near('Pay Type'), emp = _employees.find(e => e.lastName + ', ' + e.firstName === h.employee);
+  if (!emp) return null;
+  const now = type ? type.newValue : h.field === 'Fixed Amount' ? 'Fixed' : 'Hourly', was = type ? type.oldValue : now;
+  if (type && h.field !== (now === 'Fixed' ? 'Fixed Amount' : 'Daily Rate')) return null;      // one button for the pair
+  const old = was === now ? h : near(was === 'Fixed' ? 'Fixed Amount' : 'Daily Rate');
+  return { employee: h.employee, key: h.recordedAt, cutoff: h.effectiveCutoff || dtrPeriodOf(h.effectiveDate || String(h.recordedAt).slice(0, 10)),
+           prevAmount: old ? old.oldValue : was === 'Fixed' ? emp.fixedAmount : emp.dailyRate, prevUnit: was === 'Fixed' ? 'cutoff' : 'day',
+           newAmount: h.newValue, newUnit: now === 'Fixed' ? 'cutoff' : 'day' };
+}
+function _rhNoticeBtn(h, rows) {
+  if (!_cutoffRates || !_snNotices || typeof snOpenNew !== 'function') return '';
+  const c = _rhChange(h, rows);
+  if (!c || !(c.newAmount > 0)) return '';
+  const n = _snNotices.filter(x => x.status !== 'Cancelled' && x.employee === c.employee && x.newAmount === c.newAmount && Math.abs(new Date(x.key) - new Date(c.key)) <= 5000)[0];
+  const at = _snRowsSeen.push(n ? { notice: n } : { change: c }) - 1;
+  return `<button type="button" class="btn-sm xs" onclick="openSalaryNotice(${at})">${n ? 'Open notice' : 'Make notice'}</button>`;
+}
+function openSalaryNotice(at) {
+  const x = _snRowsSeen[at];
+  if (!x) return;
+  closeRateHistory();
+  if (x.notice) snOpen(x.notice); else snOpenNew(x.change);
+}
+/** The panel: what is unfinished first, then the latest finished ones. */
+async function loadSalaryNotices(fresh) {
+  const box = document.getElementById('salaryNoticesBox');
+  if (!box || typeof snLoad !== 'function') return;
+  if (!_cutoffRates) { box.innerHTML = '<div class="dh-empty">Salary notices start when Code.gs 15 is pasted in Apps Script.</div>'; return; }
+  try {
+    const r = await snLoad(fresh);
+    if (!r || !r.success) throw new Error((r && r.message) || 'The salary notices could not be read.');
+    _snNotices = r.data || [];
+    const end = n => n.status === 'Acknowledged' || n.status === 'Cancelled';
+    const show = _snNotices.filter(n => !end(n)).concat(_snNotices.filter(end).slice(0, 4));
+    box.innerHTML = snListHtml(show, { who: 'director', empty: 'No salary notices yet. Change a salary, or press Make notice beside a change above.' }) +
+      (_snNotices.length > show.length ? '<p class="dh-note"><a href="salary-notices.html">All ' + _snNotices.length + ' salary notices</a></p>' : '');
+    snWireList(box, no => _snNotices.filter(n => n.no === no)[0]);
+    loadRateChanges();                                                // its Make notice / Open notice buttons
+  } catch (e) { box.innerHTML = `<div class="dh-empty">${esc(e.message)}</div>`; }
+}
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('hx:salary-notice', () => loadSalaryNotices(true));
 
 async function openRateHistory(idx) {
   const e = _employees[idx];
@@ -761,13 +874,13 @@ async function loadRateChanges() {
     const rows = ((res && res.data) || []).filter(h => h.oldValue !== '').slice(0, 12);   // real changes, not initial records
     if (!rows.length) { box.innerHTML = '<div class="dh-empty">No salary changes recorded yet.</div>'; return; }
     box.innerHTML = `<table class="pay-table compact"><thead>
-      <tr><th>Employee</th><th>Effective</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>Reason</th><th>By</th></tr></thead><tbody>
+      <tr><th>Employee</th><th>Effective</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>Reason</th><th>By</th><th></th></tr></thead><tbody>
       ${rows.map(h => {
-        const chgCls = h.change >= 0 ? 'dh-pos' : 'dh-neg';
-        return `<tr><td>${esc(h.employee)}</td><td>${esc(h.effectiveDate || '—')}</td>
-          <td class="num">${peso(h.oldValue)}</td><td class="num">${peso(h.newValue)}</td>
-          <td class="num ${chgCls}">${(h.change >= 0 ? '+' : '') + peso(h.change)}</td>
-          <td>${esc(h.reason || '')}</td><td>${esc(h.changedBy || '')}</td></tr>`;
+        const chgCls = h.change === '' ? '' : h.change >= 0 ? 'dh-pos' : 'dh-neg';
+        return `<tr><td>${esc(h.employee)}</td><td>${_rhWhen(h)}</td>
+          <td class="num">${_rhVal(h, h.oldValue)}</td><td class="num">${_rhVal(h, h.newValue)}</td>
+          <td class="num ${chgCls}">${h.change === '' ? '—' : (h.change >= 0 ? '+' : '') + peso(h.change)}</td>
+          <td>${esc(h.reason || '')}</td><td>${esc(h.changedBy || '')}</td><td>${_rhNoticeBtn(h, rows)}</td></tr>`;
       }).join('')}</tbody></table>`;
   } catch (e) { box.innerHTML = ''; }
 }
@@ -894,7 +1007,6 @@ function renderHoursGrid(cutoff) {
 
   activeEE.forEach(emp => {
     const empName    = emp.lastName + ', ' + emp.firstName;
-    const hourlyRate = emp.dailyRate / 8;
     let rowRegHrs = 0, rowOTHrs = 0;
 
     html += `<tr data-emp="${esc(empName)}">
@@ -967,6 +1079,7 @@ function _payslipPeriod(cutoff) {
 // Compute one employee's full payslip breakdown — identical math to renderPayGrid,
 // reading the same hours/register maps (so it reflects on-screen deduction edits).
 function _computePaySlip(emp, cutoff) {
+  emp = _empAt(emp, cutoff);                           // A440 — the salary of this cutoff
   const e = _payEarnings(emp, cutoff);                 // A229 — one definition of the earnings half
   const empName = e.empName;
   const grossPay = e.grossPay;
@@ -1079,7 +1192,7 @@ function _releaseBtn(empName, cutoff) {
   return `<button class="btn-sm xs${rel ? ' released' : ''}" title="${esc(title)}" onclick="releasePayslip(${_jsArg(empName)},'${cutoff}')">${_ICO_SEND}</button>`;
 }
 function _releaseRows(list, cutoff) {
-  return list.filter(e => !_isFixedPay(e))
+  return list.filter(e => !_isFixedPay(_empAt(e, cutoff)))
     .map(e => ({ employee: e.lastName + ', ' + e.firstName, slip: { s: _computePaySlip(e, cutoff), pr: _payslipPeriod(cutoff) } }));
 }
 async function _releaseSend(rows, cutoff) {
@@ -1329,6 +1442,7 @@ function renderPayGrid(cutoff) {
       totPag=0, totSSS=0, totPHIC=0, totAdv=0, totWTax=0, totDed=0, totNet=0, totSalDed=0;
 
   activeEE.forEach(emp => {
+    emp = _empAt(emp, cutoff);                      // A440 — the salary of this cutoff
     const e = _payEarnings(emp, cutoff);            // A229 — one definition of the earnings half
     const empName = e.empName, hourlyRate = e.hourlyRate;
     const regHrs = e.regHrs, otHrs = e.otHrs, holidayHrs = e.holidayHrs;
@@ -1697,6 +1811,7 @@ function _buildCutoffHtml(cutoff) {
   let totReg = 0, totOT = 0, totHol = 0, totBasic = 0, totHolPay = 0, totOTPay = 0;
 
   _employees.forEach(emp => {
+    emp = _empAt(emp, cutoff);                      // A440 — the salary of this cutoff
     const empName = emp.lastName + ', ' + emp.firstName;
     /* A259 — DEFECT FIX, the third copy of it. This split reg/OT with Math.min(hrs,8) regardless of
        the day type, so the approval document would have shown Basic Pay for hours the payslip and
@@ -1753,6 +1868,7 @@ function _buildCutoffHtml(cutoff) {
   let incOutBody = '', gIncOut = 0;
 
   _employees.forEach(emp => {
+    emp = _empAt(emp, cutoff);                      // A440 — the salary of this cutoff
     const e = _payEarnings(emp, cutoff);            // A229 — one definition of the earnings half
     const empName = e.empName;
     const basicPay = e.basicPay, holidayPay = e.holidayPay, otPay = e.otPay;
@@ -2132,6 +2248,7 @@ async function voidIncentive(incentiveId, cutoff, expNo) {
    the COMBINED totals, so the payslip, the pay grid, the approval snapshot and saveRegister all keep
    working untouched; the breakdown rides alongside for the payslip that wants to name the rates. */
 function _payEarnings(emp, cutoff) {
+  emp = _empAt(emp, cutoff);                             // A440 — the salary of this cutoff
   const empName = emp.lastName + ', ' + emp.firstName;
   const hourlyRate = emp.dailyRate / 8;
   const hoursMap = cutoff === 'A' ? _hoursA : _hoursB;
@@ -2245,6 +2362,7 @@ function _statutoryEligible(emp) {
   return (String(_currentYear) + '-' + String(_currentMonth).padStart(2, '0')) > hired;
 }
 function _payDeductions(emp, cutoff) {
+  emp = _empAt(emp, cutoff);                             // A440 — and its contributions
   const empName = emp.lastName + ', ' + emp.firstName;
   const registerMap = cutoff === 'A' ? _registerA : _registerB;
   const saved = registerMap[empName] || {};

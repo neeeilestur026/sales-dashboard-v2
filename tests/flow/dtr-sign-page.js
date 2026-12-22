@@ -155,7 +155,7 @@ function win(api, o) {
   ok('neither file writes to the browser\'s storage', !/(local|session)Storage/.test(S + C));
   ok('signing sends the record\'s number only: no picture, no name', /act: function \(\) \{ return apiAnswerDtr\(rec\.dtrNo, 'confirm'\); \}/.test(C) && /apiResignDtr\(no\)/.test(C));
   ok('the picture goes to Flask, not to the script', /_signPost\('\/payroll\/signature-clean'/.test(API) && /_signPost\('\/payroll\/signature-save'/.test(API) && !/action: 'saveMySignature'/.test(API));
-  ok('undo and sign again are POSTs; the reads are never cached', /'undoDtrSign', 'resignDtr',/.test(API) && /NO_CACHE_READS = \['getMySignature', 'verifyDtrSign'/.test(API));
+  ok('undo and sign again are POSTs; the reads are never cached', /'undoDtrSign', 'resignDtr',/.test(API) && /NO_CACHE_READS = \['getSalaryNotices', 'getMySalaryNotices', 'getMySignature', 'verifyDtrSign'/.test(API));
   ok('with signatures off, Confirm still waits 6 s with an Undo', /pending = setTimeout\(send, 6000\)/.test(C));
   ok('hr-dtr.html loads the window before the page', /css\/dtr-sign\.css/.test(HTML) && /js\/dtr-model\.js[\s\S]*js\/dtr-sign\.js[\s\S]*js\/hr-dtr\.js/.test(HTML));
   ok('reduced motion: no movement; no emoji, no new colour names', /prefers-reduced-motion/.test(CSS) && !/[\u{1F300}-\u{1FAFF}]/u.test(S + CSS));

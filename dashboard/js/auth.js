@@ -293,6 +293,20 @@ function requireDtrAccess() {
   return session;
 }
 
+/** A440 — salary notices (salary-notices.html): the director makes them, HR signs them. Nobody else reads the list. */
+function requireSalaryNoticeAccess() {
+  const session = getSession();
+  if (!session) {
+    window.location.href = 'index.html';
+    return null;
+  }
+  if (!['hr', 'director'].includes(session.role)) {
+    window.location.href = _homeForRole(session.role);
+    return null;
+  }
+  return session;
+}
+
 function requireWebRequestsAccess() {
   const session = getSession();
   if (!session) {
