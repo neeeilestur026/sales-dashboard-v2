@@ -114,6 +114,9 @@ function makeCtx(store, props) {
       /* AS-1 — real bytes: the password hash and the constant-time compare need them. */
       newBlob: (x) => { const buf = Buffer.isBuffer(x) ? x : Array.isArray(x) ? Buffer.from(x) : Buffer.from(String(x == null ? '' : x)); return { getBytes: () => [...buf], getDataAsString: () => buf.toString(), setName: function () { return this; } }; },
       computeHmacSha256Signature: (data, key) => { const toBuf = (v) => Buffer.isBuffer(v) ? v : Array.isArray(v) ? Buffer.from(v) : Buffer.from(String(v)); return [...require('crypto').createHmac('sha256', toBuf(key)).update(toBuf(data)).digest()]; },
+      /* A437 — the real SHA-256: a signature is tied to it. Signed bytes, as Apps Script returns them. */
+      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, text) => [...require('crypto').createHash(alg).update(String(text), 'utf8').digest()].map(b => (b > 127 ? b - 256 : b)),
       getUuid: () => require('crypto').randomUUID()
     },
     /* A real lock, not a no-op: _sdPostForPeriod's idempotency depends on it being taken and

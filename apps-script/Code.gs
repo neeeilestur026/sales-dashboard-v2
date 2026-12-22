@@ -74,8 +74,13 @@
  *       record HR starts (dtrPrefill with the taps; refreshDtrFromTaps); HR and the director see everyone
  *       with places, admin and management the times (getAttendance; saveAttendanceSettings for the office
  *       point). Sheets Attendance, Attendance Settings. A sign-in now lasts 10 hours (was 8), so one
- *       sign-in covers the working day. */
-var CODE_VERSION = 13;
+ *       sign-in covers the working day.
+ *  14 — A437 signatures on the daily time record: the employee's signature picture on the PDF when they
+ *       approve it, HR's under Prepared by when it is sent (getMySignature, saveMySignature through Flask
+ *       only, undoDtrSign, resignDtr, verifyDtrSign). A record changed after a signature asks for a new
+ *       one. Sheets My Signatures, DTR Signatures. Off until the director turns it on (saveDtrSettings
+ *       sign: on), so pasting it changes nothing by itself. */
+var CODE_VERSION = 14;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -124,6 +129,7 @@ function withRetry(fn, maxAttempts, delayMs) {
    Passwords are stored as an iterated HMAC-SHA256 with a per-user salt; a row still holding the old
    Base64 value is verified the old way once and re-stored hashed on that login. */
 var _SESSION = null;                                   // the caller of this execution
+var _VIA_SERVER = false;                               // A437 — did this call come through Flask (the shared secret)?
 var _AUTH_EXEMPT = { login: 1, validateSession: 1, getCodeVersion: 1, logout: 1 };
 var ACTION_ROLES = {                                   // the pages behind these are requireAdmin()
   addUser: ['admin'], updateUser: ['admin'], deleteUser: ['admin'], resetUserPassword: ['admin'],
@@ -147,6 +153,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   // A422 — daily time records: HR enters, the director edits; the employee's own reads/answer check identity inside
   getDtrs: ['hr', 'director', 'admin', 'management'], startDtrs: ['hr', 'director'], saveDtr: ['hr', 'director'],
   sendDtr: ['hr', 'director'], fileDtrs: ['hr', 'director'], saveDtrSettings: ['hr', 'director'],
+  verifyDtrSign: ['hr', 'director', 'admin', 'management'],   // A437 — a person's own signature actions check identity inside
   // A435 — time in and out: the board for the DTR's readers, its settings and the refresh for its editors
   getAttendance: ['hr', 'director', 'admin', 'management'], saveAttendanceSettings: ['hr', 'director'], refreshDtrFromTaps: ['hr', 'director'],
   // salary deductions: the handlers' own lists (attach had none at all)
@@ -175,7 +182,7 @@ var ACTION_ROLES = {                                   // the pages behind these
   sendPOEmail: ['admin', 'management'], sendAcctEmail: ['accounting', 'admin'], sendAdminEmail: ['admin']
 };
 var _GET_MUTATIONS = {};                               // the doGet cases that change something: POST only
-'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings timeIn timeOut undoTimeOut attachTapLocation saveAttendanceSettings refreshDtrFromTaps save13thMonthImport release13thMonth save13thMonthFromPayroll'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
+'login updateTrackerRow submitDailyReport changePassword setTargets addOrder updateOrder addExpense saveProfitReport addSupplierQuotation addClient updateClient deleteClient addPaymentRequest updatePaymentRequestStatus addUser updateUser deleteUser resetUserPassword deleteOrder deleteExpense updateExpense updateSupplierQuotation deleteSupplierQuotation addInventoryItem updateInventoryItem deleteInventoryItem approveQuotation updateQuotationDriveLink reviseQuotation updatePRPricing finalizeQuotation submitAdminDailyReport createSalesOrder updateSOStatus updateSalesOrder deleteSalesOrder savePORecord approvePO sendPOEmail sendAdminEmail sendAcctEmail savePricingSubmission saveShipment uploadShipmentDoc deleteShipmentDoc applyPricingToPR markSentToSales linkPRToQuotation submitAccountingDailyReport savePayrollEmployee deletePayrollEmployee savePayrollHours savePayrollHolidays savePayrollRegister savePayrollIncentive voidPayrollIncentive markIncentiveRecorded saveSalaryDeduction cancelSalaryDeduction voidSalaryDeductionPosting submitPayrollForApproval decidePayrollApproval setEmailCredentials releasePayslips markPayrollPaid savePayrollContributionTables forwardPRToPricing attachSalaryDeductionForm activateSalaryDeduction skipSalaryDeductionCutoff getNextQuotationNumber startDtrs saveDtr sendDtr answerDtr fileDtrs saveDtrSettings saveMySignature undoDtrSign resignDtr timeIn timeOut undoTimeOut attachTapLocation saveAttendanceSettings refreshDtrFromTaps save13thMonthImport release13thMonth save13thMonthFromPayroll'.split(' ').forEach(function (a) { _GET_MUTATIONS[a] = 1; });
 var _OVERSIGHT_ROLES = { admin: 1, director: 1, management: 1, accounting: 1, hr: 1 };
 /* A325 — the role an approval acts with is the SIGNED-IN user's, never one the request names: a sales
    login sending approverRole 'admin' then 'management' approved its own quotation. The browser pages
@@ -216,7 +223,7 @@ function _ctEq(a, b) {
 var _NO_DELETE_ROLES = { accounting: 1 };                // A399
 function _isDeleteAction(action) { return /^(delete|remove|purge|erase|clear)[A-Z]/.test(String(action || '')); }
 function _authenticate(params, action) {
-  _SESSION = null;
+  _SESSION = null; _VIA_SERVER = false;
   params = params || {};
   if (!action || _AUTH_EXEMPT[action]) return null;
   if (!USERS_SHEET_ID) return { success: false, message: 'The USERS_SHEET_ID Script Property is not set.' };
@@ -224,6 +231,7 @@ function _authenticate(params, action) {
   if (secret) {
     var want = _prop('INTERNAL_SHARED_SECRET');
     if (!want || !_ctEq(secret, want)) return { success: false, message: 'Forbidden' };
+    _VIA_SERVER = true;
     var fwd = String(params.token || '');
     var s = fwd ? validateSession(fwd) : null;
     _SESSION = s || { username: String(params.actorUsername || params.username || 'backend'), fullName: '', role: 'backend', backend: true };
@@ -911,6 +919,12 @@ function doGet(e) {
         break;
       case 'getMyDtrs':                           // A422 — the signed-in person's own (identity from the token)
         result = handleGetMyDtrs(params);
+        break;
+      case 'getMySignature':                      // A437 — the signed-in person's own signature picture
+        result = handleGetMySignature(params);
+        break;
+      case 'verifyDtrSign':                       // A437 — what a printed Ref stands for (hr, director, admin, management)
+        result = handleVerifyDtrSign(params);
         break;
       case 'getMyAttendance':                     // A435 — the signed-in person's time in and out today
         result = handleGetMyAttendance(params);
@@ -3180,6 +3194,15 @@ function doPost(e) {
         break;
       case 'saveDtrSettings':
         result = handleSaveDtrSettings(body);
+        break;
+      case 'saveMySignature':                     // A437 — signatures (POST only; the picture comes through Flask)
+        result = handleSaveMySignature(body);
+        break;
+      case 'undoDtrSign':
+        result = handleUndoDtrSign(body);
+        break;
+      case 'resignDtr':
+        result = handleResignDtr(body);
         break;
       case 'timeIn':                              // A435 — time in and out (POST only: _GET_MUTATIONS)
         result = handleTimeIn(body);
@@ -11852,6 +11875,15 @@ function dtrDateLabel(ymd) {
   var p = dtrParts(ymd);
   return { weekday: DTR_DOW[dtrDow(ymd)], date: p.d + ' ' + DTR_MONTHS[p.m - 1] + ' ' + p.y };
 }
+
+/** A437 — what a signature is tied to: one text of only what the record prints (a rest day prints nothing but the
+    date). Where a day came from (src, tap) and the position are left out: they never break a signature. */
+function dtrContentKey(period, employee, days) {
+  return ['DTR', String(period || ''), String(employee || '')].concat((days || []).map(function (d) {
+    if (d.type === 'rest') return [d.date, 'rest'].join('|');
+    return [d.date, d.type, d.in1 || '', d.out1 || '', d.in2 || '', d.out2 || '', dtrHoursText(d.hours), d.late ? 'late' : '', String(d.remark || '').replace(/[|\n]/g, ' ')].join('|');
+  })).join('\n');
+}
 // <<< dtr-model.js
 
 /* ═══ A422 — DAILY TIME RECORDS (DTR) ════════════════════════════════════════════════════════════════
@@ -12002,15 +12034,15 @@ function handleGetDtrs(params) {
     if (!me || _DTR_VIEW.indexOf(me.role) < 0) return _dtrRefuse('Daily time records are for HR, admin, management and the director.');
     var period = String((params && params.period) || '').trim();
     if (!dtrPeriodRange(period)) return _dtrRefuse('Choose a cutoff (e.g. 2026-12-A).');
-    var locked = _dtrApproved(period), settings = _dtrSettings();
-    var data = _dtrRows().filter(function (r) { return String(r['Period']) === period; }).map(function (r) { return _dtrOut(r, locked); });
+    var locked = _dtrApproved(period), settings = _dtrSettings(), sigs = _sigIndex();   // A437 — who signed, never a picture
+    var data = _dtrRows().filter(function (r) { return String(r['Period']) === period; }).map(function (r) { var o = _dtrOut(r, locked); o.sig = _sigOut(r, sigs); return o; });
     var have = {}; data.forEach(function (d) { have[d.employee] = 1; });
     var eligible = _dtrEligible().map(function (e) {
       var s = settings[e.employee] || {};
       return { employee: e.employee, username: e.username, position: s.position || '', workDays: s.workDays || '', hasDtr: !!have[e.employee] };
     });
     return { success: true, period: period, locked: locked, data: data, eligible: eligible, holidays: _dtrHolidays(period),
-             signOffs: _dtrSignOffs(), canEdit: _DTR_EDIT.indexOf(me.role) >= 0, role: me.role };
+             signOffs: _dtrSignOffs(), canEdit: _DTR_EDIT.indexOf(me.role) >= 0, role: me.role, signOn: _sigOn() };
   } catch (e) { return { success: false, message: e.message }; }
 }
 
@@ -12021,9 +12053,14 @@ function handleGetMyDtrs(params) {
     var me = _dtrUser();
     if (!me) return _dtrRefuse('Sign in again.');
     var rows = _dtrRows().filter(function (r) { return _dtrSame(r['Username'], me.username) && String(r['Status']) !== DTR_ST.draft; });
-    var out = rows.map(function (r) { return _dtrOut(r, _dtrApproved(String(r['Period']))); })
-      .sort(function (a, b) { return b.period.localeCompare(a.period); }).slice(0, 6);
-    return { success: true, data: out };
+    var sigs = _sigIndex();                                                              // A437
+    var out = rows.map(function (r) {
+      var o = _dtrOut(r, _dtrApproved(String(r['Period']))), s = (o.sig = _sigOut(r, sigs)).employee;
+      o.mustResign = !!s && s.state !== 'valid' && (o.status === DTR_ST.ok || o.status === DTR_ST.filed);
+      if (s && o.status === DTR_ST.ok && s.state === 'valid') o.undoMs = Math.max(0, SIG_UNDO_MS - (new Date().getTime() - new Date(s.at).getTime()));
+      return o;
+    }).sort(function (a, b) { return b.period.localeCompare(a.period); }).slice(0, 6);
+    return { success: true, data: out, signOn: _sigOn() };
   } catch (e) { return { success: false, message: e.message }; }
 }
 
@@ -12034,18 +12071,32 @@ function handleGetDtrForPdf(params) {
     var me = _dtrUser();
     if (!me) return _dtrRefuse('Sign in again.');
     var viewer = _DTR_VIEW.indexOf(me.role) >= 0;
+    var sigs = _sigIndex(), images = {};
+    /* A437 — the pictures go to Flask, which draws them on the PDF, never to a browser that asks this script itself */
+    var full = function (r) {
+      var o = _dtrOut(r, false); o.sig = _sigOut(r, sigs);
+      Object.keys(o.sig).forEach(function (k) { if (o.sig[k].state === 'valid') images[o.sig[k].imageId] = ''; });
+      return o;
+    };
+    var answer = function (data) {
+      if (_VIA_SERVER && Object.keys(images).length) _sigRead(_mySigSheet(), MYSIG_HEADERS).forEach(function (m) {
+        var id = String(m['Image Id']);
+        if (id in images && _ctEq(String(m['Seal']), _mySigSeal(m))) images[id] = String(m['Image']);
+      });
+      return { success: true, data: data, signOffs: _dtrSignOffs(), images: _VIA_SERVER ? images : {} };
+    };
     if (params && params.period && !params.dtrNo) {
       if (!viewer) return _dtrRefuse('Only HR, admin, management and the director can print a whole cutoff.');
       var p = String(params.period);
-      var list = _dtrRows().filter(function (r) { return String(r['Period']) === p; }).map(function (r) { return _dtrOut(r, false); })
+      var list = _dtrRows().filter(function (r) { return String(r['Period']) === p; }).map(full)
         .sort(function (a, b) { return a.employee.localeCompare(b.employee); });
-      return { success: true, data: list, signOffs: _dtrSignOffs() };
+      return answer(list);
     }
     var r = _dtrFind(params && params.dtrNo);
     if (!r) return _dtrRefuse('That daily time record was not found.');
     var own = _dtrSame(r['Username'], me.username) && String(r['Status']) !== DTR_ST.draft;
     if (!viewer && !own) return _dtrRefuse('This is not your daily time record.');
-    return { success: true, data: [_dtrOut(r, false)], signOffs: _dtrSignOffs() };
+    return answer([full(r)]);
   } catch (e) { return { success: false, message: e.message }; }
 }
 
@@ -12104,9 +12155,11 @@ function handleSaveDtr(params) {
       obj['Updated By'] = me.name; obj['Updated At'] = _dtrNow();
       _dtrPut(r.rowIndex, obj);
       if (pos !== String(r['Position'] || '')) _dtrSaveSetting(String(r['Employee']), String(r['Username']), pos, null);
+      var again = _sigRecheck(obj, me.name);                                              // A437 — a changed record loses its signatures
       var filled = st === DTR_ST.filed ? _dtrFillPayroll(period, String(r['Employee']), clean.days) : null;
       _dtrLog(String(r['DTR No']), me.role === 'director' && st === DTR_ST.filed ? 'edited by the director' : 'saved', me.name, '', before, _dtrSummary(clean.days));
-      return { success: true, totals: t, payrollRows: filled, message: filled !== null ? 'Saved — the payroll hours were updated too.' : 'Saved.' };
+      return { success: true, totals: t, payrollRows: filled, signAgain: again, message: (filled !== null ? 'Saved — the payroll hours were updated too.' : 'Saved.') +
+        (again.length && st !== DTR_ST.draft && st !== DTR_ST.fix ? ' It has to be signed again.' : '') };
     } catch (e) { return { success: false, message: e.message }; }
   });
 }
@@ -12125,12 +12178,16 @@ function handleSendDtr(params) {
       if (_dtrApproved(String(r['Period']))) return _dtrRefuse('This cutoff\'s payroll is already approved.');
       var t = dtrTotals(JSON.parse(String(r['Days JSON'] || '[]')));
       if (t.problems.length) return _dtrRefuse('Fix ' + t.problems.length + ' day(s) first: ' + t.problems.slice(0, 3).map(function (p) { return p.date + ' ' + p.problem; }).join(' '), { problems: t.problems });
+      var mine = _sigOn() ? _mySigCurrent(me.username) : null;                            // A437 — the sender signs as Prepared by
+      if (_sigOn() && !mine) return _sigNeed();
       var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+      if (mine) obj['Prepared By'] = me.name;                                             // the name under the signature is the signer's
       obj['Status'] = DTR_ST.sent; obj['Sent At'] = _dtrNow(); obj['Employee Answer'] = ''; obj['Answered At'] = '';
       obj['Updated By'] = me.name; obj['Updated At'] = obj['Sent At'];
       _dtrPut(r.rowIndex, obj);
-      _dtrLog(String(r['DTR No']), 'sent to the employee', me.name, '', st, DTR_ST.sent);
-      return { success: true, status: DTR_ST.sent, message: 'Sent to ' + String(r['Employee']) + '.' };
+      var made = mine ? _sigAdd(r, 'prepared', me, mine) : null;
+      _dtrLog(String(r['DTR No']), 'sent to the employee', me.name, made ? 'signed ' + made.ref : '', st, DTR_ST.sent);
+      return { success: true, status: DTR_ST.sent, signed: made, message: 'Sent to ' + String(r['Employee']) + (made ? ' with your signature.' : '.') };
     } catch (e) { return { success: false, message: e.message }; }
   });
 }
@@ -12148,12 +12205,16 @@ function handleAnswerDtr(params) {
       var ans = String((params && params.answer) || ''), note = String((params && params.note) || '').trim().slice(0, 500);
       if (ans !== 'confirm' && ans !== 'correct') return _dtrRefuse('Confirm it, or ask HR to correct it.');
       if (ans === 'correct' && !note) return _dtrRefuse('Say what HR should correct.');
+      var mine = ans === 'confirm' && _sigOn() ? _mySigCurrent(me.username) : null;       // A437 — approving it is signing it
+      if (ans === 'confirm' && _sigOn() && !mine) return _sigNeed();
       var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
       obj['Status'] = ans === 'confirm' ? DTR_ST.ok : DTR_ST.fix; obj['Employee Answer'] = ans === 'confirm' ? 'confirmed' : 'correction';
       obj['Employee Note'] = note; obj['Answered At'] = _dtrNow(); obj['Updated By'] = me.name; obj['Updated At'] = obj['Answered At'];
       _dtrPut(r.rowIndex, obj);
-      _dtrLog(String(r['DTR No']), ans === 'confirm' ? 'confirmed by the employee' : 'correction asked', me.name, note, DTR_ST.sent, obj['Status']);
-      return { success: true, status: obj['Status'], message: ans === 'confirm' ? 'Confirmed — HR files it with the director.' : 'Sent back to HR with your note.' };
+      var made = mine ? _sigAdd(r, 'employee', me, mine) : null;
+      _dtrLog(String(r['DTR No']), ans === 'confirm' ? (made ? 'signed by the employee' : 'confirmed by the employee') : 'correction asked', me.name, made ? made.ref : note, DTR_ST.sent, obj['Status']);
+      return { success: true, status: obj['Status'], signed: made, undoMs: made ? SIG_UNDO_MS : 0,
+               message: ans === 'confirm' ? (made ? 'Signed. HR files it with the director.' : 'Confirmed — HR files it with the director.') : 'Sent back to HR with your note.' };
     } catch (e) { return { success: false, message: e.message }; }
   });
 }
@@ -12206,13 +12267,17 @@ function handleSaveDtrSettings(params) {
         _dtrSaveSetting(emp, known[emp], String(x.position || '').trim().slice(0, 60), wd);
         n++;
       });
+      if (params.sign !== undefined) {                                                    // A437 — signatures on or off
+        if (me.role !== 'director') return _dtrRefuse('Only the director turns signatures on or off.');
+        PropertiesService.getScriptProperties().setProperty('dtrSign', String(params.sign) === 'on' ? 'on' : 'off');
+      }
       if (params.checkedBy !== undefined || params.approvedBy !== undefined) {
         if (me.role !== 'director') return _dtrRefuse('Only the director changes the sign-off names.');
         var props = PropertiesService.getScriptProperties();
         if (params.checkedBy !== undefined) props.setProperty('dtrCheckedBy', String(params.checkedBy).trim().slice(0, 60));
         if (params.approvedBy !== undefined) props.setProperty('dtrApprovedBy', String(params.approvedBy).trim().slice(0, 60));
       }
-      return { success: true, saved: n, signOffs: _dtrSignOffs(), message: 'Saved.' };
+      return { success: true, saved: n, signOffs: _dtrSignOffs(), signOn: _sigOn(), message: 'Saved.' };
     } catch (e) { return { success: false, message: e.message }; }
   });
 }
@@ -12554,6 +12619,230 @@ function handleRefreshDtrFromTaps(params) {
   });
 }
 /* ═══ end A435 ═══════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ═══ A437 — SIGNATURES ON THE DAILY TIME RECORD ════════════════════════════════════════════════════════
+   Neil, 21–22 Dec 2026: the employee's signature picture on their DTR's PDF when they approve it, and HR's under
+   Prepared by when it is sent. A change to the record after a signature asks that person to sign again.
+
+   • My Signatures: each person's own picture, one row per version (a replaced one stays: older records show it).
+     Only a picture Flask has cleaned is stored (saveMySignature refuses a call without the server's secret), and
+     only its owner reads it back; anyone else sees it only drawn on the PDF.
+   • DTR Signatures: who signed which record, as what (employee / prepared), when (this server's clock), and the
+     SHA-256 of exactly what the record printed (dtrContentKey). A signature shows only while the record still
+     matches it. Each row carries a seal (HMAC with SIGN_SEAL_KEY, which never leaves this script), its status
+     included, so a row changed by hand in the sheet no longer counts.
+   • Switch: Script Property dtrSign = on (the director's setting). Off, everything below is ignored and Confirm and
+     Send work exactly as in A422. */
+var SIG_HEADERS = ['Sig No', 'DTR No', 'Period', 'Employee', 'Signer Username', 'Signer Name', 'Role', 'Signed At', 'Content Hash',
+  'Image Id', 'Statement', 'Ref', 'Status', 'Status Note', 'Status At', 'Seal'];
+var MYSIG_HEADERS = ['Image Id', 'Username', 'Image', 'Saved At', 'Consent At', 'Status', 'Seal'];
+var SIG_ST = { ok: 'Valid', changed: 'Changed', undone: 'Withdrawn', old: 'Replaced' };
+var SIG_UNDO_MS = 5 * 60 * 1000;
+var SIG_SAYS = { employee: 'I confirm this daily time record is true and correct.', prepared: 'Prepared by me and sent to the employee.' };
+
+function _sigSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'DTR Signatures', SIG_HEADERS); }
+function _mySigSheet() { return _getOrCreateSheet(SpreadsheetApp.openById(USERS_SHEET_ID), 'My Signatures', MYSIG_HEADERS); }
+function _sigOn() { return String(_prop('dtrSign') || '').trim().toLowerCase() === 'on'; }
+/** Now, to the second: a sheet may drop the milliseconds and the seal must still match. */
+function _sigNow() { return new Date(Math.floor(new Date().getTime() / 1000) * 1000).toISOString(); }
+function _sigSec(v) { var t = v ? new Date(v).getTime() : NaN; return isNaN(t) ? '' : String(Math.floor(t / 1000)); }
+function _sigHex(bytes) { return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
+function _sigHash(text) { return 'h:' + _sigHex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8)); }
+function _sigKey() {
+  var k = _prop('SIGN_SEAL_KEY');
+  if (!k) { k = Utilities.getUuid() + Utilities.getUuid(); PropertiesService.getScriptProperties().setProperty('SIGN_SEAL_KEY', k); }
+  return k;
+}
+function _sigMac(parts) { return 's:' + _sigHex(Utilities.computeHmacSha256Signature(parts.join('\n'), _sigKey(), Utilities.Charset.UTF_8)); }
+function _sigSeal(o) {
+  return _sigMac(['sig', o['Sig No'], o['DTR No'], o['Period'], o['Employee'], String(o['Signer Username']).toLowerCase(), o['Signer Name'], o['Role'],
+    _sigSec(o['Signed At']), o['Content Hash'], o['Image Id'], o['Ref'], o['Status'], _sigSec(o['Status At'])].map(String));
+}
+function _mySigSeal(o) { return _sigMac(['img', o['Image Id'], String(o['Username']).toLowerCase(), _sigHash(o['Image']), _sigSec(o['Saved At']), o['Status']].map(String)); }
+/** The code printed on the PDF: a letter then a digit first, so a sheet never reads it as a date or a number. */
+function _sigRef() {
+  var L = 'ABCDEFGHJKLMNPQRSTUVWXYZ', D = '23456789', hex = Utilities.getUuid().replace(/-/g, ''), out = '';
+  for (var i = 0; i < 8; i++) { var set = i === 0 ? L : i === 1 ? D : L + D; out += set.charAt(parseInt(hex.substr(i * 3, 3), 16) % set.length); }
+  return out.slice(0, 4) + '-' + out.slice(4);
+}
+function _sigRead(sheet, headers) {
+  var data = sheet.getDataRange().getValues(), out = [];
+  for (var i = 1; i < data.length; i++) {
+    if (!data[i][0]) continue;
+    var o = { rowIndex: i + 1 };
+    headers.forEach(function (h, k) { o[h] = data[i][k]; });
+    out.push(o);
+  }
+  return out;
+}
+function _sigSet(o, status, note) {
+  o['Status'] = status; o['Status Note'] = String(note || '').slice(0, 200); o['Status At'] = _sigNow(); o['Seal'] = _sigSeal(o);
+  _sigSheet().getRange(o.rowIndex, 1, 1, SIG_HEADERS.length).setValues([SIG_HEADERS.map(function (h) { return o[h]; })]);
+}
+/** { dtrNo: { employee: row, prepared: row } } — the signature standing on each record, if any (the latest). */
+function _sigIndex() {
+  var out = {};
+  if (!_sigOn()) return out;
+  _sigRead(_sigSheet(), SIG_HEADERS).forEach(function (r) {
+    if (r['Status'] === SIG_ST.undone || r['Status'] === SIG_ST.old) return;
+    var k = String(r['DTR No']); (out[k] = out[k] || {})[String(r['Role'])] = r;
+  });
+  return out;
+}
+function _sigRecordHash(r) {
+  var days = []; try { days = JSON.parse(String(r['Days JSON'] || '[]')) || []; } catch (e) {}
+  return _sigHash(dtrContentKey(String(r['Period']), String(r['Employee'] || ''), days));
+}
+/** 'valid' | 'changed' (the record is no longer what was signed) | 'broken' (the row was altered by hand). */
+function _sigState(sig, hash) {
+  if (!_ctEq(String(sig['Seal']), _sigSeal(sig))) return 'broken';
+  return String(sig['Content Hash']) === hash ? 'valid' : 'changed';
+}
+/** The signatures of one record for a reply: names, times, codes — never a picture. */
+function _sigOut(r, idx) {
+  var mine = idx[String(r['DTR No'])];
+  if (!mine) return {};
+  var hash = _sigRecordHash(r), out = {};
+  Object.keys(mine).forEach(function (role) {
+    var s = mine[role], st = _sigState(s, hash);
+    out[role] = { by: String(s['Signer Name']), at: _dtrIso(s['Signed At']), ref: String(s['Ref']), state: st,
+                  changedAt: st === 'changed' ? _dtrIso(s['Status'] === SIG_ST.changed ? s['Status At'] : r['Updated At']) : '', imageId: String(s['Image Id']) };
+  });
+  return out;
+}
+function _mySigCurrent(username) {
+  var rows = _sigRead(_mySigSheet(), MYSIG_HEADERS);
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (rows[i]['Status'] === 'Current' && _dtrSame(rows[i]['Username'], username)) return _ctEq(String(rows[i]['Seal']), _mySigSeal(rows[i])) ? rows[i] : null;
+  }
+  return null;
+}
+function _sigNeed() { return _dtrRefuse('Add your signature picture first.', { needSignature: true }); }
+/** Put me's signature on record r as role; the one before it (if any) is kept as Replaced. Call it under _withLock. */
+function _sigAdd(r, role, me, mine) {
+  var sh = _sigSheet(), no = String(r['DTR No']), all = _sigRead(sh, SIG_HEADERS);
+  all.forEach(function (o) {
+    if (String(o['DTR No']) === no && String(o['Role']) === role && (o['Status'] === SIG_ST.ok || o['Status'] === SIG_ST.changed)) _sigSet(o, SIG_ST.old, 'signed again');
+  });
+  var used = {}; all.forEach(function (o) { used[String(o['Ref'])] = 1; });
+  var ref = _sigRef(); while (used[ref]) ref = _sigRef();
+  var now = _sigNow();
+  var o = { 'Sig No': 'SIG-' + ('0000' + (all.length + 1)).slice(-5), 'DTR No': no, 'Period': String(r['Period']), 'Employee': String(r['Employee'] || ''),
+    'Signer Username': me.username, 'Signer Name': me.name, 'Role': role, 'Signed At': now, 'Content Hash': _sigRecordHash(r), 'Image Id': String(mine['Image Id']),
+    'Statement': SIG_SAYS[role], 'Ref': ref, 'Status': SIG_ST.ok, 'Status Note': '', 'Status At': now };
+  o['Seal'] = _sigSeal(o);
+  sh.appendRow(SIG_HEADERS.map(function (h) { return o[h]; }));
+  return { by: me.name, at: now, ref: ref, state: 'valid', changedAt: '', imageId: o['Image Id'] };
+}
+/** After a save: a signature the record no longer matches is marked Changed; put back exactly as signed, it stands again. */
+function _sigRecheck(r, by) {
+  var mine = _sigIndex()[String(r['DTR No'])], changed = [];
+  if (!mine) return changed;
+  var hash = _sigRecordHash(r);
+  Object.keys(mine).forEach(function (role) {
+    var s = mine[role], same = String(s['Content Hash']) === hash;
+    if (!_ctEq(String(s['Seal']), _sigSeal(s))) return;                              // altered by hand: never re-sealed
+    if (!same) { if (s['Status'] === SIG_ST.ok) _sigSet(s, SIG_ST.changed, 'record changed by ' + by); changed.push(role); }
+    else if (s['Status'] === SIG_ST.changed) _sigSet(s, SIG_ST.ok, 'record put back as signed by ' + by);
+  });
+  return changed;
+}
+
+/** getMySignature — the signed-in person's own picture. Identity from the token only. */
+function handleGetMySignature(params) {
+  try {
+    var me = _dtrUser();
+    if (!me) return _dtrRefuse('Sign in again.');
+    if (!_sigOn()) return { success: true, on: false, has: false };
+    var m = _mySigCurrent(me.username);
+    return m ? { success: true, on: true, has: true, image: String(m['Image']), savedAt: _dtrIso(m['Saved At']) } : { success: true, on: true, has: false };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+/** saveMySignature({image, consent}) — only through Flask, which has cleaned the picture and re-made it as a small PNG. */
+function handleSaveMySignature(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser();
+      if (!me) return _dtrRefuse('Sign in again.');
+      if (!_VIA_SERVER) return _dtrRefuse('Save the signature from the portal.');
+      if (!_sigOn()) return _dtrRefuse('Signatures are switched off.', { off: true });
+      var img = String((params && params.image) || '');
+      if (!/^iVBORw0KGgo[A-Za-z0-9+\/]+=*$/.test(img) || img.length > 45000) return _dtrRefuse('That is not a signature picture.');
+      if (!(params && params.consent)) return _dtrRefuse('Agree to the use of your signature first.');
+      var sh = _mySigSheet(), now = _sigNow();
+      _sigRead(sh, MYSIG_HEADERS).forEach(function (o) {
+        if (o['Status'] !== 'Current' || !_dtrSame(o['Username'], me.username)) return;
+        var good = _ctEq(String(o['Seal']), _mySigSeal(o));
+        o['Status'] = 'Replaced'; if (good) o['Seal'] = _mySigSeal(o);
+        sh.getRange(o.rowIndex, 1, 1, MYSIG_HEADERS.length).setValues([MYSIG_HEADERS.map(function (h) { return o[h]; })]);
+      });
+      var n = { 'Image Id': 'IMG-' + Utilities.getUuid(), 'Username': me.username, 'Image': img, 'Saved At': now, 'Consent At': now, 'Status': 'Current' };
+      n['Seal'] = _mySigSeal(n);
+      sh.appendRow(MYSIG_HEADERS.map(function (h) { return n[h]; }));
+      return { success: true, savedAt: now, message: 'Your signature is saved.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+/** undoDtrSign({dtrNo}) — the employee, within 5 minutes and before HR files it: the record waits for them again. */
+function handleUndoDtrSign(params) {
+  return _withLock(function () {
+    try {
+      var me = _dtrUser(), r = me && _dtrFind(params && params.dtrNo);
+      if (!r || !_dtrSame(r['Username'], me.username)) return _dtrRefuse('This is not your daily time record.');
+      if (String(r['Status']) !== DTR_ST.ok) return _dtrRefuse(String(r['Status']) === DTR_ST.filed ? 'HR has already filed it with the director. Ask HR to correct it.' : 'There is nothing to undo.');
+      var s = (_sigIndex()[String(r['DTR No'])] || {}).employee;
+      if (!s || new Date().getTime() - new Date(s['Signed At']).getTime() > SIG_UNDO_MS) return _dtrRefuse('It can be undone for 5 minutes only. Ask HR to correct it.');
+      _sigSet(s, SIG_ST.undone, 'undone by ' + me.name);
+      var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+      obj['Status'] = DTR_ST.sent; obj['Employee Answer'] = ''; obj['Answered At'] = ''; obj['Updated By'] = me.name; obj['Updated At'] = _dtrNow();
+      _dtrPut(r.rowIndex, obj);
+      _dtrLog(String(r['DTR No']), 'signature undone by the employee', me.name, String(s['Ref']), DTR_ST.ok, DTR_ST.sent);
+      return { success: true, status: DTR_ST.sent, message: 'Undone. The record is waiting for you again.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+/** resignDtr({dtrNo, as: 'employee'|'prepared'}) — sign again a record that changed after the signature. The record's status stays. */
+function handleResignDtr(params) {
+  return _withLock(function () {
+    try {
+      if (!_sigOn()) return _dtrRefuse('Signatures are switched off.', { off: true });
+      var me = _dtrUser(), as = String((params && params.as) || 'employee'), r = me && _dtrFind(params && params.dtrNo);
+      if (!r) return _dtrRefuse(me ? 'That daily time record was not found.' : 'Sign in again.');
+      if (as === 'prepared' ? _DTR_EDIT.indexOf(me.role) < 0 : !_dtrSame(r['Username'], me.username)) return _dtrRefuse(as === 'prepared' ? 'Only HR or the director signs as Prepared by.' : 'This is not your daily time record.');
+      var st = String(r['Status']);
+      if (st === DTR_ST.draft || st === DTR_ST.fix) return _dtrRefuse('It is signed when it is sent.');
+      var s = (_sigIndex()[String(r['DTR No'])] || {})[as === 'prepared' ? 'prepared' : 'employee'];
+      if (!s || _sigState(s, _sigRecordHash(r)) === 'valid') return _dtrRefuse('This record does not need a new signature.');
+      var mine = _mySigCurrent(me.username);
+      if (!mine) return _sigNeed();
+      var made = _sigAdd(r, as === 'prepared' ? 'prepared' : 'employee', me, mine);
+      if (as === 'prepared' && String(r['Prepared By']) !== me.name) {
+        var obj = {}; DTR_HEADERS.forEach(function (h) { obj[h] = r[h]; });
+        obj['Prepared By'] = me.name; obj['Updated By'] = me.name; obj['Updated At'] = _dtrNow();
+        _dtrPut(r.rowIndex, obj);
+      }
+      _dtrLog(String(r['DTR No']), as === 'prepared' ? 'signed again as prepared by' : 'signed again by the employee', me.name, made.ref, st, st);
+      return { success: true, signed: made, message: 'Signed again.' };
+    } catch (e) { return { success: false, message: e.message }; }
+  });
+}
+/** verifyDtrSign({ref}) — hr, director, admin, management: what the code printed on a PDF stands for. */
+function handleVerifyDtrSign(params) {
+  try {
+    var me = _dtrUser();
+    if (!me || _DTR_VIEW.indexOf(me.role) < 0) return _dtrRefuse('Only HR, admin, management and the director can check a signature.');
+    var want = String((params && params.ref) || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (want.length !== 8) return _dtrRefuse('Type the 8-character Ref printed under the signature.');
+    var s = _sigRead(_sigSheet(), SIG_HEADERS).filter(function (o) { return String(o['Ref']).replace(/-/g, '') === want; })[0];
+    if (!s) return { success: true, found: false, message: 'No signature has this Ref.' };
+    var r = _dtrFind(s['DTR No']), st = r ? _sigState(s, _sigRecordHash(r)) : 'changed';
+    if (st !== 'broken' && s['Status'] === SIG_ST.undone) st = 'withdrawn';
+    else if (st !== 'broken' && s['Status'] === SIG_ST.old) st = 'replaced';
+    return { success: true, found: true, state: st, ref: String(s['Ref']), dtrNo: String(s['DTR No']), period: String(s['Period']), employee: String(s['Employee']),
+             by: String(s['Signer Name']), role: String(s['Role']), at: _dtrIso(s['Signed At']), statement: String(s['Statement']), statusAt: _dtrIso(s['Status At']) };
+  } catch (e) { return { success: false, message: e.message }; }
+}
+/* ═══ end A437 ═══════════════════════════════════════════════════════════════════════════════════════ */
 
 
 function handleGetPayrollEmployees() {

@@ -217,9 +217,18 @@ function dtrDateLabel(ymd) {
   return { weekday: DTR_DOW[dtrDow(ymd)], date: p.d + ' ' + DTR_MONTHS[p.m - 1] + ' ' + p.y };
 }
 
+/** A437 — what a signature is tied to: one text of only what the record prints (a rest day prints nothing but the
+    date). Where a day came from (src, tap) and the position are left out: they never break a signature. */
+function dtrContentKey(period, employee, days) {
+  return ['DTR', String(period || ''), String(employee || '')].concat((days || []).map(function (d) {
+    if (d.type === 'rest') return [d.date, 'rest'].join('|');
+    return [d.date, d.type, d.in1 || '', d.out1 || '', d.in2 || '', d.out2 || '', dtrHoursText(d.hours), d.late ? 'late' : '', String(d.remark || '').replace(/[|\n]/g, ' ')].join('|');
+  })).join('\n');
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { DTR_TYPES: DTR_TYPES, DTR_STD: DTR_STD, dtrPeriodRange: dtrPeriodRange, dtrDays: dtrDays, dtrPeriodOf: dtrPeriodOf,
     dtrMin: dtrMin, dtrFmt: dtrFmt, dtrTidy: dtrTidy, dtrDayHours: dtrDayHours, dtrNormDay: dtrNormDay, dtrWorkDays: dtrWorkDays,
     dtrPrefill: dtrPrefill, dtrTapDay: dtrTapDay, dtrTotals: dtrTotals, dtrHoursText: dtrHoursText, dtrLabels: dtrLabels, dtrPersonName: dtrPersonName,
-    dtrDateLabel: dtrDateLabel, dtrDow: dtrDow };
+    dtrDateLabel: dtrDateLabel, dtrDow: dtrDow, dtrContentKey: dtrContentKey };
 }
