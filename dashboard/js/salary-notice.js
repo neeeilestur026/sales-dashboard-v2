@@ -275,7 +275,7 @@
       if (who && n.note) form += '<p class="snx-note"><b>Note</b>' + esc(n.note) + '</p>';
       if (st === 'With HR' && who === 'hr') { b.push(btn('return', 'Return to director')); ok = btn('sign', 'Sign and forward', 'hx-ask-ok'); }
       if (st === 'Question' && sign) { if (who === 'hr') b.push(btn('return', 'Return to director')); ok = btn('reply', 'Answer ' + f, 'hx-ask-ok'); }
-      if (st === 'With employee' && !who) { b.push(btn('ask', 'Ask a question')); ok = btn('acknowledge', 'Sign to acknowledge', 'hx-ask-ok'); }
+      if (st === 'With employee' && !who) { b.push(btn('ask', 'Ask a question')); ok = btn('acknowledge', 'Sign to acknowledge', 'hx-ask-ok'); extra = extra || '<p class="snx-next">After you sign, HR keeps this notice and it leaves your portal. Ask HR if you need a copy.</p>'; }
       if (st === 'With employee' && sign && (!n.hasLogin || !n.undoMs)) b.push(btn('paper', 'Signed on paper'));
       if (st === 'With HR' && who === 'director') b.push(btn('recall', 'Take it back'));
       if (who === 'director' && ['With HR', 'With employee', 'Question'].indexOf(st) >= 0) b.unshift(btn('cancel', 'Cancel notice', 'hx-ask-no snx-quiet'));

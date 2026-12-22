@@ -1,4 +1,5 @@
 /* A440 — the Salary Adjustment Notice and the salary by cutoff: Code.gs, run for real on the gasload-code stub. */
+const vm = require('vm');
 const { makeCtx, seedSession } = require('./gasload-code');
 
 let FAIL = 0, N = 0;
@@ -169,6 +170,19 @@ eq('an amount changed by hand in the sheet breaks both signatures', Object.value
 row[8] = was;
 change(ctx, MAE, { lastName: 'CRUZ-DIAZ' });
 eq('a new surname: the history follows, the signed notice keeps the old name and its signatures', [get(ctx, { action: 'getPayrollRateHistory', token: 't-dir', employee: 'CRUZ-DIAZ, MAE' }).data.length, mine(ctx, 't-mae')[0].employee, mine(ctx, 't-mae')[0].sig.issued.state, at(emp(ctx, 'CRUZ-DIAZ, MAE'), 'dailyRate', THIS)], [3, MAE, 'valid', 620]);
+
+sec('4b · A441: signed, it leaves her portal');
+const H = S['Salary Notices'][0], c = k => H.indexOf(k), mr = S['Salary Notices'].find(x => String(x[c('Notice No')]) === no), at0 = mr[c('Answered At')];
+eq('while it can be undone she still has it', mine(ctx, 't-mae').length, 1);
+mr[c('Answered At')] = new Date(Date.now() - 6 * 60000).toISOString();
+eq('after 5 minutes it is gone from her list', mine(ctx, 't-mae').length, 0);
+r = viaFlask(ctx, { action: 'getSalaryNoticeForPdf', token: 't-mae', no });
+eq('  the PDF too, and she is told who has it', [r.success, r.message, r.data], [false, 'HR keeps your signed salary notice. Ask HR for a copy.', undefined]);
+eq('  and no step on it', ['undo', 'ask', 'acknowledge'].map(a => move(ctx, 't-mae', no, a, 'x').success), [false, false, false]);
+eq('HR and the director keep it, signatures and PDF', ['t-hr', 't-dir'].map(t => [list(ctx, t).data.some(x => x.no === no && x.sig.received.state === 'valid'), viaFlask(ctx, { action: 'getSalaryNoticeForPdf', token: t, no }).success]), [[true, true], [true, true]]);
+ok('someone else learns nothing from the message', /not your salary notice/.test(viaFlask(ctx, { action: 'getSalaryNoticeForPdf', token: 't-tino', no }).message));
+vm.runInContext('SN_HIDE_SIGNED = false', ctx); eq('one switch brings it back', mine(ctx, 't-mae').length, 1); vm.runInContext('SN_HIDE_SIGNED = true', ctx);
+mr[c('Answered At')] = at0;
 
 sec('5 · HR\'s own notice, and someone without a login');
 r = change(ctx, ANA, { dailyRate: 750, effectiveCutoff: NEXT });

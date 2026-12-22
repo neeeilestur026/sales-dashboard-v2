@@ -47,6 +47,8 @@ eq('a question waits for the one who signed', [st({ status: 'Question' }, 'hr'),
 eq('returned waits for the director', [st({ status: 'Returned to director' }, 'director'), st({ status: 'Returned to director' }, 'hr')], ['now HR returned it', 'on Returned to the director']);
 eq('done', [st({ status: 'Acknowledged', answeredAt: sig.at }, 'hr'), st({ status: 'Acknowledged', answeredAt: sig.at, how: 'paper' }, 'hr')], ['ok Acknowledged Jan 5', 'ok Signed on paper Jan 5']);
 
+ok('A441: the employee is told before signing that HR keeps it, and no text promises it stays', /After you sign, HR keeps this notice and it leaves your portal/.test(read('js/salary-notice.js')) && /HR keeps the signed copy/.test(read('js/salary-notice-card.js')) && !/stays under My payslips/.test(read('js/salary-notice-card.js')));
+
 sec('3 · the salary of a cutoff, on the payroll page');
 const el = () => ({ innerHTML: '', textContent: '', value: '', style: {}, dataset: {}, classList: { add() {}, remove() {}, contains: () => false }, querySelector: () => null, querySelectorAll: () => [], appendChild() {}, addEventListener() {}, setAttribute() {}, getAttribute: () => null });
 const p = Object.assign({ console, Date, document: { addEventListener() {}, getElementById: () => el(), querySelectorAll: () => [], createElement: el, body: el() }, localStorage: { getItem: () => null, setItem() {} }, location: { origin: 'x' }, window: {} });
