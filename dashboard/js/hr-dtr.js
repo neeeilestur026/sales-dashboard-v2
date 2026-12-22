@@ -6,6 +6,8 @@
  *   • the director — everything, at any stage, until the cutoff's payroll is approved; a save on a filed record
  *     updates that employee's payroll hours too (Code.gs does it).
  *   • admin and management — read every record and its PDF.
+ * A437 — with signatures on, sending a record puts the sender's signature under Prepared by, a record changed after it
+ * was signed asks each signer again, and the four roles can check the Ref printed on a PDF.
  * The hours are counted by dtr-model.js on the page and by its verbatim copy in Code.gs on the server. Nothing here
  * decides who may do what — the server does; the page only hides what would be refused.
  */
@@ -70,12 +72,23 @@ function dtrStatusChip(st) {
   const k = { 'Draft': 'draft', 'With employee': 'sent', 'Confirmed': 'ok', 'Correction asked': 'fix', 'Filed': 'filed' }[st] || 'draft';
   return `<span class="dtr-chip ${k}">${dtrE(st)}</span>`;
 }
+/* A437 — a signature that still stands, one that does not, or none. Only once the record has left HR. */
+function dtrSigOf(d, role) { return (dtrRes && dtrRes.signOn && d.sig && d.sig[role]) || null; }
+function dtrSentOut(d) { return d.status !== 'Draft' && d.status !== 'Correction asked'; }
+function dtrNeedsHr(d) { const s = dtrSigOf(d, 'prepared'); return !!s && s.state !== 'valid' && dtrSentOut(d) && dtrRes.canEdit; }
+function dtrSigNote(d) {
+  if (!dtrSentOut(d)) return '';
+  const e = dtrSigOf(d, 'employee'), p = dtrSigOf(d, 'prepared'), w = [];
+  if (e && e.state !== 'valid') w.push(dtrName(d.employee).split(' ')[0]);
+  if (p && p.state !== 'valid') w.push(String(p.by).split(' ')[0]);
+  return w.length ? `<span class="dtr-again">Changed after signing. Waiting for ${dtrE(w.join(' and '))} to sign again.</span>` : '';
+}
 function dtrLastStep(d) {
-  const first = dtrName(d.employee).split(' ')[0];
+  const first = dtrName(d.employee).split(' ')[0], es = dtrSigOf(d, 'employee');
   switch (d.status) {
     case 'Draft': return `Prepared by ${dtrE(d.preparedBy)}${d.updatedAt ? ', ' + dtrDay(d.updatedAt) : ''}`;
     case 'With employee': return `Sent ${dtrDay(d.sentAt)} · waiting for ${dtrE(first)}`;
-    case 'Confirmed': return `${dtrE(first)} confirmed ${dtrDay(d.answeredAt)}`;
+    case 'Confirmed': return `${dtrE(first)} ${es ? 'signed' : 'confirmed'} ${dtrDay(es ? es.at : d.answeredAt)}`;
     case 'Correction asked': return `${dtrE(first)} asked: “${dtrE(d.employeeNote)}”`;
     case 'Filed': return `Filed by ${dtrE(d.filedBy)}, ${dtrDay(d.filedAt)}`;
     default: return '';
@@ -97,6 +110,8 @@ function dtrDraw() {
     (canEdit && missing ? `<button type="button" class="dtr-btn pri" data-a="start">Start ${missing === r.eligible.length ? 'this cutoff\'s records' : 'the missing ' + missing}</button>` : '') +
     (canEdit && ok.length ? `<button type="button" class="dtr-btn pri" data-a="fileall">File ${ok.length} confirmed with the director</button>` : '') +
     (r.data.length ? '<button type="button" class="dtr-btn" data-a="pdfall">Download all PDFs</button>' : '') +
+    (r.signOn ? '<button type="button" class="dtr-btn quiet" data-a="sigcheck">Check a signature</button>' : '') +
+    (r.signOn && r.canEdit ? '<button type="button" class="dtr-btn quiet" data-a="mysig">Your signature</button>' : '') +
     (r.canEdit ? '<button type="button" class="dtr-btn quiet" data-a="settings">Positions &amp; work days</button>' : '');
   const note = document.getElementById('dtrNote');
   note.hidden = !r.locked;
@@ -107,9 +122,10 @@ function dtrDraw() {
       const acts = [`<button type="button" class="dtr-link" data-a="open" data-no="${dtrE(d.dtrNo)}">${dtrMayChange(d) ? 'Edit' : 'Details'}</button>`,
         `<button type="button" class="dtr-link" data-a="pdf" data-no="${dtrE(d.dtrNo)}">PDF</button>`];
       if (canEdit && (d.status === 'Draft' || d.status === 'Correction asked')) acts.push(`<button type="button" class="dtr-link strong" data-a="send" data-no="${dtrE(d.dtrNo)}">Send to ${dtrE(dtrName(d.employee).split(' ')[0])}</button>`);
+      if (dtrNeedsHr(d)) acts.push(`<button type="button" class="dtr-link strong" data-a="resign" data-no="${dtrE(d.dtrNo)}">Sign again</button>`);
       if (canEdit && d.status === 'Confirmed') acts.push(`<button type="button" class="dtr-link strong" data-a="file" data-no="${dtrE(d.dtrNo)}">File</button>`);
       return `<tr><td><b>${dtrE(dtrName(d.employee))}</b><span class="dtr-sub">${dtrE(d.position || 'Position not set')}</span></td><td>${dtrStatusChip(d.status)}</td>` +
-        `<td class="num">${d.daysPresent}</td><td class="num">${dtrHoursText(d.totalHours)}</td><td class="dtr-last">${dtrLastStep(d)}</td><td class="dtr-row-acts">${acts.join('')}</td></tr>`;
+        `<td class="num">${d.daysPresent}</td><td class="num">${dtrHoursText(d.totalHours)}</td><td class="dtr-last">${dtrLastStep(d)}${dtrSigNote(d)}</td><td class="dtr-row-acts">${acts.join('')}</td></tr>`;
     }).join('') + '</tbody></table>' : '<p class="dtr-quiet">No active hourly employee with a login was found in payroll.</p>';
 }
 
@@ -123,6 +139,7 @@ function dtrEditor(rec) {
     (rec.status === 'Correction asked' && rec.employeeNote ? `<p class="dtr-ask">${dtrE(dtrName(rec.employee).split(' ')[0])} asked: “${dtrE(rec.employeeNote)}”</p>` : '');
   const rows = dtrOpen.days.map((d, i) => dtrDayRow(d, i, may)).join('');
   box.innerHTML = head + `<div class="dtr-days" role="table" aria-label="Days of the cutoff"><div class="dtr-day dtr-day-h" role="row"><span>Date</span><span>Day</span><span>Morning in</span><span>out</span><span>Afternoon in</span><span>out</span><span class="num">Hours</span><span>Remarks</span></div>${rows}</div>` +
+    dtrSigLines(rec) +
     `<footer class="dtr-ed-foot"><p class="dtr-tot" id="dtrTot" aria-live="polite"></p><div class="dtr-ed-acts">` +
     `<button type="button" class="dtr-btn quiet" data-a="close">Close</button>` +
     `<button type="button" class="dtr-btn" data-a="pdf" data-no="${dtrE(rec.dtrNo)}">PDF</button>` +
@@ -136,6 +153,20 @@ function dtrEditor(rec) {
   dtrTotals_();
   box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
+/** A437 — who signed, when, and the Ref printed on the PDF. */
+function dtrSigLines(rec) {
+  if (!dtrSentOut(rec)) return '';
+  const line = (role, word) => {
+    const s = dtrSigOf(rec, role);
+    if (!s) return '';
+    const st = s.state === 'valid' ? `signed ${dtrE(dtrSignAt(s.at))} · Ref ${dtrE(s.ref)}` : s.state === 'changed' ? 'changed after signing, waiting for a new signature' : 'the signature was altered outside the portal';
+    return `<li><span>${word}</span><b>${dtrE(s.by)}</b> ${st}</li>`;
+  };
+  const html = line('employee', 'Employee') + line('prepared', 'Prepared by');
+  return html ? `<ul class="dtr-sigs" aria-label="Signatures">${html}</ul>` : '';
+}
+/** What the record prints, as the server will store it: the same text the signatures are tied to. */
+function dtrPrints(days) { return dtrContentKey(dtrOpen.period, dtrOpen.employee, days.map(d => dtrNormDay(d))); }
 function dtrDayRow(d, i, may) {
   const dl = dtrDateLabel(d.date), dis = may ? '' : ' disabled', timed = d.type === 'work' || d.type === 'holiday';
   const seg = Object.keys(DTR_TYPE_LABEL).map(t => `<button type="button" class="dtr-seg${d.type === t ? ' on' : ''}" data-a="type" data-i="${i}" data-t="${t}" aria-pressed="${d.type === t}"${dis}>${DTR_TYPE_LABEL[t]}</button>`).join('');
@@ -203,18 +234,33 @@ async function dtrRefreshTaps() {
     await dtrLoad();
   } catch (e) { dtrToast(e.message, 'error'); } finally { dtrBusy = false; }
 }
+/** A437 — send a record. The first time, the sender adds their signature picture, then sends from the same window. */
+async function dtrSendOne(rec) {
+  const r = await apiSendDtr(rec.dtrNo);
+  if (!r || !r.needSignature || typeof dtrSignOpen !== 'function') return r;
+  const first = dtrName(rec.employee).split(' ')[0];
+  return dtrSignOpen({ title: `Send to ${first}`, sum: `${dtrName(rec.employee)} · ${dtrLabels(rec.period).short}`, statement: 'Your signature goes under Prepared by on this record.', ok: 'Sign and send', act: () => apiSendDtr(rec.dtrNo) });
+}
 async function dtrSave(andSend) {
   if (!dtrOpen || dtrBusy) return;
   const t = dtrTotals(dtrOpen.days);
   if (andSend && t.problems.length) { dtrToast('Fix the ' + t.problems.length + ' day(s) marked in red first.', 'warn'); return; }
+  const was = dtrRes && dtrRes.data.find(d => d.dtrNo === dtrOpen.dtrNo);
+  if (was && dtrSentOut(was)) {                                 // A437 — a signed record: say what a change does first
+    const who = ['employee', 'prepared'].map(k => dtrSigOf(was, k)).filter(s => s && s.state === 'valid').map(s => String(s.by).split(' ')[0]).filter((x, i, a) => a.indexOf(x) === i);
+    if (who.length && dtrPrints(dtrOpen.days) !== dtrPrints(was.days) &&
+      !(await hxConfirm(`Saving this change takes the signature${who.length > 1 ? 's' : ''} of ${who.join(' and ')} off the record. ${who.join(' and ')} ${who.length > 1 ? 'are' : 'is'} asked to sign again.`, { title: 'This record is signed', ok: 'Save the change', cancel: 'Go back' }))) return;
+    if (!dtrOpen || dtrBusy) return;
+  }
   dtrBusy = true;
   const pos = (document.getElementById('dtrPos') || {}).value;
   try {
     const r = await apiSaveDtr(dtrOpen.dtrNo, dtrOpen.days, pos);
     if (!r || !r.success) throw new Error((r && r.message) || 'Not saved.');
     if (andSend) {
-      const s = await apiSendDtr(dtrOpen.dtrNo);
-      if (!s || !s.success) throw new Error((s && s.message) || 'Saved, but not sent.');
+      const s = await dtrSendOne(dtrOpen);
+      if (!s) { dtrToast('Saved, not sent yet.', 'warn'); await dtrLoad(); return; }
+      if (!s.success) throw new Error(s.message || 'Saved, but not sent.');
       dtrToast(s.message);
       dtrClose();
     } else dtrToast(r.message || 'Saved.');
@@ -232,6 +278,8 @@ function dtrSettings() {
       `<span class="dtr-segs" role="group" aria-label="Work days">${chips(e.workDays)}</span></div>`).join('')}</div>` +
     (dir ? `<div class="dtr-sign"><label><span>Checked by</span><input id="dtrChecked" type="text" maxlength="60" value="${dtrE(r.signOffs.checkedBy)}"></label>` +
       `<label><span>Approved by</span><input id="dtrApproved" type="text" maxlength="60" value="${dtrE(r.signOffs.approvedBy)}"></label></div>` : '') +
+    (dir && r.signOn !== undefined ? `<div class="dtr-sigset"><div><b id="dtrSigL">Signatures</b><p class="dtr-sub">On: employees sign their record with their own signature, and whoever sends it signs as Prepared by. Records already confirmed stay as they are.</p></div>` +
+      `<span class="dtr-segs" role="group" aria-labelledby="dtrSigL">${['on', 'off'].map(v => `<button type="button" class="dtr-seg${(v === 'on') === r.signOn ? ' on' : ''}" data-a="sigset" data-v="${v}" aria-pressed="${(v === 'on') === r.signOn}">${v === 'on' ? 'On' : 'Off'}</button>`).join('')}</span></div>` : '') +
     `<footer class="dtr-ed-foot"><span></span><div class="dtr-ed-acts"><button type="button" class="dtr-btn quiet" data-a="setclose">Close</button><button type="button" class="dtr-btn pri" data-a="setsave">Save</button></div></footer>`;
   box.hidden = false;
   box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
@@ -244,6 +292,8 @@ async function dtrSettingsSave() {
   }));
   const p = { rows };
   if (dtrSess.role === 'director') { p.checkedBy = document.getElementById('dtrChecked').value; p.approvedBy = document.getElementById('dtrApproved').value; }
+  const sw = box.querySelector('[data-a="sigset"].on');           // A437 — sent only when the director changed it
+  if (sw && (sw.getAttribute('data-v') === 'on') !== dtrRes.signOn) p.sign = sw.getAttribute('data-v');
   const r = await apiSaveDtrSettings(p).catch(e => ({ success: false, message: e.message }));
   if (!r || !r.success) { dtrToast((r && r.message) || 'Not saved.', 'error'); return; }
   dtrToast('Saved.');
@@ -259,6 +309,14 @@ async function dtrClick(ev) {
   const rec = no && dtrRes ? dtrRes.data.find(d => d.dtrNo === no) : null;
   if (a === 'type') { dtrSetType(+b.getAttribute('data-i'), b.getAttribute('data-t')); return; }
   if (a === 'wd') { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); return; }
+  if (a === 'sigset') { b.parentNode.querySelectorAll('.dtr-seg').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); return; }
+  if (a === 'mysig') { dtrSignOpen({ manage: true }); return; }
+  if (a === 'sigcheck') { dtrSignCheck(); return; }
+  if (a === 'resign' && rec) {
+    const r = await dtrSignOpen({ title: 'Sign it again', sum: `${dtrName(rec.employee)} · ${dtrLabels(rec.period).short} · ${rec.daysPresent} days · ${dtrHoursText(rec.totalHours)} hours`, statement: 'Your signature goes under Prepared by on this record.', ok: 'Sign again', act: () => apiResignDtr(no, 'prepared') });
+    if (r) { dtrToast(r.message || 'Signed again.'); dtrLoad(); }
+    return;
+  }
   if (a === 'open' && rec) { dtrEditor(rec); return; }
   if (a === 'close') { dtrClose(); return; }
   if (a === 'save') { dtrSave(false); return; }
@@ -274,7 +332,7 @@ async function dtrClick(ev) {
   try {
     let r;
     if (a === 'start') r = await apiStartDtrs(dtrPer);
-    else if (a === 'send' && rec) r = await apiSendDtr(no);
+    else if (a === 'send' && rec) { r = await dtrSendOne(rec); if (!r) return; }
     else if (a === 'file' && rec) r = await apiFileDtrs([no]);
     else if (a === 'fileall') r = await apiFileDtrs(dtrRes.data.filter(d => d.status === 'Confirmed').map(d => d.dtrNo));
     else return;

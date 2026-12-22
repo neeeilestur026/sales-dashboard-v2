@@ -3,7 +3,9 @@
  * theme.js loads this (with dtr-model.js and css/dtr-card.css) only on the signed-in person's own home, for the
  * roles that have a DTR or read them. It draws one card under the bulletin board:
  *   • an hourly employee whose record is waiting for them — the cutoff, days and hours, the remarks, View PDF,
- *     Confirm (a 6 s Undo before it is sent) and Ask HR to correct (with a note). Who they are comes from their
+ *     Confirm (a 6 s Undo before it is sent) and Ask HR to correct (with a note). A437 — with signatures on, Confirm
+ *     is Sign and confirm (js/dtr-sign.js), undone on the server for 5 minutes, and a record changed after it was
+ *     signed asks for a new signature. Who they are comes from their
  *     sign-in on the server; the card only shows what getMyDtrs returns for them.
  *   • HR, admin, management and the director — one line on the latest cutoff ("3 filed · 2 confirmed …") with Open.
  *   • A435 — HR and the director also get today's time in line ("Today: 5 of 6 in · 1 late") with Open.
@@ -22,7 +24,23 @@
   function toast(m, tone) { if (typeof hxToast === 'function') hxToast(m, { tone: tone || 'ok' }); }
   function unknown(r) { return r && !r.success && /Unknown|not a valid|no such/i.test(String(r.message || '')); }
 
-  function mineHtml(d) {
+  /* A437 — a record that changed after its owner signed it, and one just signed */
+  function againHtml(d) {
+    var l = esc(dtrLabels(d.period).short), at = d.sig.employee.changedAt ? dtrSignAt(d.sig.employee.changedAt).split(',')[0] : '';
+    return '<div class="dtrc-line" data-again="' + esc(d.dtrNo) + '"><p><b>Sign your daily time record again</b><br>' + l + ' was changed' + (at ? ' on ' + esc(at) : '') + ' after you signed it. It is now ' +
+      d.daysPresent + ' days · ' + esc(dtrHoursText(d.totalHours)) + ' hours. Check it first.</p><div class="dtrc-acts"><button type="button" class="dtrc-btn" data-dc="pdf" data-no="' + esc(d.dtrNo) + '">View PDF</button>' +
+      '<button type="button" class="dtrc-btn pri" data-dc="again" data-no="' + esc(d.dtrNo) + '">Sign again</button></div></div>';
+  }
+  function signedHtml(d, sig, image, undo) {
+    var s = typeof getSession === 'function' ? getSession() : null;
+    return '<h2 id="dtrcH" class="dtrc-sr">Your daily time record</h2><div class="dtrc-signed">' + (image ? dtrSignStrip(image, s && s.name) : '') +
+      '<p role="status"><b>Signed ' + esc(dtrSignAt(sig.at)) + '</b>' + esc(dtrLabels(d.period).short) + '. ' + (d.status === 'Filed' ? 'Filed with the director.' : 'HR files it with the director.') + '</p>' +
+      '<div class="dtrc-acts">' + (undo ? '<button type="button" class="dtrc-btn quiet" data-dc="undo" data-no="' + esc(d.dtrNo) + '">Undo</button>' : '') +
+      '<button type="button" class="dtrc-btn" data-dc="pdf" data-no="' + esc(d.dtrNo) + '">View PDF</button></div></div>';
+  }
+  function sumOf(d) { return dtrLabels(d.period).short + ' · ' + d.daysPresent + ' days · ' + dtrHoursText(d.totalHours) + ' hours'; }
+
+  function mineHtml(d, signOn) {
     var l = dtrLabels(d.period).short, rem = (d.days || []).filter(function (x) { return x.remark || x.late; });
     var remHtml = rem.length ? '<ul class="dtrc-rem">' + rem.slice(0, 4).map(function (x) {
       var dl = dtrDateLabel(x.date);
@@ -30,10 +48,10 @@
     }).join('') + (rem.length > 4 ? '<li class="dtrc-more">' + (rem.length - 4) + ' more on the record</li>' : '') + '</ul>' : '';
     return '<header class="dtrc-head"><h2 id="dtrcH">Your daily time record</h2><span class="dtrc-per">' + esc(l) + '</span></header>' +
       '<p class="dtrc-fig"><b>' + d.daysPresent + '</b> days · <b>' + esc(dtrHoursText(d.totalHours)) + '</b> hours</p>' + remHtml +
-      '<p class="dtrc-ask-q">Check it, then confirm. If something is wrong, ask HR to correct it.</p>' +
+      '<p class="dtrc-ask-q">Check it, then ' + (signOn ? 'sign' : 'confirm') + '. If something is wrong, ask HR to correct it.</p>' +
       '<div class="dtrc-acts"><button type="button" class="dtrc-btn" data-dc="pdf">View PDF</button>' +
       '<button type="button" class="dtrc-btn quiet" data-dc="ask">Ask HR to correct</button>' +
-      '<button type="button" class="dtrc-btn pri" data-dc="ok">Confirm</button></div>' +
+      '<button type="button" class="dtrc-btn pri" data-dc="' + (signOn ? 'sign">Sign and confirm' : 'ok">Confirm') + '</button></div>' +
       '<div class="dtrc-note" hidden><label for="dtrcNote">What should HR correct?</label><textarea id="dtrcNote" rows="2" maxlength="500" placeholder="e.g. Dec 5 I was on leave"></textarea>' +
       '<div class="dtrc-acts"><button type="button" class="dtrc-btn quiet" data-dc="cancel">Cancel</button><button type="button" class="dtrc-btn pri" data-dc="send">Send to HR</button></div></div>';
   }
@@ -62,13 +80,19 @@
     place();
     setTimeout(place, 1500);   // the bulletin may mount after this card; stay under it
 
-    var waiting = null, parts = [];
+    var waiting = null, signed = null, signOn = false, mineList = [], parts = [];
     var cur = dtrPeriodOf(today()), prevR = dtrPeriodRange(cur), prev = dtrPeriodOf(new Date(new Date(prevR.from + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10));
     var jobs = [];
     if (mine) jobs.push(apiGetMyDtrs().then(function (r) {
       if (!r || !r.success || r.off) return;
       var list = r.data || [];
+      signOn = !!r.signOn && typeof dtrSignOpen === 'function'; mineList = list;           // A437
       waiting = list.filter(function (d) { return d.status === 'With employee'; })[0] || null;
+      if (signOn) {
+        list.filter(function (d) { return d.mustResign; }).forEach(function (d) { parts.push(againHtml(d)); });
+        signed = waiting ? null : list.filter(function (d) { return d.status === 'Confirmed' && d.sig && d.sig.employee && d.sig.employee.state === 'valid'; })[0] || null;
+        if (signed) return;                                     // the newest thing to say is "Signed"
+      }
       if (!waiting) {
         var fix = list.filter(function (d) { return d.status === 'Correction asked'; })[0];
         var filed = list.filter(function (d) { return d.status === 'Filed' && d.filedAt && Date.now() - new Date(d.filedAt).getTime() < 15 * 86400000; })[0];
@@ -98,20 +122,52 @@
 
     Promise.all(jobs).then(function () {
       if (taps) parts.unshift(taps);
-      if (!waiting && !parts.length) return;
-      sec.innerHTML = (waiting ? '<div class="dtrc-mine">' + mineHtml(waiting) + '</div>' : '<h2 id="dtrcH" class="dtrc-sr">Daily time records</h2>') + parts.join('');
+      if (!waiting && !signed && !parts.length) return;
+      sec.innerHTML = (waiting ? '<div class="dtrc-mine">' + mineHtml(waiting, signOn) + '</div>' : signed ? '<div class="dtrc-mine">' + signedHtml(signed, signed.sig.employee, '', signed.undoMs > 0) + '</div>' : '<h2 id="dtrcH" class="dtrc-sr">Daily time records</h2>') + parts.join('');
       sec.hidden = false;
-      wire(sec, waiting);
+      wire(sec, waiting || signed, mineList);
+      if (signed && signed.undoMs > 0) endUndo(sec, signed.undoMs);
     });
   }
 
-  function wire(sec, rec) {
+  /* A437 — Undo goes away when the server would refuse it */
+  function endUndo(sec, ms) { setTimeout(function () { var u = sec.querySelector('[data-dc="undo"]'); if (u) u.remove(); }, Math.max(0, ms - 2000)); }
+
+  function wire(sec, rec, list) {
     var pending = null;
     sec.addEventListener('click', function (ev) {
       var b = ev.target.closest && ev.target.closest('[data-dc]');
       if (!b || b.disabled) return;
       var a = b.getAttribute('data-dc'), note = sec.querySelector('.dtrc-note'), mine = sec.querySelector('.dtrc-mine') || sec;   // only the person's own part changes; the team line stays
       if (a === 'pdf') { apiOpenDtrPdf({ dtrNo: b.getAttribute('data-no') || (rec && rec.dtrNo) }).then(function (r) { if (!r.success) toast(r.message, 'error'); }); return; }
+      if (a === 'sign') {
+        dtrSignOpen({ title: 'Sign your daily time record', sum: sumOf(rec), ok: 'Sign and confirm', act: function () { return apiAnswerDtr(rec.dtrNo, 'confirm'); } }).then(function (r) {
+          if (!r) return;
+          rec.status = r.status;
+          mine.innerHTML = signedHtml(rec, r.signed, r.image, true);
+          endUndo(sec, r.undoMs);
+          var p = mine.querySelector('[data-dc="pdf"]'); if (p) p.focus({ preventScroll: true });
+        });
+        return;
+      }
+      if (a === 'undo') {
+        b.disabled = true;
+        apiUndoDtrSign(rec.dtrNo).then(function (r) {
+          if (!r || !r.success) throw new Error((r && r.message) || 'It could not be undone.');
+          rec.status = r.status; mine.innerHTML = mineHtml(rec, true); toast(r.message);
+        }).catch(function (e) { b.disabled = false; toast(e.message, 'error'); });
+        return;
+      }
+      if (a === 'again') {
+        var no = b.getAttribute('data-no'), d = (list || []).filter(function (x) { return x.dtrNo === no; })[0], row = b.closest('[data-again]');
+        if (!d) return;
+        dtrSignOpen({ title: 'Sign it again', sum: sumOf(d), ok: 'Sign again', act: function () { return apiResignDtr(no); } }).then(function (r) {
+          if (!r || !row) return;
+          var box = document.createElement('div'); box.innerHTML = signedHtml(d, r.signed, r.image, false);
+          row.replaceWith(box.querySelector('.dtrc-signed'));
+        });
+        return;
+      }
       if (a === 'ask') { note.hidden = false; var t = sec.querySelector('#dtrcNote'); if (t) t.focus(); return; }
       if (a === 'cancel') { note.hidden = true; return; }
       if (a === 'send') {

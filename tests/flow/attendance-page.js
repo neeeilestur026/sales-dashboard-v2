@@ -182,11 +182,11 @@ function card(role, first, o) {
 
   sec('6 · the wiring (by source)');
   const THEME = read('js/theme.js'), HTML = read('hr-dtr.html'), CARD = read('js/attendance.js'), DC = read('js/dtr-card.js'), API = read('js/api.js'), APP = fs.readFileSync(path.join(__dirname, '../../app.py'), 'utf8');
-  ok('theme.js loads the card after the models, on the person\'s own home', /'js\/dtr-model\.js', 'js\/dtr-card\.js', 'js\/attendance-model\.js', 'js\/attendance\.js'/.test(THEME) && /'css\/attendance\.css'/.test(THEME));
+  ok('theme.js loads the card after the models, on the person\'s own home', /'js\/dtr-model\.js', 'js\/dtr-sign\.js', 'js\/dtr-card\.js', 'js\/attendance-model\.js', 'js\/attendance\.js'/.test(THEME) && /'css\/attendance\.css'/.test(THEME));
   ok('hr-dtr.html: Records | Time in and out, as tabs, with the board\'s scripts', /role="tablist"/.test(HTML) && /data-v="att"[^>]*>Time in and out</.test(HTML) && /js\/attendance-model\.js[\s\S]*js\/hr-attendance\.js/.test(HTML));
   ok('the card never writes localStorage', !/localStorage\s*\.\s*setItem|localStorage\[/.test(CARD));
   ok('HR and the director get "Today: N of M in" on their home', /s\.role === 'hr' \|\| s\.role === 'director'/.test(DC) && /attSummaryText\(b\.summary, true\)/.test(DC) && /hr-dtr\.html\?view=taps/.test(DC));
-  ok('api.js: the taps are POSTs, the reads never cached', /'timeIn', 'timeOut', 'undoTimeOut', 'attachTapLocation', 'saveAttendanceSettings', 'refreshDtrFromTaps'/.test(API) && /NO_CACHE_READS = \['getMyAttendance', 'getAttendance'/.test(API));
+  ok('api.js: the taps are POSTs, the reads never cached', /'timeIn', 'timeOut', 'undoTimeOut', 'attachTapLocation', 'saveAttendanceSettings', 'refreshDtrFromTaps'/.test(API) && /NO_CACHE_READS = \[[^\]]*'getMyAttendance', 'getAttendance'/.test(API));
   ok('app.py lets only the homes and hr-dtr ask for the location', /_GEO_PAGES = frozenset\(\['\/dashboard\.html', '\/admin\.html', '\/hr-home\.html', '\/leadgen-home\.html', '\/management-home\.html', '\/accounting-home\.html',\s*'\/director-home\.html', '\/hr-dtr\.html'\]\)/.test(APP));
 
   console.log('\n' + (FAIL ? 'FAIL — ' + FAIL + ' of ' + N : 'all ' + N + ' ok'));

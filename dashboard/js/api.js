@@ -163,6 +163,7 @@ const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSale
   'releasePayslips',   // A312
   'markPayrollPaid', 'savePayrollContributionTables',   // A321
   'startDtrs', 'saveDtr', 'sendDtr', 'answerDtr', 'fileDtrs', 'saveDtrSettings',   // A422 — daily time records
+  'undoDtrSign', 'resignDtr',   // A437 — signatures (the picture itself is saved through Flask)
   'timeIn', 'timeOut', 'undoTimeOut', 'attachTapLocation', 'saveAttendanceSettings', 'refreshDtrFromTaps',   // A435 — time in and out
   'save13thMonthImport', 'release13thMonth',   // A425 — the 13th month, imported and released
   'save13thMonthFromPayroll'   // A431 — the finished year's approved payroll becomes the slips
@@ -170,7 +171,7 @@ const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSale
 
 // Read-only actions that must always fetch fresh data (use GET, skip cache).
 // Stale cache caused approved quotations to revert to "Pending" on refresh.
-const NO_CACHE_READS = ['getMyAttendance', 'getAttendance', 'getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
+const NO_CACHE_READS = ['getMySignature', 'verifyDtrSign', 'getMyAttendance', 'getAttendance', 'getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
 
 /**
  * General-purpose fetch wrapper with caching.
@@ -1356,8 +1357,21 @@ function apiSaveDtrSettings(p) {
   const q = { action: 'saveDtrSettings', rows: JSON.stringify((p && p.rows) || []) };
   if (p && p.checkedBy !== undefined) q.checkedBy = p.checkedBy;
   if (p && p.approvedBy !== undefined) q.approvedBy = p.approvedBy;
+  if (p && p.sign !== undefined) q.sign = p.sign;   // A437 — signatures on or off (the director)
   return fetchFromAPI(q, { noCache: true });
 }
+/* A437 — the signature on a daily time record. A person's own picture is cleaned and saved by Flask; signing sends no
+   picture (the server uses the saved one), so a page can only ever sign for the person signed in. */
+function apiGetMySignature() { return fetchFromAPI({ action: 'getMySignature' }, { noCache: true }); }
+function apiUndoDtrSign(dtrNo) { return fetchFromAPI({ action: 'undoDtrSign', dtrNo: dtrNo }, { noCache: true }); }
+function apiResignDtr(dtrNo, as) { return fetchFromAPI({ action: 'resignDtr', dtrNo: dtrNo, as: as || 'employee' }, { noCache: true }); }
+function apiVerifyDtrSign(ref) { return fetchFromAPI({ action: 'verifyDtrSign', ref: ref }, { noCache: true }); }
+async function _signPost(path, body, headers) {
+  const resp = await fetch(path, { method: 'POST', headers: hxAuthHeaders(headers), body: body });
+  return resp.json().catch(() => ({ success: false, message: 'The portal did not answer. Try again.' }));
+}
+function apiCleanSignature(blob) { const f = new FormData(); f.append('picture', blob, 'signature'); return _signPost('/payroll/signature-clean', f); }
+function apiSaveMySignature(image) { return _signPost('/payroll/signature-save', JSON.stringify({ image: image, consent: true }), { 'Content-Type': 'application/json' }); }
 /* A435 — time in and time out. Who taps is the session's person (Code.gs); the time is the server's clock; the page
    sends no time. The place follows the tap (attachTapLocation, within 3 minutes). */
 function apiGetMyAttendance() { return fetchFromAPI({ action: 'getMyAttendance' }, { noCache: true }); }
