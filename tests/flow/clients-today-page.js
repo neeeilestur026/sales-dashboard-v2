@@ -160,7 +160,7 @@ const count = (h, re) => (h.match(re) || []).length;
   ok('  an older FlowAPI sends none: nothing changes', m.srMergeKept(rep, undefined) === 0);
   ok('a Message is a kind of line', m.srNewLine({ type: 'Message' }, 'Ana Reyes', '2027-01-05T01:00:00.000Z').type === 'Message');
   const sr = read('js/sales-report.js');
-  ok('the 4:30 report saves first, so it counts what was added elsewhere', /_srSave\(\)\.then\(r => \{[\s\S]{0,120}\|\| day !== SR_UI\.day\) return;[\s\S]{0,260}_srSave\(\{ submit: true, snapshot: snap \}\)/.test(sr));
+  ok('the 4:30 report saves first, so it counts what was added elsewhere', /Promise\.all\(\[_srSave\(\), late\]\)\.then\(\(\[r\]\) => \{[\s\S]{0,120}\|\| day !== SR_UI\.day\) return;[\s\S]{0,280}_srSave\(\{ submit: true, snapshot: snap \}\)/.test(sr));
   ok('my-daily-report.html?call= / ?client= still opens the call form, filled in', /function srOpenCallFor\(o\)/.test(sr) && /srOpenCallFor\(\{ quotationNo: qno, clientNo: cno \}\)/.test(read('js/my-daily-report.js')));
 
   sec('9 · the styles');

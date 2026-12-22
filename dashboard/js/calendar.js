@@ -482,7 +482,7 @@ function calEntrySheet(v, back) {
       _calE(calDayLabel(v.date, CAL.today) + (v.time ? ', ' + calClock(v.time) : '')) + '</p>' +
     '<p class="cal-more-txt">' + _calE(st.more) + '</p>' +
     '<dl class="shd-facts">' + _calFact('Where', where) + _calFact('Who', calPeople(v)) + _calFact('Purpose', v.purpose) + _calFact('Rep', v.user) +
-      _calFact('Client confirmed', v.confirmedAt ? calDayLabel(String(v.confirmedAt).slice(0, 10), CAL.today) : '') + _calFact('How it went', v.result) + _calFact('Visit no.', v.no) + '</dl>' +
+      _calFact('Client confirmed', v.confirmedAt ? calDayLabel(String(v.confirmedAt).slice(0, 10), CAL.today) : '') + _calFact('How it went', v.result) + _calFact('Visit no.', v.no) + calListFact(v) + '</dl>' +
     (can.move ? '<form class="cal-moveto" data-move><label>Move to <input type="date" class="shd-in" name="moveTo" value="' + _calE(v.date) + '" min="' + _calE(CAL.today) + '" max="' + _calE(CAL.lastDay) +
       '"></label><button type="submit" class="btn btn-secondary">Move</button></form>' : '') +
     '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-close>Close</button>' + acts.join('') + '</div>', back);
@@ -512,6 +512,12 @@ function calEntrySheet(v, back) {
     if (why) return _calToast(why, 'warn');
     shdClose(); calMove(v, day, true);
   });
+}
+/** A439 — the same visit in Clients for today (FlowAPI 214): the day it is on there, as a link. */
+function calListFact(v) {
+  if (!v.onList || !v.listDay || v.state === 'cancelled') return '';
+  const q = [CAL.role === 'sales' ? '' : 'user=' + encodeURIComponent(v.user), v.listDay > CAL.today || v.state === 'done' ? 'day=' + v.listDay : ''].filter(Boolean).join('&');
+  return '<div class="shd-fact"><dt>Clients for today</dt><dd><a class="cal-list" href="clients-today.html' + (q ? '?' + _calE(q) : '') + '">' + _calE(v.listDay < CAL.today && v.state !== 'done' ? 'Waiting since ' + calDayLabel(v.listDay, CAL.today) : 'On the list, ' + calDayLabel(v.listDay, CAL.today).replace(/^(Today|Tomorrow|Yesterday)$/, x => x.toLowerCase())) + '</a></dd></div>';
 }
 /** A short question in the sheet (a reason, a note, a result); on submit, run(text). */
 function calAsk(o, back, run) {

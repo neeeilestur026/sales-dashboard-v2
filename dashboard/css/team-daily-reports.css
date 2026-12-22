@@ -93,3 +93,8 @@ html[data-motion="off"] body.dh .tdr-pane.tdr-enter > .dh-sr:not([hidden]) { ani
   body.dh.tdr.sr-print .tdr-listcol, body.dh.tdr.sr-print .tdr-back, body.dh.tdr.sr-print .tdr-pick { display:none; }
   body.dh.tdr.sr-print .tdr-pane { display:block; overflow:visible; height:auto; }
 }
+
+/* A439 — a rep's Clients for today, under where their report stands */
+body.dh .tdr-ct { display:block; font:400 12.5px/1.35 var(--dh-text); color:var(--dh-ink-2); font-variant-numeric:tabular-nums; }
+body.dh .tdr-ct b { font-weight:600; color:var(--dh-ink); }
+body.dh .tdr-ct.dim { color:var(--dh-ink-3); }

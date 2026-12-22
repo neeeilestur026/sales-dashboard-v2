@@ -122,7 +122,26 @@ async function _srLoad(fresh) {
   (mine.data || []).forEach(r => { if (r && r.date && String(r.user || '').toLowerCase() === SR_UI.me.name.toLowerCase()) SR_UI.saved[r.date] = r; });   // the person's own
   SR_UI.weekEmails = {};
   _srOpenDay(SR_UI.day);
+  _srClientsRead();
 }
+
+/* A439 — Clients for today inside the report (js/clients-today-report.js): one read of the same 42 days, after the report
+   is drawn. Nothing is shown where the list is off, not deployed yet, or this person has none. */
+function _srClientsRead() {
+  if (typeof ctrRead !== 'function') return Promise.resolve();
+  if (!SR_UI.clientsWired) { SR_UI.clientsWired = true; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && SR_UI.clients && Date.now() - SR_UI.clientsAt > 60 * 1000) _srClientsRead(); }); }   // back from Clients for today
+  const who = SR_UI.me.name;
+  return ctrRead({ user: who, from: srAddDays(SR_UI.ix.today, -42) }).then(r => { if (r && who === SR_UI.me.name) { SR_UI.clients = r; SR_UI.clientsOf = who; SR_UI.clientsAt = Date.now(); _srClients(); } });
+}
+function _srClientDay() { return SR_UI.clients && SR_UI.clientsOf === SR_UI.me.name ? ctmReport(SR_UI.clients, SR_UI.me.name, SR_UI.day) : null; }
+function _srClients() {
+  const el = _srId('srClients'); if (!el) return;
+  const saved = SR_UI.saved[SR_UI.day], own = SR_UI.own && !SR_UI.ro, rep = SR_UI.clients && (SR_UI.clients.people || []).some(n => _srSame(n, SR_UI.me.name));
+  const html = typeof ctrHtml === 'function' ? ctrHtml(_srClientDay(), { own, rep, name: SR_UI.me.name, day: SR_UI.day, today: SR_UI.ix.today, sent: saved && saved.submittedAt && saved.snapshot ? saved.snapshot.clients : null }) : '';
+  el.hidden = !html; if (el._html !== html) { el._html = html; el.innerHTML = html; }
+}
+/** The day's numbers with the clients list's, for a save and for the 4:30 report. */
+function _srWithClients(snap) { const c = typeof ctmReportSnap === 'function' ? ctmReportSnap(_srClientDay()) : null; if (c) snap.clients = c; return snap; }
 
 /** Show one day: the saved report, or this computer's copy when a save of it did not go through. */
 function _srOpenDay(day) {
@@ -251,7 +270,7 @@ function _srNums() {
   return { dt, portal: srPortalTiles(ix, me, day, SR_UI.sent, now, subMail, mail), mine: srMineTiles(ix, me, day, st, now, dt),
            fu: srFollowUps(ix, me, day, st), other: srOtherFollowUps(ix, me, day, st), linked: srLinked(st, day) };
 }
-function _srLiveNumbers() { const n = SR_UI.nums || _srNums(); return srSnapshot(n.portal, n.mine, SR_UI.day, SR_UI.state); }
+function _srLiveNumbers() { const n = SR_UI.nums || _srNums(); return _srWithClients(srSnapshot(n.portal, n.mine, SR_UI.day, SR_UI.state)); }
 
 /* ── the page ─────────────────────────────────────────────────────────────────────────────────── */
 
@@ -287,6 +306,8 @@ function _srRenderDay() {
     '<section class="sr-block" aria-labelledby="srNumsH"><h3 id="srNumsH">Today\'s numbers</h3>' +
       '<p class="sr-rowlab ok">The portal fills these</p><div class="sr-tiles" id="srTilesA"></div>' +
       '<p class="sr-rowlab mine">From my log lines</p><div class="sr-tiles" id="srTilesB"></div></section>' +
+
+    '<section class="sr-block sr-ctsec" id="srClients" hidden></section>' +   // A439
 
     (ro ? '<section class="sr-block"><h3>Follow-ups due today <span class="sr-count" id="srFuCount"></span></h3><div id="srFu"></div></section>'
         : '<section class="sr-block sr-two"><div class="sr-col"><h3>Follow-ups due today <span class="sr-count" id="srFuCount"></span></h3><div id="srFu"></div>' +
@@ -325,6 +346,7 @@ function _srRefresh() {
   const n = _srNums();
   SR_UI.nums = n;
   const day = SR_UI.day, saved = SR_UI.saved[day] || {}, st = SR_UI.state;
+  _srClients();
   const dateIn = _srId('srDate');
   if (dateIn && dateIn.value !== day) dateIn.value = day;
   document.querySelectorAll('#srHead [data-daytype]').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-daytype') === n.dt.type)));
@@ -817,9 +839,10 @@ function _srSubmitPm() {
   /* A438 — an ordinary save first: it brings back what Clients for today added while this page was open (perhaps on the
      phone), so the numbers fixed at 4:30 count those calls and visits. A refused save says why and nothing is submitted. */
   const day = SR_UI.day;
-  _srSave().then(r => {
+  const late = SR_UI.clients && Date.now() - SR_UI.clientsAt > 60 * 1000 ? Promise.race([_srClientsRead(), new Promise(go => setTimeout(go, 8000))]) : null;   // A439 — the list as it is now
+  Promise.all([_srSave(), late]).then(([r]) => {
     if (!r || !r.success || day !== SR_UI.day) return;
-    const n = _srNums(), snap = srSnapshot(n.portal, n.mine, day, SR_UI.state);
+    const n = _srNums(), snap = _srWithClients(srSnapshot(n.portal, n.mine, day, SR_UI.state));
     snap.at = _srNowIso();
     return _srSave({ submit: true, snapshot: snap });
   });

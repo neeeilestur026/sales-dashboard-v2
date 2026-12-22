@@ -155,7 +155,7 @@ section('4 · client tax fields and terms (clientTaxOffice)');
 section('5 · version and switches');
 {
   const { ctx } = boot();
-  eq('FLOW_VERSION', ctx.FLOW_VERSION, 213);   // A434 moved it on
+  eq('FLOW_VERSION', ctx.FLOW_VERSION, 214);   // A434 moved it on
   const d = call(ctx, 'getFlowSettings', {}).defaults || {};
   eq('both switches default on', [d.clientTaxOffice, d.fastJournal], ['on', 'on']);
 }

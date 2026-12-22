@@ -58,6 +58,21 @@ async function tdrLoadDay() {
   TDR.rows = TDR.rowsOk ? r.data || [] : [];
   _tdrId('tdrNotice').innerHTML = TDR.rowsOk ? '' : '<div class="dh-banner warn">Could not read the saved reports' + (r && r.message ? ' (' + _tdrE(r.message) + ')' : '') + '. Reload the page.</div>';
   tdrRender();
+  tdrLoadClients(seq, day);
+}
+/** A439 — each rep's Clients for today beside their name: one read, after the list is drawn; quiet when it cannot be read. */
+async function tdrLoadClients(seq, day) {
+  if (typeof ctrRead !== 'function') return;
+  const r = await ctrRead({ from: day, to: day });
+  if (!r || seq !== TDR.seq) return;
+  TDR.clients = r; TDR.clientsDay = day; tdrRender();
+}
+function _tdrClients(p) {
+  if (p.role !== 'sales' || !TDR.clients || TDR.clientsDay !== TDR.day) return '';
+  const x = ctmReport(TDR.clients, p.name, TDR.day);
+  if (!x) return '';
+  return x.total ? '<span class="tdr-ct"><b>' + x.updated + ' of ' + x.total + '</b> clients updated' + (x.moved ? ', ' + x.moved + ' moved from earlier' : '') + '</span>'
+    : (TDR.clients.people || []).some(n => String(n).trim().toLowerCase() === p.name.trim().toLowerCase()) ? '<span class="tdr-ct dim">No clients planned</span>' : '';
 }
 
 /* ── the list ─────────────────────────────────────────────────────────────────────────────────── */
@@ -87,7 +102,7 @@ function tdrRowHtml(p) {
     : '<span class="tdr-st' + (p.late ? ' late' : ' dim') + '">Not started</span>';
   return '<button type="button" class="tdr-row' + (on ? ' on' : '') + '"' + (on ? ' aria-current="true"' : '') + ' data-person="' + _tdrE(p.role + '|' + p.name) + '">' +
     '<span class="tdr-r1"><span class="tdr-name">' + _tdrE(p.name) + '</span>' + (p.lines ? '<span class="tdr-lines">' + p.lines + ' line' + (p.lines === 1 ? '' : 's') + '</span>' : '') + '</span>' +
-    '<span class="tdr-r2">' + state + (p.inRoster ? '' : '<span class="tdr-st dim"> · not in the user list</span>') + '</span></button>';
+    '<span class="tdr-r2">' + state + (p.inRoster ? '' : '<span class="tdr-st dim"> · not in the user list</span>') + '</span>' + _tdrClients(p) + '</button>';
 }
 
 /* ── one person's report ──────────────────────────────────────────────────────────────────────── */
