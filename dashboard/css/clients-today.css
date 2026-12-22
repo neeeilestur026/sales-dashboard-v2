@@ -219,3 +219,9 @@ html[data-motion="off"] body.ctd .ct-row.fresh, html[data-motion="off"] body.ctd
   body.ctd .ct-tools button, body.ctd .ct-seg, body.ctd .ct-who, body.ctd .ct-actions, body.ctd .ct-ra, body.ctd .ct-side, body.ctd .ct-foot, body.ctd .ct-sync { display: none; }
   body.ctd .ct-plan { grid-template-columns: 1fr; } body.ctd .ct-tools { position: static; background: none; -webkit-mask-image: none; mask-image: none; }
 }
+
+/* A439 — the calendar entry a row is for, and the short explanations in the sheets */
+body.ctd .ct-cal { color: var(--hx-navy-text); font-weight: 600; text-decoration: none; }
+body.ctd .ct-cal:hover { text-decoration: underline; }
+body.ctd .ct-hint { margin: 6px 0 0; font: 400 12.5px/1.45 var(--hx-text); color: var(--hx-ink-2); }
+body.ctd .ct-form [hidden] { display: none; }

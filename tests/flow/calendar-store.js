@@ -45,7 +45,7 @@ const logs = (store, no) => (store.VisitPlanLog || []).filter(l => l['Visit Plan
 sec('1 · who reads the calendar');
 {
   const { c, store, day } = setup();
-  ok('getVersion = 213', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 213);
+  ok('getVersion = 214', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 214);
   [GERALD, ADMIN, HR, MGMT, NEIL].forEach(who => {
     const r = call(c, 'getCalendar', Object.assign({ from: day(0), to: day(30) }, who));
     ok('  ' + who.actorRole + ' reads it', r.success && Array.isArray(r.visits) && Array.isArray(r.shutdowns) && r.from === day(0) && r.to === day(30), r);

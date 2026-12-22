@@ -34,7 +34,7 @@ ok('body.dh (every report rule hangs off it), theme.js first', /<body class="dh 
 ok('both report sections are there and hidden until the role is known', /<section class="dh-glass dh-sr" id="proof" hidden>\s*<div class="dh-head sr-head" id="srHead"><\/div>\s*<div class="sr-body" id="srBody">/.test(H) &&
    /<section class="dh-glass dh-sr dh-tr" id="myReport" hidden>\s*<div class="dh-head sr-head" data-tr="head"><\/div>\s*<div class="sr-body" data-tr="body">/.test(H));
 eq('the scripts the reports need, in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]),
-   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'my-daily-report.js']);   // A432 — the Daily reports tabs
+   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'clients-today-model.js', 'clients-today-report.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'my-daily-report.js']);   // A432 — the Daily reports tabs
 ok('no inline script or style', !/<script>/.test(H) && !/style="/.test(H) && !/<style/.test(H));
 const DH = read('director-home.html'), DCSS = read('css/director-home.css'), RCSS = read('css/daily-report.css');
 ok('A392: the director\'s dashboard no longer carries the reports, nor their sheet; the rules live only in daily-report.css', !/daily-report\.css/.test(DH) &&

@@ -303,3 +303,7 @@ html[data-motion="off"] body.cal .cal-body > *:first-child { animation: none; }
   body.cal .cal-chip, body.cal .cal-card, body.cal .cal-bar { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body.cal .cal-week { break-inside: avoid; }
 }
+
+/* A439 — the same visit in Clients for today */
+body.cal .cal-list { color: var(--hx-navy-text); font-weight: 600; text-decoration: none; }
+body.cal .cal-list:hover { text-decoration: underline; }
