@@ -105,6 +105,9 @@ const EXCEPTIONS = {
     ackBulletin:                 'A390 — a "Got it" is not a task; one BulletinAcks row per person per post',
     saveShutdown:                'A391 — each change is its own ShutdownLog row (the A369 visits precedent)',
     archiveShutdown:             'A391 — its own ShutdownLog row',
+    saveClientDay:               'A438 — clients for today: each change is its own ClientDayLog row',
+    logClientDay:                'A438 — its own ClientDayLog row, and the line it adds to the daily report is the record of the work',
+    undoClientDay:               'A438 — its own ClientDayLog row',
     uploadScanPhoto:    'A318 — one row per photo would drown the report; the post that cites it is logged',
     ensureItemLabels:   'A318 — making a label code is bookkeeping, not a task',
     logLabelPrint:      'A318 — printing a label is not a task'
@@ -168,6 +171,8 @@ const EXCEPTIONS = {
     getBulletinFile:               'A390 — a secured READ (an attachment, after an audience check)',
     previewBulletinMemos:          'A390 — a secured READ (what the HR memo import would do; nothing is written)',
     getShutdowns:                  'A391 — a secured READ (the shutdown calendar)',
+    getClientDay:                  'A438 — a secured READ (clients for today: a rep\'s own, or everyone\'s for the four reading roles)',
+    checkClientDay:                'A438 — reads what the rep recorded elsewhere (seconds long) without the lock, and takes the script lock itself (_ctdApply) only to write',
     getCalendar:                   'A434 — a secured READ (the calendar: every rep\'s visits and the shutdowns)',
     getFollowUpGuide:              'A393 — a secured READ (the follow-up guide)',
     getClientHub:                  'A396 — a secured READ (the client information hub)',

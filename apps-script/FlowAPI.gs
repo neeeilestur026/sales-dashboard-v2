@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 212;   // A434 — the calendar: visits, online presentations and shutdowns (A327 takes 213+). History: see CHANGELOG.
+var FLOW_VERSION = 213;   // A438 — clients for today: each rep's daily list, carried until updated (A327 takes 214+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -639,6 +639,10 @@ var SCHEMA = {
   ShutdownLog: ['Log No', 'Shutdown No', 'Kind', 'From', 'To', 'Note', 'By', 'At'],
   // A393 — each rep's ranked follow-up list (one row per client; set only by setFollowUpPlan, the director)
   FollowUpPlan: ['Owner', 'Rank', 'Client No', 'Company', 'Next Step', 'Source', 'Set By', 'Set At'],
+  // A438 — clients for today: one row per client a rep planned for a day (a promised or moved client is a new row), and its log
+  ClientDay: ['No', 'Owner', 'Client No', 'Company', 'Planned For', 'Purpose', 'Purpose Note', 'Reason', 'Amount', 'Source', 'Quotations', 'Status', 'Done On', 'Via', 'Outcome', 'Person', 'Note',
+              'Next Date', 'Try Refs', 'Last Try', 'Report Line', 'Status Note', 'Undo JSON', 'Client Ref', 'Created By', 'Created At', 'Updated By', 'Updated At'],
+  ClientDayLog: ['Log No', 'Client Day No', 'Kind', 'From', 'To', 'Note', 'By', 'At'],
   // A396 — the client information hub's own accreditation record (one row per client, keyed by _cdKey), its requirement files
   // (private Drive files, one row each, per accreditation year) and its log. Clock ids CA- / CAF- / CAL-; no Script Properties.
   ClientAccred: ['Key', 'Company', 'Year', 'Accredited Since', 'Expires', 'Note', 'Client Ref', 'Created By', 'Created At', 'Updated By', 'Updated At'],
@@ -986,6 +990,7 @@ var _SECURED = {
   saveClientBookNames: 1, getOrderQuotationLinks: 1, linkOrderQuotations: 1,   // A407 — other spellings; orders to their quotations (director)
   getVisitPlans: 1, saveVisitPlan: 1, submitVisitPlans: 1, decideVisitPlans: 1, cancelVisitPlan: 1, markVisitPlanDone: 1,   // A369 — client visits
   getCalendar: 1,   // A434 — the calendar (the read is secured: every rep's visits and the client contacts named)
+  getClientDay: 1, checkClientDay: 1, saveClientDay: 1, logClientDay: 1, undoClientDay: 1,   // A438 — clients for today (reads secured: clients, contacts and quotations by rep)
   getSupplierBook: 1, saveSupplierBookSupplier: 1, mergeSupplierBookSupplier: 1, archiveSupplierBookSupplier: 1, importSupplierBookHistory: 1, importSupplierBookList: 1,   // A374 — the supplier list (contacts and buy prices, so its read is secured too)
   updateAPAging: 1, updateARAging: 1, updateCommissionRequest: 1, updateExpense: 1, updateInventoryItem: 1, updatePRSourcing: 1,
   updatePaymentRequest: 1, updatePurchaseOrder: 1, updateQuotation: 1, updateSalesOrder: 1, updateShipment: 1, verifyReturnToSales: 1,
@@ -2385,7 +2390,7 @@ function _fugData(owners, since) {
     if (mine(r['Salesperson'] || r['Requested By'])) m.prRows.push(r);
   });
   _fugCols('Quotations', ['Quotation No', 'Date', 'Customer', 'Status', 'Total', 'Created By', 'Created At', 'PR No', 'Sent At', 'Salesperson',
-                          'Result', 'Result At', 'Last Follow Up', 'Follow Up Via']).forEach(function (r) {
+                          'Result', 'Result At', 'Last Follow Up', 'Follow Up Via', 'Follow Up Status']).forEach(function (r) {
     var no = String(r['Quotation No'] || '').trim();
     if (!no) return;
     m.quotes[no] = { owners: [_quoOwner(r), r['Created By']], prNo: String(r['PR No'] || '').trim() };
@@ -2395,13 +2400,13 @@ function _fugData(owners, since) {
   // A407 — an order naming a quotation loosely ("2026-374") still closes it
   var soMap = _soQuoteMap(_fugCols('SalesOrders', ['SO No', 'Quotation No', 'Status']), Object.keys(m.quotes));
   Object.keys(soMap).forEach(function (q) { m.hasSO[q] = true; });
-  m.book = _fugCols('ClientBook', ['Client No', 'Company', 'Owner', 'Next Step', 'Archived At', 'Sector', 'Tier']).filter(function (r) { return mine(r['Owner']); });
+  m.book = _fugCols('ClientBook', ['Client No', 'Company', 'Owner', 'Status', 'Next Step', 'Next Step Date', 'Archived At', 'Sector', 'Tier']).filter(function (r) { return mine(r['Owner']); });
   m.plan = _sbRows('FollowUpPlan');
   m.reports = _fugReports(owners, since);
   m.emails = _fugCols('QuotationEmails', ['Quotation No', 'Sent At', 'Kind', 'Status']);
   m.visits = _fugCols('VisitPlans', ['Visit Plan No', 'Date', 'User', 'Client No', 'Location', 'Status', 'Done At', 'Kind']);
   m.cbLog = _fugCols('ClientBookLog', ['Client No', 'By', 'At']).filter(function (r) { return mine(r['By']); });
-  m.calls = _fugCols('SalesCalls', ['Date', 'User', 'Company', 'Created At']).filter(function (r) { return mine(r['User']); });
+  m.calls = _fugCols('SalesCalls', ['Date', 'User', 'Company', 'Outcome', 'Created At']).filter(function (r) { return mine(r['User']); });
   m.oldVisits = _fugCols('ClientVisits', ['Date', 'User', 'Company', 'Created At']).filter(function (r) { return mine(r['User']); });
   return m;
 }
@@ -2409,8 +2414,9 @@ function _fugData(owners, since) {
 function _fugEmpty(plan, since) {
   return { prs: {}, quotes: {}, links: {}, prRows: [], qRows: [], hasSO: {}, since: since, book: [], plan: plan, reports: [], emails: [], visits: [], cbLog: [], calls: [], oldVisits: [] };
 }
-/** One rep's guide for the week holding `today` (yyyy-MM-dd, Manila). */
-function _fugGuide(m, who, cfg, today) {
+/** One rep's guide for the week holding `today` (yyyy-MM-dd, Manila). A438 — `tap`, when given, is handed what the guide worked
+ *  from (each touch with its result, the open quotations, their checkpoints, the live clients); the answer is the same either way. */
+function _fugGuide(m, who, cfg, today, tap) {
   var me = function (v) { return _cbSame(v, who); };
   var monday = _lgMonday(today), friday = _lgAddDays(monday, 4), dow = _lgDow(today), weekend = dow === 'Sat' || dow === 'Sun';
   var horizon = _lgAddDays(weekend ? _lgAddDays(monday, 7) : friday, 31), since = m.since || _fugSince(today);
@@ -2463,9 +2469,10 @@ function _fugGuide(m, who, cfg, today) {
   var prClient = function (no, customer) { var l = _cbLinkOf(m, 'pr', no); return l || (m.links['pr:' + no] ? '' : byName(customer)); };
   // the touches, by client and by quotation
   var byClient = {}, byQuote = {};
-  var touch = function (clientNo, quoteNo, day, kind, at) {
+  var touch = function (clientNo, quoteNo, day, kind, at, more) {
     if (!day || day < since || day > today) return;
     var t = { day: day, kind: kind, time: at && typeof at.getTime === 'function' && !isNaN(at.getTime()) ? _lgHHmm(at) : '' };
+    if (tap && more) Object.assign(t, more);   // A438
     if (quoteNo) (byQuote[quoteNo] = byQuote[quoteNo] || []).push(t);
     if (clientNo && live[clientNo]) (byClient[clientNo] = byClient[clientNo] || []).push(t);   // A407 — any live client of the rep
   };
@@ -2485,7 +2492,8 @@ function _fugGuide(m, who, cfg, today) {
     if (st === 'Sent' && String(r['Result'] || '') !== 'Won' && !m.hasSO[no] && sent) openQuotes.push({ row: r, no: no, clientNo: cno, sent: sent });
   });
   var lineKind = { 'Call': 'Call', 'Performance call': 'Call', 'Quote result': 'Quote result', 'Sales order': 'Sales order', 'Visit': 'Visit', 'Other task': 'Task',
-                   'Online meeting': 'Meeting', 'Technical meeting': 'Meeting', 'Site survey': 'Site survey', 'Collection follow-up': 'Collection follow-up' };   // A403
+                   'Online meeting': 'Meeting', 'Technical meeting': 'Meeting', 'Site survey': 'Site survey', 'Collection follow-up': 'Collection follow-up',   // A403
+                   'Message': 'Message' };   // A438
   var vpClient = {};
   m.visits.forEach(function (r) { vpClient[String(r['Visit Plan No'] || '').trim()] = String(r['Client No'] || '').trim(); });
   m.reports.forEach(function (r) {
@@ -2496,10 +2504,11 @@ function _fugGuide(m, who, cfg, today) {
     (rep.lines || []).forEach(function (l) {
       if (!l || l.voidedAt) return;
       var at = new Date(l.loggedAt), day = _lgDayOf(l.loggedAt), kind = lineKind[l.type] || 'Report line', id = String(l.linkId || '').trim();
-      if (l.linkType === 'client' && id) touch(id, '', day, kind, at);
-      else if (l.linkType === 'quotation' && id) touch(quoteRows[id] || quoteClient(id, l.company), id, day, kind, at);
-      else if (l.linkType === 'pr' && id) touch(prClient(id, l.company), '', day, kind, at);
-      else touch(byName(l.company), '', day, kind, at);
+      var more = tap ? { result: String(l.result || ''), line: String(l.id || ''), text: String(l.note || ''), next: _lgDayOf(l.nextDate), nextText: String(l.nextAction || '') } : null;
+      if (l.linkType === 'client' && id) touch(id, '', day, kind, at, more);
+      else if (l.linkType === 'quotation' && id) touch(quoteRows[id] || quoteClient(id, l.company), id, day, kind, at, more);
+      else if (l.linkType === 'pr' && id) touch(prClient(id, l.company), '', day, kind, at, more);
+      else touch(byName(l.company), '', day, kind, at, more);
     });
     (rep.visits || []).forEach(function (v) {
       if (!v) return;
@@ -2525,7 +2534,7 @@ function _fugGuide(m, who, cfg, today) {
     if (!me(r['By'])) return;
     touch(String(r['Client No'] || '').trim(), '', _lgDayOf(r['At']), 'Client updated', _fugAt(r['At']));
   });
-  m.calls.forEach(function (r) { if (me(r['User'])) touch(byName(r['Company']), '', _lgDayOf(r['Date']), 'Call', _fugAt(r['Created At'])); });
+  m.calls.forEach(function (r) { if (me(r['User'])) touch(byName(r['Company']), '', _lgDayOf(r['Date']), 'Call', _fugAt(r['Created At']), { result: String(r['Outcome'] || '') }); });
   m.oldVisits.forEach(function (r) { if (me(r['User'])) touch(byName(r['Company']), '', _lgDayOf(r['Date']), 'Visit', _fugAt(r['Created At'])); });
   var sortT = function (a, b) { return a.day.localeCompare(b.day) || String(a.time).localeCompare(String(b.time)); };
   Object.keys(byClient).forEach(function (k) { byClient[k].sort(sortT); });
@@ -2547,6 +2556,7 @@ function _fugGuide(m, who, cfg, today) {
                     date: cp.date, next: next, status: status, by: by, lastFollowUp: _lgDayOf(o.row['Last Follow Up']), result: String(o.row['Result'] || '') });
     });
   });
+  if (tap) Object.assign(tap, { live: live, byClient: byClient, byQuote: byQuote, openQuotes: openQuotes, checks: checks });   // A438
   // the ranked clients with no open quotation, one day each by rank
   var clients = plan.map(function (c) {
     var by = firstFrom(byClient[c.clientNo], monday, '');
@@ -4105,7 +4115,7 @@ function archiveSalesOpp(p) {
 /* What each daily-report line is in the workbook's words. A call about a quotation is a quotation follow-up. */
 var _SP_ACT_TYPES = { 'Call': 'Phone call', 'Performance call': 'Phone call', 'Visit': 'Customer visit', 'Quote result': 'Quotation follow-up',
                       'Sales order': 'Sales order', 'Other task': 'Other task', 'Online meeting': 'Online meeting', 'Technical meeting': 'Technical meeting',
-                      'Site survey': 'Site survey', 'Collection follow-up': 'Collection follow-up', 'Email': 'Email' };
+                      'Site survey': 'Site survey', 'Collection follow-up': 'Collection follow-up', 'Email': 'Email', 'Message': 'Message' };   // A438 — Message
 /** getSalesActivity({user?, from, to}) — the rep's customer-facing work, day by day (at most 92 days): the daily report's
  *  lines (voided ones left out) and each day's sent-email count, visits marked done, and the older call log. */
 function getSalesActivity(p) {
@@ -4152,7 +4162,7 @@ function getSalesActivity(p) {
   });
   rows.sort(function (a, b) { return b.date.localeCompare(a.date) || String(b.at).localeCompare(String(a.at)); });
   return { success: true, user: who, from: from, to: to, today: today, rows: rows, types: ['Customer visit', 'Phone call', 'Email', 'Online meeting', 'Technical meeting', 'Site survey',
-           'Quotation follow-up', 'Collection follow-up', 'Sales order', 'Other task'] };
+           'Quotation follow-up', 'Collection follow-up', 'Message', 'Sales order', 'Other task'] };
 }
 /* ═══ end A403 ═══════════════════════════════════════════════════════════════════════════════════ */
 
@@ -16386,6 +16396,9 @@ var _FLOW_SETTING_DEFAULTS = {
   /* A404 — the client hub's sales view: who sees it, who sets Major / Minor there, the days without an update that read
      Quiet, and how many days of daily reports it reads. */
   clientHubSalesRoles: 'director,management', clientHubTierRoles: 'director,management', clientHubQuietDays: 30, clientHubSalesDays: 180,
+  /* A438 — clients for today: who opens it (a rep their own, the others everyone's, read only), the clients a day, and the first
+     day that counts: before it a rep can plan, and nothing is late. 'off' hides it. */
+  clientsToday: 'on', clientsTodayRoles: 'sales,hr,admin,management,director', clientsTodayPerDay: 10, clientsTodayStart: '2027-01-04',
   /* A407 — the sales clean-up, each a switch so it can be turned back without a paste:
      followUpPlanFrom 'book' = each rep's follow-up plan is their live Client Book clients, Major then Minor then Developing
        (the saved FollowUpPlan only orders clients within a label); 'plan' = the A393 saved top-50 list.
@@ -19855,6 +19868,7 @@ function _powWrite(c, p, submit) {
   var sh = _sheet('ProofReports'), now = _now(), hit = c.hit, text = c.report;
   var obj = JSON.parse(text), old = {};
   try { old = hit ? JSON.parse(String(hit['Report JSON'] || '{}')) : {}; } catch (e) { old = {}; }
+  var kept = c.kind === 'sales' && obj.v === 2 ? _ctdKeepLines(old, obj) : [];   // A438 — lines added from Clients for today
   if (obj.v === 2) {
     if (old && old.v !== 2 && Object.keys(old).length && !obj.legacy) obj.legacy = old;                 // the A347 form's day, kept
     if (old && old.v === 2 && old.legacy && !obj.legacy) obj.legacy = old.legacy;                       // and never dropped after
@@ -19873,7 +19887,7 @@ function _powWrite(c, p, submit) {
   if (hit) sh.getRange(hit.rowIndex, 1, 1, SCHEMA.ProofReports.length).setValues([vals]);
   else _append('ProofReports', vals);
   return { success: true, reportNo: no, date: c.date, user: c.user, kind: c.kind, saveCount: count, updatedAt: _webIso(now),
-           submittedAt: _webIso(subAt), givenAt: obj.v === 2 ? obj.am.givenAt : '' };
+           submittedAt: _webIso(subAt), givenAt: obj.v === 2 ? obj.am.givenAt : '', kept: kept };
 }
 
 /** saveProofReport({date, reportJson, portalJson, giveAm?}) — the signed-in person's report for one day, created or replaced. */
@@ -20827,6 +20841,549 @@ function getCalendar(p) {
            shutdownLists: { statuses: _SHD_STATUSES, offers: _SHD_OFFERS, siteKinds: _SHD_SITE_KINDS } };
 }
 /* ═══ end A434 ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ═══ A438 · CLIENTS FOR TODAY ═══════════════════════════════════════════════════════════════════════════════════════
+ * Neil, 22 Dec 2026: "clients for today … who are the client that will top up or reach out for today … they would place this
+ * week their top 10 clients per day to reach out, a purpose, and outcome … priority … is the ones who are still open
+ * quotations … if two of the 10 clients chosen didnt answer, or no new status or no update, it will automatically add to the
+ * next day, for the next it will be 12 not just 10 until everything has an update … each sales has their own, but the hr,
+ * admin, management and director can see all". His answers: ONE list (it takes the place of Today's follow-ups, whose rules
+ * become the suggestions); suggest and the rep picks, an unplanned day is filled; a message with no reply yet is done with a
+ * next date; 10 a day for everyone.
+ * ClientDay is one row per planned client. Nothing moves a row to the next day: a row still Open whose day has come IS on
+ * today's list, so no nightly job can fail. A past day reads back from Planned For and Done On. ClientDayLog is only ever
+ * appended to. checkClientDay reads what the rep recorded elsewhere (the follow-up guide's own reading) WITHOUT the save
+ * lock, and takes the lock only to write. */
+var _CTD_ROLES = ['sales', 'hr', 'admin', 'management', 'director'];
+var CTD_PURPOSES = ['Follow up quotation', 'New requirement', 'Set a visit or presentation', 'Accreditation', 'Introduce a product', 'Reconnect', 'Other'];
+var CTD_VIAS = ['Call', 'Email', 'Viber', 'Visit', 'Online'];
+var CTD_OUTCOMES = ['Reached', 'Asked for a quotation', 'Booked', 'Message sent', 'Call back', 'No requirement now', 'No answer'];
+var _CTD_MAX_DAY = 20, _CTD_ENTRIES_MAX = 60, _CTD_UNDO_MS = 5 * 60 * 1000 + 30000;
+var _CTD_QUIET_STATUS = { 'On hold': 1, 'No requirement now': 1, 'Lost': 1 };
+function _ctdCfg() {
+  var d = {};
+  try { d = getFlowSettings().data || {}; } catch (e) { d = {}; }
+  var per = parseInt(d.clientsTodayPerDay, 10), wk = _lgWeekCfg(d);
+  return { on: _bbSwitch(d.clientsToday), roles: _bbList(d.clientsTodayRoles, _CTD_ROLES), per: per >= 1 && per <= _CTD_MAX_DAY ? per : 10,
+           start: _lgDayOf(d.clientsTodayStart), days: wk.days, holidays: wk.holidays };
+}
+function _ctdDenied(p, cfg, write) {
+  if (!cfg.on) return 'Clients for today is switched off (FlowSettings clientsToday).';
+  if (cfg.roles.indexOf(_ibRole(p)) < 0) return 'Clients for today is open to ' + cfg.roles.join(', ') + '.';
+  if (!String((p && p.actorName) || '').trim()) return 'Sign in again — there is no name to read the list under.';
+  if (write && _ibRole(p) !== 'sales') return 'Only the sales rep changes their own list.';
+  return '';
+}
+function _ctdWorkday(d, cfg) { return cfg.days.indexOf(_lgDow(d)) >= 0 && !cfg.holidays[d]; }
+/** The day itself when it is a working day, else the next one. */
+function _ctdShift(d, cfg) { for (var i = 0; i < 21 && !_ctdWorkday(d, cfg); i++) d = _lgAddDays(d, 1); return d; }
+function _ctdFirst(today, cfg) { return cfg.start && cfg.start > today ? cfg.start : today; }
+/** This week and the next can be planned (before the start day: the start week and the one after). */
+function _ctdLast(today, cfg) { return _lgAddDays(_lgMonday(_ctdFirst(today, cfg)), 11); }
+function _ctdList(v) { if (Array.isArray(v)) return v; try { var a = JSON.parse(String(v || '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function _ctdNos(v) { return _ctdList(v).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(function (x, i, a) { return x && x.length <= 80 && a.indexOf(x) === i; }).slice(0, 25); }
+function _ctdKey(clientNo, company) { return String(clientNo || '').trim() || 'q:' + (_canonKey(company) || _fugNorm(company)); }
+function _ctdShort(d) { var q = _lgParts(d); return q ? q[2] + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][q[1] - 1] : ''; }
+function _ctdVals(o) { return SCHEMA.ClientDay.map(function (h) { return o[h] === undefined || o[h] === null ? '' : o[h]; }); }
+function _ctdPut(row) { _sheet('ClientDay').getRange(row.rowIndex, 1, 1, SCHEMA.ClientDay.length).setValues([_ctdVals(row)]); }
+function _ctdLogRow(no, kind, from, to, note, by, i) {
+  return [_bbId('CDL') + '-' + (i || 0), no, kind, _webCell(from), _webCell(to), _webCell(note, true).slice(0, 500), by, _now()];
+}
+/** The main contact: the one marked primary, else the first. */
+function _ctdContact(json) {
+  var l = _cbParse(json), c = l.filter(function (x) { return x.primary; })[0] || l[0];
+  return c ? { name: String(c.name || ''), position: String(c.position || ''), phone: String((c.phones || [])[0] || ''), email: String((c.emails || [])[0] || '') } : null;
+}
+function _ctdOut(r, role, live, moment) {
+  var cno = String(r['Client No'] || '').trim(), c = cno ? live[cno] : null, st = String(r['Status'] || 'Open'), undo = {};
+  try { undo = JSON.parse(String(r['Undo JSON'] || '{}')) || {}; } catch (e) { undo = {}; }
+  var o = { no: String(r['No']), owner: String(r['Owner'] || ''), clientNo: cno, company: String((c && c['Company']) || r['Company'] || ''), label: c ? String(c['Tier'] || '') : '',
+            inBook: !!c, planned: _lgDayOf(r['Planned For']), purpose: String(r['Purpose'] || ''), purposeNote: String(r['Purpose Note'] || ''), reason: String(r['Reason'] || ''),
+            source: String(r['Source'] || ''), quotes: _ctdNos(r['Quotations']), status: st, doneOn: _lgDayOf(r['Done On']), via: String(r['Via'] || ''), outcome: String(r['Outcome'] || ''),
+            person: String(r['Person'] || ''), note: String(r['Note'] || ''), nextDate: _lgDayOf(r['Next Date']), tries: _ctdList(r['Try Refs']).length, lastTry: _lgDayOf(r['Last Try']),
+            statusNote: String(r['Status Note'] || ''), updatedAt: _webIso(r['Updated At']), contact: c ? _ctdContact(c['Contacts JSON']) : null,
+            undoUntil: undo.kind === 'log' && undo.at && moment - undo.at < _CTD_UNDO_MS ? new Date(undo.at + 5 * 60 * 1000).toISOString() : '',
+            left: st === 'Open' && !!cno && !(c && _cbSame(c['Owner'], r['Owner'])) };
+  if (role !== 'hr') o.amount = _num(r['Amount']);
+  return o;
+}
+function _ctdBook() {
+  var live = {}, owners = {};
+  _fugCols('ClientBook', ['Client No', 'Company', 'Owner', 'Contacts JSON', 'Archived At', 'Tier']).forEach(function (r) {
+    if (r['Archived At']) return;
+    live[String(r['Client No'])] = r;
+    var o = String(r['Owner'] || '').trim(); if (o) owners[o.toLowerCase()] = o;
+  });
+  return { live: live, owners: Object.keys(owners).map(function (k) { return owners[k]; }).sort() };
+}
+/** getClientDay({user?, from?, to?}) — the planned clients: a rep's own, always; HR, admin, management and the director every
+ *  rep's (user narrows it). Open rows come whatever their day; finished ones from last week's Monday on (or from / to). */
+function getClientDay(p) {
+  p = p || {};
+  var cfg = _ctdCfg(), no = _ctdDenied(p, cfg);
+  if (no) return { success: false, message: no };
+  var role = _ibRole(p), me = String(p.actorName).trim(), own = role === 'sales', today = _lgDay(_now()), book = _ctdBook();
+  var who = own ? me : String(p.user || '').trim(), from = _cbDate(p.from) || _lgAddDays(_lgMonday(today), -7), to = _cbDate(p.to) || '9999-12-31';
+  var people = own ? [me] : book.owners.slice(), moment = _now().getTime(), rows = [];
+  _sbRows('ClientDay').forEach(function (r) {
+    if (!r['No']) return;
+    var o = String(r['Owner'] || '').trim();
+    if (!own && o && !people.some(function (x) { return _cbSame(x, o); })) people.push(o);
+    if (who && !_cbSame(o, who)) return;
+    var a = _lgDayOf(r['Planned For']), d = _lgDayOf(r['Done On']) || a, lo = d < a ? d : a, hi = d > a ? d : a;
+    if (lo > to || (String(r['Status']) !== 'Open' && hi < from)) return;
+    rows.push(_ctdOut(r, role, book.live, moment));
+  });
+  var out = { success: true, today: today, start: cfg.start, perDay: cfg.per, maxDay: _CTD_MAX_DAY, first: _ctdFirst(today, cfg), last: _ctdLast(today, cfg), workdays: cfg.days,
+              holidays: Object.keys(cfg.holidays), from: from, to: to === '9999-12-31' ? '' : to, user: who, people: people, may: { edit: own }, rows: rows,
+              purposes: CTD_PURPOSES, vias: CTD_VIAS, outcomes: CTD_OUTCOMES, followUpStatuses: _QUOTE_FOLLOWUP_STATUSES };
+  if (own) out.book = Object.keys(book.live).filter(function (k) { return _cbSame(book.live[k]['Owner'], me); })
+    .map(function (k) { return { clientNo: k, company: String(book.live[k]['Company'] || ''), label: String(book.live[k]['Tier'] || '') }; })
+    .sort(function (a, b) { return a.company.toLowerCase().localeCompare(b.company.toLowerCase()); });
+  return out;
+}
+/** Is this touch a real update? Not a call that nobody answered. */
+function _ctdCounts(t) { return String(t.result || '') !== 'No answer'; }
+/** The touches of a planned row: its client's, or (a customer outside the Client Book) its quotations'. */
+function _ctdTouches(tap, clientNo, quotes) {
+  if (clientNo) return tap.byClient[clientNo] || [];
+  var l = []; quotes.forEach(function (q) { l = l.concat(tap.byQuote[q] || []); });
+  return l.sort(function (a, b) { return a.day.localeCompare(b.day) || String(a.time).localeCompare(String(b.time)); });
+}
+/** What the rep recorded elsewhere, against the open rows whose day has come: [{no, done, tries}]. */
+function _ctdSettle(rows, tap, today) {
+  var out = [];
+  rows.forEach(function (r) {
+    var day = _lgDayOf(r['Planned For']);
+    if (String(r['Status']) !== 'Open' || !day || day > today) return;
+    var refs = _ctdList(r['Try Refs']), done = null, tries = [];
+    _ctdTouches(tap, String(r['Client No'] || '').trim(), _ctdNos(r['Quotations'])).forEach(function (t) {
+      if (t.day < day || (t.line && refs.indexOf(t.line) >= 0)) return;
+      if (_ctdCounts(t)) { if (!done) done = t; }
+      else if (!done && t.line) tries.push({ line: t.line, day: t.day });
+    });
+    if (done || tries.length) out.push({ no: String(r['No']), done: done, tries: tries });
+  });
+  return out;
+}
+/** The suggestions for one rep, best first: a promised date, a quotation due, another open quotation, then the clients not
+ *  contacted for the longest (Major, Minor, Developing). One entry per client, however many quotations it has. */
+function _ctdSuggest(m, tap, rows, today, upto) {
+  var busy = {}, last = {}, by = {}, week = _lgAddDays(today, -7);
+  rows.forEach(function (r) {
+    var k = _ctdKey(r['Client No'], r['Company']), d = _lgDayOf(r['Done On']);
+    if (String(r['Status']) === 'Open') busy[k] = true;
+    if (String(r['Status']) === 'Done' && d && (!last[k] || d > last[k])) last[k] = d;
+  });
+  Object.keys(tap.byClient).forEach(function (k) { tap.byClient[k].forEach(function (t) { if (_ctdCounts(t) && (!last[k] || t.day > last[k])) last[k] = t.day; }); });
+  var at = function (cno, company) {
+    var k = _ctdKey(cno, company), c = tap.live[cno];
+    if (!by[k]) by[k] = { key: k, clientNo: cno || '', company: c ? String(c['Company'] || '') : String(company || ''), label: c ? String(c['Tier'] || '') : '', inBook: !!c,
+                          rank: 9, due: '', reason: '', purpose: '', amount: 0, quotes: [], last: last[k] || '' };
+    return by[k];
+  };
+  tap.openQuotes.forEach(function (o) {
+    var x = at(o.clientNo, o.row['Customer']);
+    x.quotes.push(o.no); x.amount += _num(o.row['Total']);
+    x.rank = Math.min(x.rank, 3);
+    if (!x.oldest || o.sent < x.oldest.sent) x.oldest = o;
+  });
+  tap.checks.forEach(function (c) {
+    if ((c.status !== 'open' && c.status !== 'planned') || c.date > upto) return;
+    var x = at(c.clientNo, c.company);
+    if (!x.check || c.date < x.check.date || (c.date === x.check.date && c.value > x.check.value)) x.check = c;
+    x.rank = Math.min(x.rank, 2);
+  });
+  var promise = function (cno, day, text) {
+    if (!day || day > upto || day < _lgAddDays(today, -60) || (last[cno] && last[cno] >= day)) return;
+    var x = at(cno, '');
+    if (!x.promise || day > x.promise.day) x.promise = { day: day, text: text };
+    x.rank = 1;
+  };
+  Object.keys(tap.live).forEach(function (no) {
+    var c = tap.live[no];
+    promise(no, _lgDayOf(c['Next Step Date']), String(c['Next Step'] || '').trim());
+    (tap.byClient[no] || []).forEach(function (t) { if (t.next) promise(no, t.next, t.nextText || (t.result === 'Call back' ? 'Call back' : '')); });
+    if (_A407_TIER_ORDER.hasOwnProperty(String(c['Tier'] || ''))) { var x = at(no, ''); x.rank = Math.min(x.rank, 4); }
+  });
+  var list = Object.keys(by).map(function (k) { return by[k]; }).filter(function (x) {
+    if (busy[x.key] || x.rank > 4) return false;
+    if (x.rank <= 2) return true;
+    if (x.last && x.last > week) return false;
+    return !(x.inBook && _CTD_QUIET_STATUS[String(tap.live[x.clientNo]['Status'] || '')]);
+  });
+  list.forEach(function (x) {
+    var n = x.quotes.length;
+    if (x.rank === 1) {
+      x.due = x.promise.day;
+      x.reason = (x.promise.text ? 'Promised: ' + x.promise.text : 'Next step') + ' · ' + _ctdShort(x.due);
+    } else if (x.rank === 2) {
+      x.due = x.check.date;
+      x.reason = (n > 1 ? n + ' open quotations · ' : 'Quotation ') + x.check.quotationNo + ' · day ' + x.check.step;
+    } else if (x.rank === 3) x.reason = n > 1 ? n + ' open quotations · oldest ' + x.oldest.no : 'Open quotation ' + x.oldest.no;
+    else x.reason = x.last ? 'Last contact ' + _ctdShort(x.last) : 'No contact in the last 3 weeks';
+    x.purpose = n ? 'Follow up quotation' : x.rank === 1 ? 'New requirement' : 'Reconnect';
+    delete x.check; delete x.promise; delete x.oldest;
+  });
+  var tier = function (x) { return _A407_TIER_ORDER.hasOwnProperty(x.label) ? _A407_TIER_ORDER[x.label] : 9; };
+  return list.sort(function (a, b) {
+    var la = a.due > today ? 1 : 0, lb = b.due > today ? 1 : 0;   // what is due by today first, then what comes due later
+    if (a.rank <= 2 && b.rank <= 2 && la !== lb) return la - lb;
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.rank <= 2) return a.due.localeCompare(b.due) || b.amount - a.amount || a.company.localeCompare(b.company);
+    if (a.rank === 3) return b.amount - a.amount || a.company.localeCompare(b.company);
+    return tier(a) - tier(b) || a.last.localeCompare(b.last) || a.company.toLowerCase().localeCompare(b.company.toLowerCase());
+  });
+}
+function _ctdNewRow(o) {
+  var now = _now();
+  return { 'No': o.no, 'Owner': o.owner, 'Client No': o.clientNo || '', 'Company': _webCell(o.company), 'Planned For': o.day, 'Purpose': o.purpose || '', 'Purpose Note': _webCell(o.purposeNote),
+           'Reason': _webCell(o.reason), 'Amount': _num(o.amount) || '', 'Source': o.source, 'Quotations': JSON.stringify(o.quotes || []), 'Status': 'Open', 'Try Refs': '[]',
+           'Client Ref': _webCell(o.clientRef).slice(0, 80), 'Created By': o.by, 'Created At': now, 'Updated By': o.by, 'Updated At': now };
+}
+/** The row a promised date makes: the same client and purpose, on that day (or the next working day). */
+function _ctdNextRow(r, day, cfg, by, i) {
+  return _ctdNewRow({ no: _bbId('CD') + '-' + i, owner: r['Owner'], clientNo: r['Client No'], company: r['Company'], day: _ctdShift(day, cfg), purpose: r['Purpose'], purposeNote: r['Purpose Note'],
+                      reason: 'Promised on ' + _ctdShort(_lgDay(_now())), amount: r['Amount'], quotes: _ctdNos(r['Quotations']), source: 'Next date', by: by });
+}
+function _ctdHasOpen(rows, owner, key, except) {
+  return rows.some(function (r) { return String(r['Status']) === 'Open' && String(r['No']) !== except && _cbSame(r['Owner'], owner) && _ctdKey(r['Client No'], r['Company']) === key; });
+}
+/** Was today planned by the rep (or filled already)? A promised or moved client alone is not a plan. */
+function _ctdPlanned(rows, owner, day) {
+  return rows.some(function (r) { return _cbSame(r['Owner'], owner) && _lgDayOf(r['Planned For']) === day && String(r['Source']) !== 'Next date' && String(r['Source']) !== 'Moved'; });
+}
+/** checkClientDay({user?, fill?}) — the slower read. For the open rows whose day has come it looks at what the rep recorded
+ *  elsewhere and finishes them; for the rep it returns the suggestions and the open quotations of each client, and (fill)
+ *  fills an unplanned working day. Then the list, as getClientDay gives it. */
+function checkClientDay(p) {
+  p = p || {};
+  var cfg = _ctdCfg(), no = _ctdDenied(p, cfg);
+  if (no) return { success: false, message: no };
+  var own = _ibRole(p) === 'sales', me = String(p.actorName).trim(), today = _lgDay(_now()), running = !cfg.start || today >= cfg.start;
+  var all = _sbRows('ClientDay'), isDue = function (r) { return String(r['Status']) === 'Open' && _lgDayOf(r['Planned For']) <= today; };
+  var owners = [];
+  if (own) owners = [me];
+  else if (running) all.filter(isDue).forEach(function (r) {
+    var o = String(r['Owner'] || '').trim();
+    if ((!p.user || _cbSame(o, p.user)) && !owners.some(function (x) { return _cbSame(x, o); })) owners.push(o);
+  });
+  var settles = [], fill = [], sug = [], quotes = {};
+  if (owners.length) {
+    var fcfg = _fugCfg(), m = _fugData(owners, _fugSince(today));
+    owners.forEach(function (o) {
+      var tap = {}, mine = all.filter(function (r) { return _cbSame(r['Owner'], o); });
+      _fugGuide(m, o, fcfg, today, tap);
+      if (running) settles = settles.concat(_ctdSettle(mine, tap, today));
+      if (!own) return;
+      sug = _ctdSuggest(m, tap, mine, today, _ctdLast(today, cfg));
+      tap.openQuotes.forEach(function (q) {
+        var k = _ctdKey(q.clientNo, q.row['Customer']);
+        (quotes[k] = quotes[k] || []).push({ no: q.no, amount: _num(q.row['Total']), sent: q.sent, followUpStatus: String(q.row['Follow Up Status'] || ''), last: _lgDayOf(q.row['Last Follow Up']) });
+      });
+      if (_fieldBool(p.fill) && running && _ctdWorkday(today, cfg) && !_ctdPlanned(mine, o, today))
+        fill = sug.filter(function (x) { return !(x.due && x.due > today); }).slice(0, cfg.per);
+    });
+  }
+  var done = { settled: 0, filled: 0 };
+  if (settles.length || fill.length) {
+    try { done = _ctdApply(settles, fill, me, cfg, today); } catch (e) { done.busy = true; }   // the lock was busy: the next check does it
+  }
+  var out = getClientDay(p);
+  if (!out.success) return out;
+  if (own) {
+    var on = {}; out.rows.forEach(function (r) { if (r.status === 'Open') on[_ctdKey(r.clientNo, r.company)] = 1; });
+    out.suggestions = sug.filter(function (x) { return !on[x.key]; }); out.quotesBy = quotes;
+  }
+  out.checked = true; out.settled = done.settled; out.filled = done.filled;
+  return out;
+}
+/** The writes of a check, under the script lock and on fresh rows: a row someone finished meanwhile is left alone. */
+function _ctdApply(settles, fill, me, cfg, today) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    _ROWS_MEMO = null;   // fresh rows from here
+    var rows = _sbRows('ClientDay'), byNo = {}, add = [], logs = [], n = 0, out = { settled: 0, filled: 0 };
+    rows.forEach(function (r) { byNo[String(r['No'])] = r; });
+    settles.forEach(function (s) {
+      var r = byNo[s.no];
+      if (!r || String(r['Status']) !== 'Open') return;
+      var refs = _ctdList(r['Try Refs']), t = s.done;
+      s.tries.forEach(function (x) { if (refs.indexOf(x.line) < 0) { refs.push(x.line); if (x.day > _lgDayOf(r['Last Try'])) r['Last Try'] = x.day; } });
+      r['Try Refs'] = JSON.stringify(refs);
+      if (t) {
+        Object.assign(r, { 'Status': 'Done', 'Done On': t.day, 'Via': t.kind, 'Outcome': t.result || '', 'Note': _webCell(t.text), 'Status Note': 'Recorded elsewhere', 'Undo JSON': '' });
+        if (t.next && t.next > today) {
+          r['Next Date'] = t.next;
+          var k = _ctdKey(r['Client No'], r['Company']);
+          if (!_ctdHasOpen(rows.concat(add), r['Owner'], k, s.no)) add.push(_ctdNextRow(r, t.next, cfg, 'Portal', ++n));
+        }
+        logs.push(_ctdLogRow(s.no, 'found', 'Open', 'Done', [t.kind, t.result, t.day].filter(Boolean).join(' · '), 'Portal', ++n));
+      }
+      r['Updated By'] = 'Portal'; r['Updated At'] = _now();
+      _ctdPut(r); out.settled++;
+    });
+    if (fill.length && !_ctdPlanned(rows, me, today)) {
+      var have = rows.concat(add).filter(function (r) { return _cbSame(r['Owner'], me) && _lgDayOf(r['Planned For']) === today && String(r['Status']) === 'Open'; }).length;
+      fill.forEach(function (x) {
+        if (have >= cfg.per || _ctdHasOpen(rows.concat(add), me, x.key, '')) return;
+        var no = _bbId('CD') + '-' + (++n);
+        add.push(_ctdNewRow({ no: no, owner: me, clientNo: x.clientNo, company: x.company, day: today, purpose: x.purpose, reason: x.reason, amount: x.amount, quotes: x.quotes, source: 'Portal', by: 'Portal' }));
+        logs.push(_ctdLogRow(no, 'filled', '', today, x.reason, 'Portal', ++n));
+        have++; out.filled++;
+      });
+    }
+    _sbAppendBlock('ClientDay', add.map(_ctdVals));
+    _sbAppendBlock('ClientDayLog', logs);
+    SpreadsheetApp.flush();
+    return out;
+  } finally { _ROWS_MEMO = null; lock.releaseLock(); }
+}
+/** saveClientDay({entries: [{op, …}]}) — the rep's own plan, several changes at once, each on its own:
+ *   add {clientNo | company + quotes, date, purpose, purposeNote?, reason?, amount?, quotes?, source?, clientRef}
+ *   purpose {no, purpose, purposeNote?} · move {no, date, reason?} · off {no, reason?} · back {no} (the Undo of a move or an off)
+ *  A client whose day has come is moved or taken off only with a reason. */
+function saveClientDay(p) {
+  p = p || {};
+  var cfg = _ctdCfg(), no = _ctdDenied(p, cfg, true);
+  if (no) return { success: false, message: no };
+  var list = p.entries;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = null; } }
+  if (!Array.isArray(list) || !list.length) return { success: false, message: 'There is nothing to save.' };
+  if (list.length > _CTD_ENTRIES_MAX) return { success: false, message: 'Save up to ' + _CTD_ENTRIES_MAX + ' clients at a time.' };
+  var me = String(p.actorName).trim(), today = _lgDay(_now()), first = _ctdFirst(today, cfg), lastDay = _ctdLast(today, cfg), book = _ctdBook();
+  var rows = _sbRows('ClientDay').filter(function (r) { return _cbSame(r['Owner'], me); }), add = [], logs = [], n = 0, quotesOf = null;
+  var ownQuotes = function (nos) {   // a customer outside the Client Book is planned through the rep's own quotation
+    if (!quotesOf) { quotesOf = {}; _fugCols('Quotations', ['Quotation No', 'Customer', 'Created By', 'Salesperson']).forEach(function (q) { if (_cbSame(_quoOwner(q), me)) quotesOf[String(q['Quotation No']).trim()] = String(q['Customer'] || ''); }); }
+    return nos.filter(function (x) { return quotesOf.hasOwnProperty(x); });
+  };
+  var dayError = function (d) {
+    if (!d) return 'Choose the day.';
+    if (d < first) return cfg.start && first === cfg.start && today < cfg.start ? 'Clients for today starts on ' + _ctdShort(cfg.start) + '.' : 'That day has passed.';
+    if (d > lastDay) return 'Plan this week and the next; ' + _ctdShort(d) + ' is too far ahead.';
+    if (!_ctdWorkday(d, cfg)) return _ctdShort(d) + ' is not a working day.';
+    var on = rows.concat(add).filter(function (r) { return _lgDayOf(r['Planned For']) === d && (String(r['Status']) === 'Open' || String(r['Status']) === 'Done'); }).length;
+    return on >= _CTD_MAX_DAY ? _ctdShort(d) + ' already has ' + _CTD_MAX_DAY + ' clients.' : '';
+  };
+  var purposeError = function (e) {
+    if (CTD_PURPOSES.indexOf(String(e.purpose || '')) < 0) return 'Choose the purpose.';
+    return e.purpose === 'Other' && _webCell(e.purposeNote).length < 3 ? 'Say what the purpose is.' : '';
+  };
+  var one = function (e) {
+    var op = String((e && e.op) || ''), now = _now();
+    if (op === 'add') {
+      var ref = _webCell(e.clientRef).slice(0, 80), twin = ref ? rows.concat(add).filter(function (r) { return String(r['Client Ref']) === ref; })[0] : null;
+      if (twin) return { ok: true, no: String(twin['No']), duplicate: true };
+      var cno = String(e.clientNo || '').trim(), c = cno ? book.live[cno] : null, nos = _ctdNos(e.quotes), company = c ? String(c['Company'] || '') : '';
+      if (cno && !(c && _cbSame(c['Owner'], me))) return { message: 'That client is not in your Client Book.' };
+      if (!cno) { nos = ownQuotes(nos); if (!nos.length) return { message: 'Choose a client from your Client Book.' }; company = quotesOf[nos[0]]; }
+      var bad = purposeError(e) || dayError(_cbDate(e.date));
+      if (bad) return { message: bad };
+      if (_ctdHasOpen(rows.concat(add), me, _ctdKey(cno, company), '')) return { message: company + ' is on your list already.', already: true };
+      var row = _ctdNewRow({ no: _bbId('CD') + '-' + (++n), owner: me, clientNo: cno, company: company, day: _cbDate(e.date), purpose: e.purpose, purposeNote: e.purposeNote, reason: e.reason,
+                             amount: e.amount, quotes: nos, source: e.source === 'Suggested' ? 'Suggested' : 'Rep', clientRef: ref, by: me });
+      add.push(row); logs.push(_ctdLogRow(row['No'], 'planned', '', row['Planned For'], e.purpose, me, ++n));
+      return { ok: true, no: row['No'], row: row };
+    }
+    var r = rows.filter(function (x) { return String(x['No']) === String((e && e.no) || ''); })[0];
+    if (!r) return { message: 'That client was not found on your list.' };
+    var rno = String(r['No']), st = String(r['Status']), day = _lgDayOf(r['Planned For']), due = day <= today, reason = _webCell(e.reason, true).slice(0, 300);
+    if (op === 'back') {
+      var u = {}; try { u = JSON.parse(String(r['Undo JSON'] || '{}')) || {}; } catch (x) { u = {}; }
+      if (['off', 'moved', 'move'].indexOf(u.kind) < 0 || now.getTime() - u.at > _CTD_UNDO_MS) return { message: 'It is too late to undo this here.' };
+      if (u.kind !== 'move' && st !== 'Taken off' && st !== 'Moved') return { message: 'It is on your list already.' };
+      if (u.to) { var made = rows.concat(add).filter(function (x) { return String(x['No']) === u.to; })[0];
+        if (made) { if (String(made['Status']) !== 'Open') return { message: 'The moved client was updated since.' };
+          Object.assign(made, { 'Status': 'Undone', 'Done On': '', 'Undo JSON': '', 'Updated By': me, 'Updated At': now }); if (made.rowIndex) _ctdPut(made); } }
+      if (_ctdHasOpen(rows.concat(add), me, _ctdKey(r['Client No'], r['Company']), rno)) return { message: r['Company'] + ' is on your list already.' };
+      Object.assign(r, { 'Status': 'Open', 'Planned For': u.day, 'Done On': '', 'Status Note': '', 'Undo JSON': '', 'Updated By': me, 'Updated At': now });
+      _ctdPut(r); logs.push(_ctdLogRow(rno, 'undone', st, 'Open', '', me, ++n));
+      return { ok: true, no: rno, row: r };
+    }
+    if (st !== 'Open') return { message: r['Company'] + ' is ' + (st === 'Done' ? 'updated' : st.toLowerCase()) + ' already.' };
+    if (op === 'purpose') {
+      var pe = purposeError(e); if (pe) return { message: pe };
+      logs.push(_ctdLogRow(rno, 'purpose', r['Purpose'], e.purpose, e.purposeNote, me, ++n));
+      Object.assign(r, { 'Purpose': e.purpose, 'Purpose Note': _webCell(e.purposeNote), 'Updated By': me, 'Updated At': now });
+      _ctdPut(r); return { ok: true, no: rno, row: r };
+    }
+    if (op !== 'move' && op !== 'off') return { message: 'That change is not known.' };
+    if (due && reason.length < 3) return { message: 'Say why, so management can see it.', needsReason: true };
+    var undo = { at: now.getTime(), day: day, kind: op };
+    if (op === 'off') {
+      Object.assign(r, { 'Status': 'Taken off', 'Done On': due ? today : day, 'Status Note': reason });
+      logs.push(_ctdLogRow(rno, 'taken off', day, '', reason, me, ++n));
+    } else {
+      var to = _cbDate(e.date), de = dayError(to);
+      if (de) return { message: de };
+      if (to === day) return { ok: true, no: rno, unchanged: true, row: r };
+      if (due) {   // today's record keeps it, with the reason; the client goes on as a new row on the new day
+        var nr = _ctdNewRow({ no: _bbId('CD') + '-' + (++n), owner: me, clientNo: r['Client No'], company: r['Company'], day: to, purpose: r['Purpose'], purposeNote: r['Purpose Note'],
+                              reason: 'Moved from ' + _ctdShort(today) + ': ' + reason, amount: r['Amount'], quotes: _ctdNos(r['Quotations']), source: 'Moved', by: me });
+        add.push(nr); undo.kind = 'moved'; undo.to = nr['No'];
+        Object.assign(r, { 'Status': 'Moved', 'Done On': today, 'Next Date': to, 'Status Note': reason });
+      } else r['Planned For'] = to;
+      logs.push(_ctdLogRow(rno, 'moved', day, to, reason, me, ++n));
+    }
+    Object.assign(r, { 'Undo JSON': JSON.stringify(undo), 'Updated By': me, 'Updated At': now });
+    _ctdPut(r);
+    return { ok: true, no: rno, row: r };
+  };
+  var moment = _now().getTime(), results = list.map(function (e, i) {
+    var x = one(e || {}), o = { index: i, ok: !!x.ok };
+    if (x.no) o.no = x.no;
+    if (x.row) o.row = x.row;
+    ['message', 'duplicate', 'already', 'needsReason', 'unchanged'].forEach(function (k) { if (x[k]) o[k] = x[k]; });
+    return o;
+  });
+  _sbAppendBlock('ClientDay', add.map(_ctdVals));
+  _sbAppendBlock('ClientDayLog', logs);
+  results.forEach(function (o) { if (o.row) o.row = _ctdOut(o.row, 'sales', book.live, moment); });
+  var ok = results.filter(function (o) { return o.ok; }).length, bad = results.filter(function (o) { return !o.ok; })[0];
+  return { success: ok > 0, results: results, saved: ok, message: ok ? 'Saved.' + (bad ? ' ' + (list.length - ok) + ' could not be saved: ' + bad.message : '') : bad.message, needsReason: !ok && !!bad.needsReason };
+}
+/** The ticked quotations' last follow-up (A382's fields), each only while it is still open and the rep's own: never over a won,
+ *  a closed or an ordered one. Returns what each held, for the Undo. */
+function _ctdQuotes(nos, p, via, status, note) {
+  if (!nos.length) return [];
+  var cols = ['Quotation No', 'Status', 'Created By', 'Salesperson', 'Result', 'Result At', 'Result By', 'Result Note', 'Last Follow Up', 'Follow Up Via', 'Follow Up Status'], all = _fugCols('Quotations', cols);
+  var so = _soQuoteMap(_fugCols('SalesOrders', ['SO No', 'Quotation No', 'Status']), all.map(function (q) { return String(q['Quotation No']); }));
+  var sh = _sheet('Quotations'), now = _now(), out = [];
+  all.forEach(function (q) {
+    var no = String(q['Quotation No']).trim(), st = String(q['Status'] || '');
+    if (nos.indexOf(no) < 0 || !_quoMayAct(q, p) || so[no] || String(q['Result']) === 'Won' || (st !== 'Sent' && st !== 'Approved')) return;
+    var cells = { 'Result': 'Pending', 'Result At': now, 'Result By': String(p.actorName), 'Result Note': note, 'Last Follow Up': _lgDay(now), 'Follow Up Via': via, 'Follow Up Status': status }, was = {};
+    Object.keys(cells).forEach(function (h) {
+      was[h] = q[h] && typeof q[h].getTime === 'function' ? { d: q[h].getTime() } : q[h];
+      sh.getRange(q.rowIndex, SCHEMA.Quotations.indexOf(h) + 1, 1, 1).setValues([[cells[h]]]);
+    });
+    out.push({ no: no, at: now.getTime(), was: was });
+  });
+  return out;
+}
+function _ctdQuotesBack(list) {
+  if (!list || !list.length) return;
+  var sh = _sheet('Quotations');
+  _fugCols('Quotations', ['Quotation No', 'Result At']).forEach(function (q) {
+    var u = list.filter(function (x) { return x.no === String(q['Quotation No']).trim(); })[0], at = _fugAt(q['Result At']);
+    if (!u || !at || Math.abs(at.getTime() - u.at) > 1000) return;   // changed since: leave it
+    Object.keys(u.was).forEach(function (h) { var v = u.was[h]; sh.getRange(q.rowIndex, SCHEMA.Quotations.indexOf(h) + 1, 1, 1).setValues([[v && v.d ? new Date(v.d) : (v == null ? '' : v)]]); });
+  });
+}
+/** The rep's sales report of a day, changed in place (made when there is none yet). change(report) edits it. */
+function _ctdReport(p, day, change) {
+  if (!_powAllowed(p) || _powOwnKind(p) !== 'sales') return { success: false, skipped: true };
+  var hit = null, sh = _ss().getSheetByName('ProofReports');
+  _fugCols('ProofReports', ['Date', 'User', 'Kind']).forEach(function (r) { if (_dateStr(r['Date']) === day && _cbSame(r['User'], p.actorName) && _powKind(r['Kind']) === 'sales') hit = r; });
+  if (hit) {
+    var vals = sh.getRange(hit.rowIndex, 1, 1, SCHEMA.ProofReports.length).getValues()[0];
+    SCHEMA.ProofReports.forEach(function (h, i) { hit[h] = vals[i]; });
+  }
+  var rep = {}; try { rep = hit ? JSON.parse(String(hit['Report JSON'] || '{}')) || {} : {}; } catch (e) { rep = {}; }
+  if (rep.v !== 2) rep = { v: 2 };   // _powWrite keeps an older form's day under legacy
+  if (!Array.isArray(rep.lines)) rep.lines = [];
+  if (!Array.isArray(rep.visits)) rep.visits = [];
+  if (change(rep) === false) return { success: false, skipped: true };
+  return _powWrite({ user: String(p.actorName).trim(), date: day, kind: 'sales', report: JSON.stringify(rep), portal: hit ? String(hit['Portal JSON'] || '{}') : '{}', hit: hit }, p, '');
+}
+/** A save of the daily report from a page opened before a line was added here must not lose it: the lines this section wrote
+ *  (they carry `cd`) are put back, and a line undone here stays undone. Returns the lines the page did not have. */
+function _ctdKeepLines(old, obj) {
+  var kept = [], have = {};
+  if (!old || old.v !== 2 || !Array.isArray(old.lines)) return kept;
+  if (!Array.isArray(obj.lines)) obj.lines = [];
+  obj.lines.forEach(function (l) { if (l && l.id) have[l.id] = l; });
+  old.lines.forEach(function (l) {
+    if (!l || !l.cd || !l.id) return;
+    var h = have[l.id];
+    if (!h) { obj.lines.push(l); kept.push(l); }
+    else if (l.voidedAt && !h.voidedAt) { h.voidedAt = l.voidedAt; h.voidReason = l.voidReason; kept.push(h); }
+  });
+  if (kept.length) obj.lines.sort(function (a, b) { return String(a && a.loggedAt).localeCompare(String(b && b.loggedAt)); });
+  return kept;
+}
+/** The daily report's line for an update. */
+function _ctdLine(r, o, id, nowIso) {
+  var type = o.via === 'Call' ? 'Call' : o.via === 'Visit' ? 'Visit' : o.via === 'Online' ? 'Online meeting' : 'Message', extra = '', res = o.outcome;
+  if (type === 'Call') { if (res === 'Asked for a quotation' || res === 'No requirement now') { extra = res; res = 'Reached'; } }
+  else if (type === 'Visit') { extra = res === 'Asked for a quotation' || res === 'No requirement now' || res === 'Reached' ? '' : res; res = res === 'Asked for a quotation' ? 'RFQ promised' : res === 'No requirement now' ? 'No need' : ''; }
+  var cno = String(r['Client No'] || '').trim(), one = o.quotes.length === 1 || !cno ? o.quotes[0] : '';
+  return { id: id, cd: String(r['No']), loggedAt: nowIso, createdBy: o.by, editedAt: '', editReason: '', voidedAt: '', voidReason: '', history: [], type: type, company: String(r['Company'] || ''), person: o.person,
+           note: [extra, o.note || String(r['Purpose'] || '')].filter(Boolean).join('. ').slice(0, 200), result: res, reason: '', nextDate: o.nextDate, nextAction: '',
+           linkType: one ? 'quotation' : cno ? 'client' : 'none', linkId: one || cno, linkLabel: one || String(r['Company'] || '') };
+}
+/** logClientDay({no, via, outcome, person?, note?, nextDate?, quotes?, followUpStatus?, clientRef}) — what happened with one client.
+ *  No answer keeps it on the list and counts the try; anything else finishes it. A message sent, and a call back, need the
+ *  next date, which puts the client on that day. The daily report gets the line and the ticked quotations the follow-up. */
+function logClientDay(p) {
+  p = p || {};
+  var cfg = _ctdCfg(), no = _ctdDenied(p, cfg, true);
+  if (no) return { success: false, message: no };
+  var me = String(p.actorName).trim(), today = _lgDay(_now()), all = _sbRows('ClientDay').filter(function (r) { return _cbSame(r['Owner'], me); });
+  var r = all.filter(function (x) { return String(x['No']) === String(p.no || ''); })[0];
+  if (!r) return { success: false, message: 'That client was not found on your list.' };
+  var id = 'CD' + String(p.clientRef || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40), refs = _ctdList(r['Try Refs']), book = _ctdBook(), now = _now();
+  if (id === 'CD') return { success: false, message: 'Reload the page and try again.' };
+  if (String(r['Report Line']) === id || refs.indexOf(id) >= 0) return { success: true, duplicate: true, row: _ctdOut(r, 'sales', book.live, now.getTime()), message: 'Saved.' };
+  if (String(r['Status']) !== 'Open') return { success: false, message: r['Company'] + ' is updated already. Reload to see it.' };
+  if (cfg.start && today < cfg.start) return { success: false, message: 'Clients for today starts on ' + _ctdShort(cfg.start) + '. Until then, log this in your daily report.' };
+  var o = { via: String(p.via || ''), outcome: String(p.outcome || ''), person: _webCell(p.person).slice(0, 120), note: _webCell(p.note).slice(0, 190), nextDate: _cbDate(p.nextDate), quotes: _ctdNos(p.quotes), by: me };
+  if (CTD_VIAS.indexOf(o.via) < 0) return { success: false, message: 'Say how you reached out.' };
+  if (CTD_OUTCOMES.indexOf(o.outcome) < 0) return { success: false, message: 'Choose the outcome.' };
+  var msg = o.via === 'Email' || o.via === 'Viber';
+  if (o.outcome === 'Message sent' && !msg) return { success: false, message: 'Message sent is for an email or a Viber message.' };
+  if (o.outcome === 'No answer' && msg) return { success: false, message: 'A message with no reply yet is Message sent, with the next date.' };
+  if ((o.outcome === 'Message sent' || o.outcome === 'Call back') && !o.nextDate) return { success: false, message: 'Choose when to reach out again.', needsDate: true };
+  if (o.nextDate && (o.nextDate <= today || o.nextDate > _lgAddDays(today, 366))) return { success: false, message: 'The next date is after today, within a year.', needsDate: true };
+  var tried = o.outcome === 'No answer', was = {}, notes = [];
+  if (tried) o.nextDate = '';
+  ['Status', 'Done On', 'Via', 'Outcome', 'Person', 'Note', 'Next Date', 'Try Refs', 'Last Try', 'Report Line', 'Status Note'].forEach(function (h) { was[h] = r[h] && typeof r[h].getTime === 'function' ? _lgDayOf(r[h]) : r[h]; });
+  // the daily report first: a report that cannot take the line says so, and the update is still kept
+  var rep = _ctdReport(p, today, function (x) { x.lines.push(_ctdLine(r, o, id, now.toISOString())); });
+  if (!rep.success && !rep.skipped) notes.push('It could not be added to today\'s daily report: ' + rep.message);
+  var st = String(p.followUpStatus || ''), viaQ = o.via === 'Online' ? 'Visit' : o.via;
+  if (_QUOTE_FOLLOWUP_STATUSES.indexOf(st) < 0) st = o.outcome === 'Call back' ? 'Will call back' : 'Waiting for reply';
+  var qs = tried ? [] : _ctdQuotes(o.quotes, p, viaQ, st, o.note || o.outcome), next = null;
+  if (tried) { refs.push(id); Object.assign(r, { 'Try Refs': JSON.stringify(refs), 'Last Try': today, 'Note': o.note || r['Note'], 'Via': o.via, 'Outcome': o.outcome }); }
+  else {
+    Object.assign(r, { 'Status': 'Done', 'Done On': today, 'Via': o.via, 'Outcome': o.outcome, 'Person': o.person, 'Note': o.note, 'Next Date': o.nextDate, 'Report Line': id, 'Status Note': '' });
+    if (o.nextDate) next = _ctdNextRow(r, o.nextDate, cfg, me, 1);
+  }
+  Object.assign(r, { 'Undo JSON': JSON.stringify({ at: now.getTime(), kind: 'log', was: was, line: rep.success ? id : '', day: today, quotes: qs, next: next ? next['No'] : '' }), 'Updated By': me, 'Updated At': now });
+  _ctdPut(r);
+  if (next) _sbAppendBlock('ClientDay', [_ctdVals(next)]);
+  _sbAppendBlock('ClientDayLog', [_ctdLogRow(r['No'], tried ? 'no answer' : 'updated', was['Status'], r['Status'], [o.via, o.outcome, o.note, o.nextDate ? 'next ' + o.nextDate : ''].filter(Boolean).join(' · '), me, 1)]);
+  return { success: true, refNo: String(r['No']), row: _ctdOut(r, 'sales', book.live, now.getTime()), next: next ? _ctdOut(next, 'sales', book.live, now.getTime()) : null, inReport: !!rep.success,
+           quotesUpdated: qs.map(function (x) { return x.no; }), message: (tried ? r['Company'] + ' stays on your list.' : r['Company'] + ' updated.') + (notes.length ? ' ' + notes.join(' ') : '') };
+}
+/** undoClientDay({no}) — the last update of a client taken back, within five minutes: the row, its report line (kept, struck
+ *  through), the quotations' follow-up, and the client the next date had added. */
+function undoClientDay(p) {
+  p = p || {};
+  var cfg = _ctdCfg(), no = _ctdDenied(p, cfg, true);
+  if (no) return { success: false, message: no };
+  var me = String(p.actorName).trim(), now = _now(), all = _sbRows('ClientDay').filter(function (r) { return _cbSame(r['Owner'], me); });
+  var r = all.filter(function (x) { return String(x['No']) === String(p.no || ''); })[0], u = {};
+  if (!r) return { success: false, message: 'That client was not found on your list.' };
+  try { u = JSON.parse(String(r['Undo JSON'] || '{}')) || {}; } catch (e) { u = {}; }
+  if (u.kind !== 'log' || now.getTime() - u.at > _CTD_UNDO_MS) return { success: false, message: 'It is too late to undo this here. Correct it in your daily report.' };
+  if (u.next) {
+    var made = all.filter(function (x) { return String(x['No']) === u.next; })[0];
+    if (made && String(made['Status']) === 'Open') { Object.assign(made, { 'Status': 'Undone', 'Undo JSON': '', 'Updated By': me, 'Updated At': now }); _ctdPut(made); }
+  }
+  if (u.line) _ctdReport(p, u.day, function (rep) {
+    var l = rep.lines.filter(function (x) { return x && x.id === u.line; })[0];
+    if (!l || l.voidedAt) return false;
+    l.voidedAt = now.toISOString(); l.voidReason = 'Undone in Clients for today';
+  });
+  _ctdQuotesBack(u.quotes);
+  Object.assign(r, u.was, { 'Undo JSON': '', 'Updated By': me, 'Updated At': now });
+  _ctdPut(r);
+  _sbAppendBlock('ClientDayLog', [_ctdLogRow(r['No'], 'undone', 'Done', r['Status'], '', me, 1)]);
+  return { success: true, refNo: String(r['No']), row: _ctdOut(r, 'sales', _ctdBook().live, now.getTime()), removed: u.next || '', message: r['Company'] + ' is back on your list.' };
+}
+/* ═══ end A438 ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 /** The rep's approved or done client visits in a travel week (Monday to Sunday). submitTravelReplenishment lets a week
  *  through on these as it does on an approved weekly itinerary. */
@@ -27350,6 +27907,7 @@ var HANDLERS = {
   getVisitPlans: getVisitPlans, saveVisitPlan: saveVisitPlan, submitVisitPlans: submitVisitPlans, decideVisitPlans: decideVisitPlans,
   cancelVisitPlan: cancelVisitPlan, markVisitPlanDone: markVisitPlanDone,   // A369
   getCalendar: getCalendar,   // A434
+  getClientDay: getClientDay, checkClientDay: checkClientDay, saveClientDay: saveClientDay, logClientDay: logClientDay, undoClientDay: undoClientDay,   // A438
   getSupplierBook: getSupplierBook, saveSupplierBookSupplier: saveSupplierBookSupplier, mergeSupplierBookSupplier: mergeSupplierBookSupplier,   // A374
   archiveSupplierBookSupplier: archiveSupplierBookSupplier, importSupplierBookHistory: importSupplierBookHistory, importSupplierBookList: importSupplierBookList,
   getCollectionBook: getCollectionBook, saveCollectionDetails: saveCollectionDetails,   // A384
@@ -27491,6 +28049,7 @@ var MUTATIONS = {
   saveItemDetails: 1,   // A387 — one item card's details, and its log rows
   saveBulletin: 1, archiveBulletin: 1, ackBulletin: 1, importBulletinMemos: 1,   // A390 — the bulletin board
   saveShutdown: 1, archiveShutdown: 1,   // A391 — the shutdown calendar
+  saveClientDay: 1, logClientDay: 1, undoClientDay: 1,   // A438 — checkClientDay takes the lock itself, only when it has something to write
   setFollowUpPlan: 1,   // A393 — the director sets a rep's ranked follow-up list
   saveClientAccred: 1, saveClientAccredFile: 1, archiveClientAccredFile: 1,   // A396 — the client hub's accreditation dates and files
   saveCandidateEval: 1, archiveCandidateEval: 1,   // A400 — recruitment evaluation forms
@@ -27525,6 +28084,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A438 CLIENTS FOR TODAY (213; A327 takes 214 or later). Neil, 22 Dec 2026: each sales rep plans the clients to reach out to, 10 a day, with a purpose and an outcome; open quotations are suggested first; a client with no answer or no update is on the next day's list too, until it has an update; a rep sees their own, HR, admin, management and the director see everyone's. New tabs ClientDay and ClientDayLog. New secured actions getClientDay (fast), checkClientDay (finishes what was recorded elsewhere, suggests, fills an unplanned day; takes the lock only to write), saveClientDay, logClientDay, undoClientDay. An update adds its line to the day's ProofReports row (new line type Message) and the ticked quotations' follow-up; _powWrite keeps those lines when an older open page saves. _fugGuide can hand back its touches and checkpoints; its own answer is unchanged. FlowSettings clientsToday, clientsTodayRoles, clientsTodayPerDay 10, clientsTodayStart 2027-01-04. Nothing is ever deleted.
 A434 THE CALENDAR (212; A327 takes 213 or later). Neil, 21 Dec 2026: one calendar for next year with plant visits, office visits, online presentations and client shutdowns, seen by sales, admin, HR, management and the director; a rep plans a monthly or weekly itinerary and turns an entry from planned to actual once the client confirms. His answers: the director still approves a confirmed plant or office visit; a planned entry always has a day; everyone sees every rep's entries. No new tab: VisitPlans gains Kind, Client Confirmed At and Client Confirmed By (28 -> 31; a row with no Kind is a plant visit when its Location is Plant, else an office visit; no backfill), and the status Confirmed (an online presentation the client confirmed: no approval, never travel). getCalendar({from, to}) (secured read; FlowSettings calendar, calendarRoles, default sales, admin, hr, management, director): every rep's visits in the range (never the travel estimate; cancelled ones left out) and every live shutdown overlapping it, the reps, what the caller may do. saveVisitPlan: kind; light (a planned entry needs only the client, kind and day); planning runs to 31 December of next year (was 92 days); send = the client confirmed (stamps Client Confirmed At / By; Pending Director, or Confirmed for an online presentation); entries (up to 40 planned lines, each saved or refused on its own; a twin answers with the existing visit, so a retried line is recognised); moveTo (a planned entry to another day); plan = 'planned' (back to planned, clearing the decision; the log keeps it). submitVisitPlans refuses an entry with no place or people yet and confirms an online presentation instead of sending it. cancelVisitPlan: the rep removes their own planned entry with no reason (Cancel Reason 'Removed from the calendar.', log 'removed') and restore: true puts it back as it was (the Undo). markVisitPlanDone also from Confirmed. Online presentations never reach the travel allowance (_travVisitsFor) or accounting's list (_vpForAccounting); the client hub, the follow-up guide and the Sales plan say 'Online presentation' / 'Online meeting' for them and the Sales plan's last and next visit leave them out. Shutdowns are unchanged. Test: tests/flow/calendar-store.js.
 A433 CLIENT TAX FIELDS AND FASTER JOURNAL WRITES (211; it carries 210; A327 takes 212 or later). The two backend gaps the A432 report left open, each behind a FlowSettings switch ('off' = exactly as 210). clientTaxOffice: saveClient accepted any role and rewrote the whole row, and since A432 the client row sets each order's VAT type, terms and EWT (Payment Terms sets every invoice's due date); sales call it from a pricing request to fill contacts. For a caller outside admin, accounting, management and the director, the VAT type, zero-rating reference, EWT rate, TIN and payment terms are now kept as on file whatever the page sends (the answer lists them in kept); contacts still save, nothing is refused, and a save that sends no terms no longer blanks them. A331's refusal of management's tax changes is unchanged. fastJournal: _postJournal read the whole Journal tab through _removeJournal and wrote each line with appendRow (an old-way invoice: 5 calls); now _journalRowsOf reads only Source and Source No, the lines found are deleted in runs (_journalDeleteRows, from the bottom), and the new lines go in as one block (_journalAppendBlock, which first adds rows when the tab has none spare). Same lines, same order, same values for all 29 callers; saves run one at a time under the script lock, so the block's place cannot be taken. Test: tests/flow/a433-flowapi-211.js.
 A432 THE PORTAL CLEAN-UP (210; it carries A430's 209; A327 takes 211 or later). Neil, 20 Dec 2026: the review of the portal (UI/UX and backend), built all, pushed once; his answers: the menus of accounting, admin and management regrouped; the General ledger (the Journal) is the official ledger and Books stays switched off; of the guards he was asked about, only o2cDirectorBillUnreceived (the director may bill new-way goods not yet received, with a written reason). READS: a get* without the server's secret is refused (_readBlocked; getVersion stays open); Flask /flow/read signs the person in and stamps it; FlowSettings flowReadsSecured = off (director only) is the way back. BANK NUMBERS: '•••• 1234' in getPaymentRequests and getSuppliers; the whole number only from getBankDetails, one record, accounting/admin/director; a masked value sent back keeps the number on file (_bankKeep). GUARDS, each a FlowSettings switch ('off' = exactly as 209): prPaidNeedsRef (paid needs a payment reference and value date), soClientFromMaster (a sales order's customer is on the client list; _soNeedsClient), soDeliveredReason (an old-way order set Delivered by hand with nothing delivered asks a reason), itemNoUnique (no second item with the same Item No; blank and N/A are not numbers), zeroCostWarn (an old-way invoice line costed at 0 asks first), poNeedsPurpose (a PO with no sales order says what it is for, kept in its notes), rcvNeedsPO (a receiving with no PO asks a reason), o2cDirectorBillUnreceived. CLIENT MASTER: getClientReview, previewClientMerge, mergeClientNames, undoClientMerge — a merge writes ONE row (ClientMerges) and rewrites no order, invoice or receivable; a merged spelling reads as its client. REVIEW LISTS (5.9): getReviewLists, read-only, all months, on the Month check (clients missing VAT/terms/TIN, SO customers not on the list, zero-cost stock and duplicate item numbers, invoices at 0 cost or cost above price, SOs billed above their total, receivables negative or with no due date, paid requests with no reference, POs with no SO or purpose, receivings with no PO, shipments delivered with no invoice). Nothing on the live sheet is corrected by this release: every finding is a list to read. The pages (Render) carry the rest: one list kit, the portal's own dialogs, the menus and tabs, the order sheet from every list.

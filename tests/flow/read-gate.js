@@ -26,7 +26,7 @@ sec('1 · no secret, no read');
   });
   const g = raw(c, { action: 'getJournal', flowSecret: 'wrong' });
   ok('a wrong secret is refused too', g.success === false && g.signIn === true, g);
-  ok('getVersion stays open (to confirm a paste)', raw(c, { action: 'getVersion' }).version === 212);
+  ok('getVersion stays open (to confirm a paste)', raw(c, { action: 'getVersion' }).version === 213);
 }
 
 sec('2 · with the secret, reads work as before');
