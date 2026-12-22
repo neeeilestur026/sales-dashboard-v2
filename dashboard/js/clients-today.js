@@ -21,7 +21,8 @@ function _ctFail(e) { return { success: false, message: String((e && e.message) 
 function _ctKey() { return 'hx_ctd1:' + String((CTD.s && (CTD.s.username || CTD.s.name)) || ''); }
 function _ctPlural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 function _ctRef() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-function _ctFirst(n) { return String(n || '').trim().split(/\s+/)[0] || ''; }
+/** A day inside a sentence: "tomorrow", "Friday 8 Jan". */
+function _ctIn(d) { return ctmDayLabel(d, CTD.today).replace(/^(Today|Tomorrow|Yesterday)$/, x => x.toLowerCase()); }
 
 document.addEventListener('DOMContentLoaded', async () => {
   const s = typeof requireClientsTodayAccess === 'function' ? requireClientsTodayAccess() : null;
@@ -80,7 +81,7 @@ function ctTake(r, cached) {
   CTD.rows = (r.rows || []).concat(pending.filter(p => !(r.rows || []).some(x => x.key === p.key && x.status === 'Open')));
   if (r.suggestions) { CTD.sug = r.suggestions; CTD.quotesBy = r.quotesBy || {}; }
   if (!CTD.day) CTD.day = ctHome();
-  if (!CTD.pick || ctmMonday(CTD.pick) !== ctmMonday(CTD.day)) CTD.pick = CTD.day;
+  if (!CTD.pick || ctmMonday(CTD.pick) !== ctmMonday(CTD.day)) CTD.pick = ctFreeDay();
   if (ctBefore() && CTD.own && !CTD.started) { CTD.view = 'week'; }
   CTD.started = true;
   _ctId('ctNotice').innerHTML = '';
@@ -232,10 +233,11 @@ function ctSugHtml(days) {
   const open = days.filter(ctDayOpen), rows = CTD.rows, per = CTD.d.perDay;
   if (!open.length) return '<aside class="ct-side"><h3>Suggestions</h3><p class="ct-none">' + (days[0] > CTD.d.last ? 'This week can be planned from the week before it.' : 'This week is over.') + '</p></aside>';
   const free = open.reduce((a, d) => a + Math.max(0, per - ctmCount(rows, d)), 0), fill = CTD.sug ? ctmFill(open, rows, CTD.sug, per) : [];
-  const to = ctmPlace(open, rows, CTD.pick, per), list = (CTD.sug || []).slice(0, 40);
+  const to = ctmPlace(open, rows, CTD.pick, per), end = days[days.length - 1], late = (x) => x.due && x.due > end ? 1 : 0,
+    list = (CTD.sug || []).slice().sort((a, b) => late(a) - late(b)).slice(0, 40);
   return '<aside class="ct-side"><div class="ct-sh"><h3>Suggestions</h3>' + (fill.length ? '<button type="button" class="btn btn-primary primary" data-fill>Fill my week</button>' : '') + '</div>' +
-    '<p class="ct-none">' + (CTD.sug === null ? 'Reading your quotations and Client Book…' : !list.length ? 'Nothing to suggest. Every client is planned or was updated in the last 7 days.' : free ? 'Add puts a client on ' + _ctE(ctmDayLabel(to, CTD.today)) + '. Choose another day at its heading' + '<span class="ct-dragw">, or drag</span>.' : 'Every day has its ' + per + ' clients. You can still add more.') + '</p>' +
-    (list.length ? '<ul class="ct-sugs">' + list.map(x => '<li class="ct-sug" data-key="' + _ctE(x.key) + '"><div><b>' + _ctE(x.company) + '</b>' + _ctTag(x) + '<span>' + _ctE([x.reason, ctmMoney(x.amount)].filter(Boolean).join(' · ')) + '</span></div><button type="button" class="ct-addb" data-addsug aria-label="Add ' + _ctE(x.company) + ' to ' + _ctE(ctmDayLabel(x.due && x.due > to ? ctmPlace(open, rows, x.due, per) : to, CTD.today)) + '">Add</button></li>').join('') + '</ul>' : '') + '</aside>';
+    '<p class="ct-none">' + (CTD.sug === null ? 'Reading your quotations and Client Book…' : !list.length ? 'Nothing to suggest. Every client is planned or was updated in the last 7 days.' : free ? 'Add puts a client on ' + _ctE(_ctIn(to)) + '. Choose another day at its heading' + '<span class="ct-dragw">, or drag</span>.' : 'Every day has its ' + per + ' clients. You can still add more.') + '</p>' +
+    (list.length ? '<ul class="ct-sugs">' + list.map(x => '<li class="ct-sug" data-key="' + _ctE(x.key) + '"><div><b>' + _ctE(x.company) + '</b>' + _ctTag(x) + '<span>' + _ctE([x.reason, x.due > CTD.today && x.reason.indexOf(ctmShort(x.due)) < 0 ? 'due ' + ctmDow(x.due) + ' ' + ctmShort(x.due) : '', ctmMoney(x.amount)].filter(Boolean).join(' · ')) + '</span></div><button type="button" class="ct-addb" data-addsug aria-label="Add ' + _ctE(x.company) + ' to ' + _ctE(ctmDayLabel(x.due && x.due > to ? ctmPlace(open, rows, x.due, per) : to, CTD.today)) + '">Add</button></li>').join('') + '</ul>' : '') + '</aside>';
 }
 
 /* ── wiring ────────────────────────────────────────────────────────────────────────────────── */
@@ -252,13 +254,15 @@ function ctWire() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || CTD.old || !CTD.d) return; if (Date.now() - CTD.checkedAt > 3 * 60 * 1000) ctCheck(true); else ctRead(); });
   if (typeof window.addEventListener === 'function') window.addEventListener('resize', typeof hxRaf === 'function' ? hxRaf(() => ctThumb(true)) : () => ctThumb(true));
 }
-function ctView(v) { if (v === CTD.view || !CTD.d) return; CTD.view = v; if (v === 'week') CTD.pick = CTD.day; else if (ctmWeek(CTD.day, CTD.d).indexOf(ctHome()) >= 0) CTD.day = ctHome(); ctRender(); }
+/** The day Add starts from: the one shown while it has a place, else the next that has. */
+function ctFreeDay() { const o = ctmWeek(CTD.day, CTD.d).filter(ctDayOpen); return CTD.own && o.length ? ctmPlace(o, CTD.rows, CTD.day, CTD.d.perDay) : CTD.day; }
+function ctView(v) { if (v === CTD.view || !CTD.d) return; CTD.view = v; if (v === 'week') CTD.pick = ctFreeDay(); else if (ctmWeek(CTD.day, CTD.d).indexOf(ctHome()) >= 0) CTD.day = ctHome(); ctRender(); }
 function ctSlide(dir) { const b = _ctId('ctBody'); b.classList.remove('from-l', 'from-r'); if (dir) { void b.offsetWidth; b.classList.add(dir > 0 ? 'from-r' : 'from-l'); } }
 async function ctStep(st) {
   const dir = st === 'next' ? 1 : st === 'prev' ? -1 : 0, was = CTD.day;
   CTD.day = !dir ? ctHome() : CTD.view === 'week' ? ctmStep(ctmAdd(ctmMonday(CTD.day), 7 * dir), 1, CTD.d, true) : ctmStep(CTD.day, dir, CTD.d);
   if (dir === 1 && CTD.day > ctmAdd(CTD.d.last, CTD.own ? 0 : 7)) CTD.day = was;
-  CTD.pick = CTD.day;
+  CTD.pick = ctFreeDay();
   ctSlide(CTD.day === was ? 0 : dir); ctRender();
   if (CTD.d.from && ctmMonday(CTD.day) < CTD.d.from) ctRead();
 }
@@ -375,7 +379,7 @@ function ctAddSug(x, day) {
   const open = ctmWeek(CTD.day, CTD.d).filter(ctDayOpen);
   if (!open.length) return;
   const to = day || ctmPlace(open, CTD.rows, x.due && x.due > CTD.pick && open.indexOf(x.due) >= 0 ? x.due : CTD.pick, CTD.d.perDay);
-  ctAddMany([ctFromSug(x, to)], x.company + ' added to ' + ctmDayLabel(to, CTD.today) + '.');
+  ctAddMany([ctFromSug(x, to)], x.company + ' added to ' + _ctIn(to) + '.');
 }
 function ctFillWeek() {
   const open = ctmWeek(CTD.day, CTD.d).filter(ctDayOpen), f = ctmFill(open, CTD.rows, CTD.sug || [], CTD.d.perDay).slice(0, 60);
@@ -394,7 +398,7 @@ async function ctMove(r, day, reason) {
   if (!a.ok) { r.planned = from; ctRender(); _ctToast(a.message, 'error'); return a; }
   if (due) await ctRead();
   ctRender();
-  _ctSnack(r.company + ' moved to ' + ctmDayLabel(day, CTD.today) + '.', () => ctBack(r.no));
+  _ctSnack(r.company + ' moved to ' + _ctIn(day) + '.', () => ctBack(r.no));
   return a;
 }
 async function ctBack(no) {
@@ -414,8 +418,8 @@ async function ctUndoLog(r) {
 function _ctRadios(name, list, on) { return '<div class="shd-chips" data-g="' + name + '">' + list.map(x => '<label class="shd-cchip"><input type="radio" name="' + name + '" value="' + _ctE(x[0]) + '"' + (x[0] === on ? ' checked' : '') + '><span>' + _ctE(x[1]) + '</span></label>').join('') + '</div>'; }
 function _ctPicked(form, name) { const x = form.querySelector('input[name="' + name + '"]:checked'); return x ? x.value : ''; }
 function _ctSay(form, text, bad) { const m = form.querySelector('.shd-msg'); m.textContent = text; m.className = 'shd-msg' + (bad ? ' bad' : ''); }
-function _ctDays(name, on) {
-  const first = CTD.d.first, last = CTD.d.last, out = [];
+function _ctDays(name, on, after) {
+  const first = after ? ctmAdd(after, 1) : CTD.d.first, last = CTD.d.last, out = [];
   for (let d = first; d <= last; d = ctmAdd(d, 1)) if (ctmWorkday(d, CTD.d)) out.push([d, d === CTD.today ? 'Today' : ctmDow(d) + ' ' + ctmShort(d)]);
   return _ctRadios(name, out, on);
 }
@@ -464,13 +468,14 @@ function ctUpdateSheet(r, back) {
     const nextUp = document.querySelector('#ctBody [data-up]'); if (nextUp && CTD.view === 'day') nextUp.focus({ preventScroll: true });
     _ctSnack(a.message, () => ctUndoLog(a.row));
   });
+  const on = form.querySelector('[name="via"]:checked'); if (on) setTimeout(() => on.focus({ preventScroll: true }), 0);
   return box;
 }
 /** One client's sheet: what it is for, its contact, and (the rep) move it, take it off or change the purpose. */
 function ctCardSheet(r, back) {
   if (r.pending) return _ctToast('Still saving ' + r.company + '…', 'info');
   const can = CTD.own && r.status === 'Open', due = r.planned <= CTD.today, c = r.contact || {};
-  const box = shdSheet('<h3 id="shdSheetTitle">' + _ctE(r.company) + '</h3><p class="shd-sub">' + _ctE(r.status === 'Open' ? 'Planned for ' + ctmDayLabel(r.planned, CTD.today) : r.status === 'Done' ? 'Updated ' + ctmDayLabel(r.doneOn, CTD.today) : r.status) + '</p><dl class="shd-facts">' +
+  const box = shdSheet('<h3 id="shdSheetTitle">' + _ctE(r.company) + '</h3><p class="shd-sub">' + _ctE(r.status === 'Open' ? 'Planned for ' + _ctIn(r.planned) : r.status === 'Done' ? 'Updated ' + _ctIn(r.doneOn) : r.status) + '</p><dl class="shd-facts">' +
     shdFact('Purpose', ctmPurpose(r)) + shdFact('Why now', r.reason) + shdFact('Quotations', r.quotes.join(', ')) + shdFact('Contact', [c.name, c.position, c.phone, c.email].filter(Boolean).join(', ')) + shdFact('What happened', r.outcome ? ctmWhat(r) : '') +
     shdFact('Next date', r.nextDate ? ctmDayLabel(r.nextDate, CTD.today) : '') + shdFact('Tried', r.tries ? _ctPlural(r.tries, 'time') + ', last on ' + ctmShort(r.lastTry) : '') + shdFact('Reason', r.statusNote) + '</dl>' +
     (can ? '<form class="shd-form ct-form" novalidate><fieldset class="shd-field"><legend>Change</legend>' + _ctRadios('op', [['move', 'Move to another day'], ['purpose', 'Change the purpose'], ['off', 'Take off the list']], '') + '</fieldset><div data-op></div><p class="shd-msg" role="status"></p>' +
@@ -481,7 +486,7 @@ function ctCardSheet(r, back) {
   form.addEventListener('change', (e) => {
     if (e.target.name === 'op') {
       const op = e.target.value, why = due ? '<label>Why<input type="text" class="shd-in" name="reason" maxlength="190" autocomplete="off" placeholder="Management sees this"></label>' : '';
-      form.querySelector('[data-op]').innerHTML = op === 'move' ? '<fieldset class="shd-field"><legend>To</legend>' + _ctDays('date', '') + '</fieldset>' + why : op === 'off' ? why : ctPurposeHtml(r.purpose, r.purposeNote);
+      form.querySelector('[data-op]').innerHTML = op === 'move' ? '<fieldset class="shd-field"><legend>To</legend>' + _ctDays('date', '', due ? CTD.today : '') + '</fieldset>' + why : op === 'off' ? why : ctPurposeHtml(r.purpose, r.purposeNote);
       const s = form.querySelector('[type="submit"]'); s.hidden = false; s.textContent = op === 'move' ? 'Move' : op === 'off' ? 'Take off' : 'Save'; if (u) u.hidden = true;
     }
     ctPurposeSync(form); _ctSay(form, '', false);
@@ -534,7 +539,7 @@ function ctAddSheet(back, day) {
     if (!date) return _ctSay(form, 'Choose the day.', true);
     const s = (CTD.sug || []).find(x => x.clientNo === chosen.clientNo);
     shdClose();
-    ctAddMany([Object.assign({ key: chosen.clientNo, inBook: true }, chosen, s || {}, { date, purpose, purposeNote: note, source: 'Rep' })], chosen.company + ' added to ' + ctmDayLabel(date, CTD.today) + '.');
+    ctAddMany([Object.assign({ key: chosen.clientNo, inBook: true }, chosen, s || {}, { date, purpose, purposeNote: note, source: 'Rep' })], chosen.company + ' added to ' + _ctIn(date) + '.');
   });
   ctPurposeSync(form); draw();
 }

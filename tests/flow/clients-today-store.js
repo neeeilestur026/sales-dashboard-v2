@@ -106,6 +106,9 @@ sec('moving and taking off: a reason once the day has come, Undo, nothing delete
   ok('a weekend is refused', /not a working day/.test(save(c, GER, [{ op: 'move', no: no[1], date: '2027-01-09' }]).message));
   ok('too far ahead is refused', /too far ahead/.test(save(c, GER, [{ op: 'move', no: no[1], date: '2027-01-18' }]).message));
   ok('today\'s client moved: a reason', save(c, GER, [{ op: 'move', no: no[3], date: '2027-01-05' }]).needsReason);
+  c.at(2027, 1, 5);
+  ok('one waiting from yesterday cannot be moved to today, which would hide the wait', /on today's list already/.test(save(c, GER, [{ op: 'move', no: no[3], date: '2027-01-05', reason: 'Starting over' }]).message));
+  c.at(2027, 1, 4);
   r = save(c, GER, [{ op: 'move', no: no[3], date: '2027-01-05', reason: 'Asked me to call tomorrow' }]);
   let l = get(c, GER);
   const m = l.rows.filter(x => x.clientNo === 'CB-4');

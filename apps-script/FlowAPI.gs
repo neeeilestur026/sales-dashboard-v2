@@ -21226,6 +21226,7 @@ function saveClientDay(p) {
       var to = _cbDate(e.date), de = dayError(to);
       if (de) return { message: de };
       if (to === day) return { ok: true, no: rno, unchanged: true, row: r };
+      if (due && to <= today) return { message: 'It is on today\'s list already. Choose a later day.' };   // moving it to today would hide how long it has waited
       if (due) {   // today's record keeps it, with the reason; the client goes on as a new row on the new day
         var nr = _ctdNewRow({ no: _bbId('CD') + '-' + (++n), owner: me, clientNo: r['Client No'], company: r['Company'], day: to, purpose: r['Purpose'], purposeNote: r['Purpose Note'],
                               reason: 'Moved from ' + _ctdShort(today) + ': ' + reason, amount: r['Amount'], quotes: _ctdNos(r['Quotations']), source: 'Moved', by: me });
