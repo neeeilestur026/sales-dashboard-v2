@@ -9,7 +9,10 @@ Run:  ./venv/bin/python tests/flow/flask_hardening.py
   5. The legacy Payment Request page opens (it was a 500 on every visit).
   6. The 413 "too large" answer is JSON on every route, not just /flow/*.
   7. A435 — the location may be asked for only on the homes and the DTR page; the camera only on the scanner.
+  8. A437 — the two signature picture routes need a sign-in, and take a picture only.
 """
+import base64
+import io
 import json
 import os
 import sys
@@ -119,6 +122,19 @@ for path in ["/dashboard.html", "/admin.html", "/hr-home.html", "/leadgen-home.h
 for path in ["/calendar.html", "/accounting.html", "/scan.html", "/flow-quotations.html", "/login.html"]:
     ok(path + " may not", "geolocation=()" in _pp(path) and "geolocation=(self)" not in _pp(path), _pp(path))
 ok("the camera stays on the scanner only", "camera=(self)" in _pp("/scan.html") and "camera=()" in _pp("/dashboard.html"))
+
+print("\n8 · the signature picture routes (A437)")
+for path in ("/payroll/signature-clean", "/payroll/signature-save"):
+    r = c.post(path)
+    ok(path + " without a sign-in → 401", r.status_code == 401, r.status_code)
+ROLE["value"] = "sales"
+H = {"X-Session-Token": "t"}
+r = c.post("/payroll/signature-clean", headers=H, data={"picture": (io.BytesIO(b"<svg onload=alert(1)>" * 40), "sig.png")})
+ok("a file that is not a picture is refused", r.status_code == 422 and r.get_json()["success"] is False, (r.status_code, r.get_data(as_text=True)[:200]))
+r = c.post("/payroll/signature-clean", headers=H)
+ok("no file at all is refused", r.status_code == 400, r.status_code)
+r = c.post("/payroll/signature-save", headers=H, json={"image": base64.b64encode(b"not a png" * 50).decode(), "consent": True})
+ok("only a picture can be saved", 400 <= r.status_code < 500 and r.get_json()["success"] is False, (r.status_code, r.get_data(as_text=True)[:200]))
 
 print("\n" + ("all ok" if not FAIL else str(FAIL) + " FAILED"))
 sys.exit(1 if FAIL else 0)

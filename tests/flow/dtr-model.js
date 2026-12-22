@@ -74,5 +74,18 @@ sec('A435 · the taps fill the record from the start date');
      M.dtrNormDay({ date: '2027-01-11', type: 'work', src: 'evil' }).src === undefined);
 }
 
+sec('A437 · what a signature is tied to');
+{
+  const days = M.dtrPrefill('2026-12-A', '', { '2026-11-30': 'Bonifacio Day' }), K = d => M.dtrContentKey('2026-12-A', 'CRUZ, MAE', d), key = K(days);
+  const change = (date, o) => days.map(x => x.date === date ? Object.assign({}, x, o) : x);
+  eq('one line a day after the heading, the cutoff and the person', key.split('\n').length, 3 + days.length);
+  ok('the same days give the same text, through JSON too', K(JSON.parse(JSON.stringify(days))) === key);
+  ok('where a day came from does not count (src, tap)', K(change('2026-12-02', { src: 'tap', tap: { in: '7:58', out: '17:02' } })) === key);
+  ['in1', 'out1', 'in2', 'out2', 'remark'].forEach(k => ok('  another ' + k + ' does', K(change('2026-12-02', { [k]: '9:01' })) !== key));
+  ok('  another type, hours or late mark does', [{ type: 'leave' }, { hours: 7.5 }, { late: true }].every(o => K(change('2026-12-02', o)) !== key));
+  ok('another person or cutoff does', M.dtrContentKey('2026-12-A', 'REYES, TINO', days) !== key && M.dtrContentKey('2026-12-B', 'CRUZ, MAE', days) !== key);
+  ok('a remark cannot imitate another field', K(change('2026-12-02', { remark: 'A|B\nC' })).split('\n').length === 3 + days.length);
+}
+
 console.log(fail ? `\n${fail} of ${n} FAILED` : `\nall ${n} passed`);
 process.exit(fail ? 1 : 0);

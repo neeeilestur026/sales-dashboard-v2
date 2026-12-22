@@ -187,10 +187,10 @@
     var dhomes = typeof BB_HOMES === 'object' && BB_HOMES ? BB_HOMES : {};
     if (DT_ROLES[dr] && dw.name && (location.pathname.split('/').pop() || 'index.html') === (dhomes[dr] || 'dashboard.html') && document.head && !window.hxDtrLoaded) {
       window.hxDtrLoaded = true;
-      ['css/dtr-card.css', 'css/attendance.css'].forEach(function (href) { var dl = document.createElement('link'); dl.rel = 'stylesheet'; dl.href = href; document.head.appendChild(dl); });
+      ['css/dtr-card.css', 'css/dtr-sign.css', 'css/attendance.css'].forEach(function (href) { var dl = document.createElement('link'); dl.rel = 'stylesheet'; dl.href = href; document.head.appendChild(dl); });
       /* A435 — the Today card (time in and time out) rides along: same people, same own home; it stays hidden for anyone
          not on the daily time record (Code.gs answers on: false). */
-      ['js/dtr-model.js', 'js/dtr-card.js', 'js/attendance-model.js', 'js/attendance.js'].forEach(function (src) { var dj = document.createElement('script'); dj.src = src; dj.async = false; document.head.appendChild(dj); });
+      ['js/dtr-model.js', 'js/dtr-sign.js', 'js/dtr-card.js', 'js/attendance-model.js', 'js/attendance.js'].forEach(function (src) { var dj = document.createElement('script'); dj.src = src; dj.async = false; document.head.appendChild(dj); });
     }
   } catch (e) {}
 })();

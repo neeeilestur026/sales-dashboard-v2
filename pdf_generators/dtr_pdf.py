@@ -11,11 +11,14 @@ build_dtr_pdf_bytes(pages) takes a list of page dicts (or one), each:
   present (int), hours (text)                    — the total row
   signatures: {employee, prepared, checked, approved}
   confirmed: '' | 'Confirmed in the portal, 12 Oct 2026'   — the one addition to the design (8 px grey)
-dtr_page_from_record(rec, settings) turns a Code.gs DTR record into that dict.
+  signs: {employee: {png, lines}, prepared: {…}}           — A437: the signature picture over the line, and what is
+                                                             printed under the name (who signed is the name itself)
+dtr_page_from_record(rec, settings, images) turns a Code.gs DTR record into that dict.
 """
+import base64
 import io
 import logging
-from datetime import date as _date
+from datetime import date as _date, datetime as _datetime, timedelta as _timedelta
 
 from PIL import Image
 from reportlab.lib.colors import Color, HexColor, white, black
@@ -301,8 +304,26 @@ def _draw_page(c, d):
         c.setLineWidth(px(1.5))
         c.line(x, line_y, x + col, line_y)
         _text(c, x, line_y - px(6) - px(12) * 0.8, nm, ARCH_B, px(12))
-        if i == 0 and d.get("confirmed"):
+        mark = (d.get("signs") or {}).get(("employee", "prepared", "", "")[i])
+        if mark:
+            if mark.get("png"):
+                _draw_signature(c, x, line_y, col, mark["png"])
+            for k, line in enumerate(mark.get("lines") or []):
+                size = px(8) * min(1, col / max(1, _w(line, LATO, px(8))))
+                _text(c, x, line_y - px(6) - px(12) * 0.8 - px(12) - k * px(10.5), line, LATO, size, GREY_TXT)
+        elif i == 0 and d.get("confirmed"):
             _text(c, x, line_y - px(6) - px(12) * 0.8 - px(12), d["confirmed"], LATO, px(8), GREY_TXT)
+
+
+def _draw_signature(c, x, line_y, col, png):
+    """A437 — the signature picture (transparent PNG) sitting on the line, crossing it a little, as a pen does."""
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    h = px(42)
+    w = h * im.width / im.height
+    if w > col * 0.86:
+        w = col * 0.86
+        h = w * im.height / im.width
+    c.drawImage(ImageReader(im), x + px(6), line_y - px(5), w, h, mask="auto")
 
 
 def build_dtr_pdf_bytes(pages):
@@ -368,8 +389,41 @@ def hours_text(v):
     return str(int(round(f))) if f == round(f) else "%.2f" % f
 
 
-def dtr_page_from_record(rec, settings=None):
-    """rec: one DTR from Code.gs (getDtrForPdf). settings: {checkedBy, approvedBy}."""
+def _manila(iso):
+    """'2027-01-26T06:14:00.000Z' → '26 Jan 2027, 2:14 PM' (Manila is UTC+8 all year)."""
+    try:
+        t = _datetime.strptime(str(iso)[:19], "%Y-%m-%dT%H:%M:%S") + _timedelta(hours=8)
+    except Exception:
+        return ""
+    return "%d %s %d, %d:%02d %s" % (t.day, _MONTHS[t.month - 1][:3], t.year, t.hour % 12 or 12, t.minute, "AM" if t.hour < 12 else "PM")
+
+
+def _signs(sig, images):
+    """A437 — Code.gs says which signatures stand ('valid'), and gives the picture of those only."""
+    out = {}
+    for role in ("employee", "prepared"):
+        s = (sig or {}).get(role)
+        if not s:
+            continue
+        png = None
+        if s.get("state") == "valid":
+            try:
+                png = base64.b64decode((images or {}).get(s.get("imageId")) or "", validate=True) or None
+                if png:
+                    Image.open(io.BytesIO(png), formats=("PNG",)).verify()
+            except Exception:
+                png = None
+        if png:
+            out[role] = {"png": png, "lines": ["Signed electronically · " + _manila(s.get("at")), "Ref " + str(s.get("ref") or "")]}
+        elif s.get("state") == "changed":
+            out[role] = {"png": None, "lines": ["Changed after signing", "Waiting for a new signature"]}
+        else:                                                    # the row or the picture was altered by hand
+            out[role] = {"png": None, "lines": ["The signature could not be verified"]}
+    return out
+
+
+def dtr_page_from_record(rec, settings=None, images=None):
+    """rec: one DTR from Code.gs (getDtrForPdf). settings: {checkedBy, approvedBy}. images: {imageId: base64 PNG}."""
     rec = rec or {}
     settings = settings or {}
     labels = period_labels(rec.get("period"))
@@ -397,6 +451,7 @@ def dtr_page_from_record(rec, settings=None):
         "name": full.upper(), "position": str(rec.get("position") or "").upper(),
         "covered": labels["covered"], "year": labels["year"], "pill": labels["pill"],
         "days": days, "present": int(rec.get("daysPresent") or 0), "hours": hours_text(rec.get("totalHours")),
+        "signs": _signs(rec.get("sig"), images),
         "signatures": {"employee": full, "prepared": str(rec.get("preparedBy") or ""),
                        "checked": str(settings.get("checkedBy") or "Neil Estur"),
                        "approved": str(settings.get("approvedBy") or "Hilario Estur")},
