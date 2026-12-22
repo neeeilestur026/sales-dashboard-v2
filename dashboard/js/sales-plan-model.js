@@ -10,7 +10,7 @@ const SP_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'
 const SP_MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SP_TIERS = ['A', 'B', 'C'];
 const SP_OPEN_STAGES = ['Lead', 'Qualified', 'Technical Review', 'Quotation', 'Negotiation'];
-const SP_ACTIVITY_TYPES = ['Customer visit', 'Phone call', 'Email', 'Online meeting', 'Technical meeting', 'Site survey', 'Quotation follow-up', 'Collection follow-up', 'Sales order', 'Other task'];
+const SP_ACTIVITY_TYPES = ['Customer visit', 'Phone call', 'Email', 'Online meeting', 'Technical meeting', 'Site survey', 'Quotation follow-up', 'Collection follow-up', 'Message', 'Sales order', 'Other task'];   // A438 — Message
 
 function _spS(v) { return String(v == null ? '' : v).trim(); }
 function _spN(v) { const n = Number(v); return isFinite(n) ? n : 0; }

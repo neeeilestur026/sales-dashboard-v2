@@ -1,0 +1,36 @@
+/* A438 — clients for today: the page's rules (dashboard/js/clients-today-model.js).   Run: node tests/flow/clients-today-model.js */
+const M = require('../../dashboard/js/clients-today-model.js');
+let FAIL = 0, N = 0;
+const eq = (l, a, b) => { N++; if (JSON.stringify(a) === JSON.stringify(b)) console.log('  ok   ' + l); else { FAIL++; console.log('  FAIL ' + l + '\n     got  ' + JSON.stringify(a) + '\n     want ' + JSON.stringify(b)); } };
+const meta = { workdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], holidays: ['2027-01-13'] };
+const MON = '2027-01-04', TUE = '2027-01-05', FRI = '2027-01-08', SAT = '2027-01-09', MON2 = '2027-01-11';
+let n = 0;
+const r = (planned, status, more) => Object.assign({ no: 'R' + String(++n).padStart(3, '0'), owner: 'Gerald Lucena', company: 'C' + n, planned, status: status || 'Open', doneOn: '', source: 'Rep', tries: 0, statusNote: '', updatedAt: '' }, more || {});
+const sizes = (d) => [d.moved.length, d.planned.length, d.done.length, d.total];
+
+const a = [r(MON), r(MON, 'Open', { tries: 1 }), r(MON, 'Done', { doneOn: MON }), r(MON, 'Done', { doneOn: TUE }), r(TUE), r(TUE, 'Done', { doneOn: TUE }), r(FRI), r(MON, 'Undone'), r(MON, 'Open', { left: true })];
+eq('Monday as it was that day: the one updated on Tuesday was still waiting', sizes(M.ctmDay(a, MON, TUE, meta)), [0, 3, 1, 4]);
+eq('Tuesday: two moved in, its own two, one of Monday\'s updated today', sizes(M.ctmDay(a, TUE, TUE, meta)), [2, 1, 2, 5]);
+eq('a coming day holds only what is planned for it (it does not guess)', sizes(M.ctmDay(a, FRI, TUE, meta)), [0, 1, 0, 1]);
+eq('on a Saturday the list is Monday\'s, what is open waiting in it', [M.ctmListDay(SAT, meta), sizes(M.ctmDay(a, MON2, SAT, meta))], [MON2, [4, 0, 0, 4]]);
+eq('updated before its day counts on its day', sizes(M.ctmDay([r(FRI, 'Done', { doneOn: TUE })], FRI, FRI, meta)), [0, 0, 1, 1]);
+eq('taken off with a reason is shown apart, not counted', (d => [d.out.length, d.total])(M.ctmDay([r(MON, 'Taken off', { doneOn: MON, statusNote: 'Closed' }), r(MON, 'Taken off', { doneOn: MON })], MON, MON, meta)), [1, 0]);
+eq('waiting: Friday to Monday is one working day; the holiday is skipped', [M.ctmWait(FRI, MON2, meta), M.ctmWait('2027-01-12', '2027-01-14', meta), M.ctmWait(MON, FRI, meta), M.ctmWait(MON, MON, meta)], [1, 1, 4, 0]);
+eq('the moved word', [M.ctmMovedWord(FRI, MON2), M.ctmMovedWord('2027-01-04', '2027-01-14')], ['Moved from Fri', 'Moved from 4 Jan']);
+eq('the week without the holiday', M.ctmWeek('2027-01-14', meta), ['2027-01-11', '2027-01-12', '2027-01-14', '2027-01-15']);
+eq('steps over the weekend, both ways', [M.ctmStep(FRI, 1, meta), M.ctmStep(MON2, -1, meta)], [MON2, FRI]);
+const P = M.ctmPeople(a.concat([Object.assign(r(TUE, 'Open', { source: 'Next date' }), { owner: 'Kimberlyn Blones' })]), ['Gerald Lucena', 'Kimberlyn Blones', 'Mikaella Rufino'], TUE, TUE, meta);
+eq('per rep: updated of total, moved, no answer; a promised client alone is not a plan', P.map(x => [x.updated, x.total, x.moved, x.noAnswer, x.planned]), [[2, 5, 2, 1, true], [0, 1, 0, 0, false], [0, 0, 0, 0, false]]);
+const S = [{ key: 'a' }, { key: 'b', due: '2027-01-06' }, { key: 'c' }, { key: 'd' }, { key: 'e' }];
+eq('fill: up to the number, best first, a later due date not before its day', M.ctmFill([MON, TUE, '2027-01-06'], [r(MON), r(TUE, 'Moved')], S, 2).map(x => x.suggestion.key + ' ' + x.date.slice(8)), ['a 04', 'c 05', 'd 05', 'b 06', 'e 06']);
+eq('Add goes to the chosen day, else the next with a place', [M.ctmPlace([MON, TUE], [r(MON)], MON, 2), M.ctmPlace([MON, TUE], [r(MON), r(MON)], MON, 2), M.ctmPlace([MON, TUE], [r(MON), r(TUE)], TUE, 1)], [MON, TUE, TUE]);
+eq('No answer is only for a call or a visit; Message sent only for a message', [['Email', 'Viber'].every(v => !M.ctmOutcomes(v).some(o => o[0] === 'No answer')), ['Call', 'Visit', 'Online'].every(v => !M.ctmOutcomes(v).some(o => o[0] === 'Message sent'))], [true, true]);
+eq('the quick dates land on working days', M.ctmNextDates(FRI, meta).map(x => x.label + ' ' + x.date), ['Mon 2027-01-11', 'Next week 2027-01-15']);
+const f = { no: 'X', via: 'Email', outcome: 'Message sent', quotes: ['Q1'], clientRef: 'z' };
+eq('a message without a date is stopped here', M.ctmLogParams(f, MON).error, 'Choose when to reach out again.');
+eq('and with one it goes', M.ctmLogParams(Object.assign({ nextDate: TUE }, f), MON).params.nextDate, TUE);
+eq('No answer sends no date and no quotation', (p => [p.nextDate, p.quotes])(M.ctmLogParams({ no: 'X', via: 'Call', outcome: 'No answer', nextDate: TUE, quotes: ['Q1'], clientRef: 'z' }, MON).params), ['', '[]']);
+eq('an outcome that does not go with the way is refused', !!M.ctmLogParams({ via: 'Call', outcome: 'Message sent' }, MON).error, true);
+eq('what happened, in words', M.ctmWhat({ via: 'Email', outcome: 'Reached', note: 'Wants a demo' }), 'Email · They replied · Wants a demo');
+eq('a phone number to tap', M.ctmTel('+63 917 123-4567'), '+639171234567');
+console.log('\n' + (FAIL ? FAIL + ' FAILED of ' + N : N + ' checks passed')); process.exit(FAIL ? 1 : 0);

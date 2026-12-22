@@ -1,0 +1,22 @@
+/* clients-today-card.css — A438 · the "Clients for today" card on the five homes (js/clients-today-card.js). On the A344
+   tokens; the director's home has its own names for some of them, so each falls back to the shared one. */
+#clientsToday .ctc-bar { display: block; height: 5px; margin: 0 0 6px; border-radius: 999px; background: var(--hx-inset); overflow: hidden; }
+#clientsToday .ctc-bar i { display: block; height: 100%; border-radius: 999px; background: var(--hx-ok); transform-origin: left center; }
+#clientsToday .ctc-list { margin: 0; padding: 0; list-style: none; }
+#clientsToday .ctc-row { display: flex; align-items: center; justify-content: space-between; gap: 4px 14px; padding: 10px 2px; border-bottom: 1px solid var(--hx-hair-2); color: var(--hx-ink); text-decoration: none; transition: transform 100ms ease-out; }
+#clientsToday .ctc-row:hover b { color: var(--hx-navy-text); }
+#clientsToday .ctc-row:active { transform: scale(.99); }
+#clientsToday .ctc-row:focus-visible { outline: 2px solid var(--hx-cyan); outline-offset: 1px; border-radius: 8px; }
+#clientsToday .ctc-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+#clientsToday .ctc-who b { font-weight: 600; font-size: 14px; line-height: 1.3; }
+#clientsToday .ctc-who span { font-size: 12.5px; line-height: 1.4; color: var(--hx-ink-3); overflow-wrap: anywhere; }
+#clientsToday .ctc-flag { flex: none; font-size: 12.5px; font-weight: 600; color: var(--hx-warn); }
+#clientsToday .ctc-n { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 110px; font-size: 12.5px; color: var(--hx-ink-3); font-variant-numeric: tabular-nums; }
+#clientsToday .ctc-n strong { font-size: 18px; font-weight: 700; letter-spacing: -.02em; color: var(--hx-ink); }
+#clientsToday .ctc-n .ctc-bar { width: 110px; margin: 0; }
+#clientsToday .ctc-all { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--hx-ok); }
+#clientsToday .ctc-foot { margin: 10px 0 0; font-size: 13px; font-weight: 600; }
+#clientsToday .ctc-foot a { color: var(--hx-navy-text); text-decoration: none; }
+#clientsToday .ctc-foot a:hover { text-decoration: underline; }
+@media (max-width: 640px) { #clientsToday .ctc-row { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { #clientsToday .ctc-row:active { transform: none; } }

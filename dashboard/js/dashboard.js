@@ -96,8 +96,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   } catch (e) {
     // Target not set — no progress bars shown
   }
-  // A407 — the old "Overdue follow-ups" card read the per-rep quotation sheet nothing writes any more; the follow-up
-  // guide card (js/follow-up-guide-card.js) is the one follow-up list.
+  // A407 — the old "Overdue follow-ups" card read the per-rep quotation sheet nothing writes any more; Clients
+  // for today (A438, js/clients-today-card.js) is the one follow-up list.
 });
 
 /**

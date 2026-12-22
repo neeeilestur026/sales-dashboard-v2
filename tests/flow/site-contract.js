@@ -29,6 +29,7 @@ const read = (f) => fs.readFileSync(D + f, 'utf8');
    commit appends its pages; the burn-down is a hard fail for these and a metric for the rest. */
 const PASSED = ['index.html', 'change-password.html', 'email-setup.html', 'leave-request.html', 'hr-dtr.html',   // A422
   'calendar.html',   // A434
+  'clients-today.html',   // A438 (it took over follow-up-guide.html, a redirect stub now)
   'order-recording.html',   // A426
   'director-home.html', 'director-expenses.html', 'director-sales-orders.html', 'director-emails.html',
   'leadgen-home.html', 'leadgen-daily-report.html',

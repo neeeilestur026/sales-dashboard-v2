@@ -692,6 +692,7 @@ SECURED_ACTIONS = [
     "getItemBook", "getItemCard", "getItemHistory", "getItemPhotos", "saveItemDetails",   # A387 — the Item Book
     "getBulletin", "getBulletinFile", "saveBulletin", "archiveBulletin", "ackBulletin", "previewBulletinMemos", "importBulletinMemos",   # A390
     "getShutdowns", "saveShutdown", "archiveShutdown",   # A391 — the shutdown calendar
+    "getClientDay", "checkClientDay", "saveClientDay", "logClientDay", "undoClientDay",   # A438 — clients for today
     "getCalendar",   # A434 — the calendar (every rep's visits and the shutdowns)
     "getFollowUpGuide", "setFollowUpPlan",   # A393 — the follow-up guide
     "getSalesPlan", "getSalesActivity", "saveSalesPlanTarget", "saveSalesPlanAccount", "saveSalesOpp", "archiveSalesOpp",   # A403 — the Sales plan

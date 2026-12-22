@@ -1,5 +1,5 @@
 /* sales-plan-card.js — A403 · "Sales target" on the rep's home (dashboard.html): this month and the year so far, against the
- * targets the director set on the Sales plan. ID-DRIVEN like follow-up-guide-card.js: does nothing unless #salesPlanCard is
+ * targets the director set on the Sales plan. ID-DRIVEN like clients-today-card.js: does nothing unless #salesPlanCard is
  * on the page. One small read (getSalesPlan with summary, FlowAPI 202); js/sales-plan-model.js does the arithmetic. Hidden
  * before FlowAPI 202, for anyone but a sales rep, and when the read fails. Today's last copy is drawn at once ("Updating…")
  * while the fresh read runs — a per-viewer convenience, so every storage access may fail. */

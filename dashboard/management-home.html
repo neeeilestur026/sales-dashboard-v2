@@ -9,6 +9,7 @@
   <!-- A293: the monitoring list, the badges and the timeline dialog, shared with the admin and accounting homes. -->
   <link rel="stylesheet" href="css/shipments.css">
   <link rel="stylesheet" href="css/management-home.css">
+  <link rel="stylesheet" href="css/clients-today-card.css">   <!-- A438 -->
   <link rel="stylesheet" href="css/ledger.css">
   <link rel="stylesheet" href="css/apple.css">
 </head>
@@ -116,8 +117,8 @@
           <div id="isBody"><div class="is-empty">Loading…</div></div>
         </section>
 
-        <!-- A393 — each rep's follow-up week (js/follow-up-team-card.js); hidden until it can be read -->
-        <section class="hx-glass hx-fut" id="followUpTeam" style="display:none;"></section>
+        <!-- A438: each rep's clients for today (js/clients-today-card.js); hidden until it can be read -->
+        <section class="hx-glass" id="clientsToday" style="display:none;"></section>
         <!-- A366: where each team's new daily report stands today, and the way in (js/team-daily-reports-card.js) -->
         <section class="hx-glass hx-tdr" id="teamDailyReports" style="display:none;"></section>
 
@@ -360,6 +361,7 @@
   <script src="js/management-home-page.js"></script>   <!-- A293: the page's own glue — date, the strips, the viewer, the palette, the KPI detail, the rail -->
   <script src="js/team-daily-reports-model.js"></script>   <!-- A366 -->
   <script src="js/team-daily-reports-card.js"></script>
-  <script src="js/follow-up-team-card.js"></script>   <!-- A393 -->
+  <script src="js/clients-today-model.js"></script>   <!-- A438: Clients for today -->
+  <script src="js/clients-today-card.js"></script>
 </body>
 </html>
