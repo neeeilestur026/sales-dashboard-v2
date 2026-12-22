@@ -85,8 +85,10 @@
  *       moveSalaryNotice, getSalaryNotices, getMySalaryNotices, getSalaryNoticeForPdf; sheets Salary
  *       Notices, Salary Notice Log). A salary change now takes effect from a cutoff (Payroll Rate History
  *       column 10, Effective Cutoff): the cutoffs before it are paid at the old rate (getPayrollEmployees
- *       rateSteps). A change recorded before this has no cutoff and works as it did. */
-var CODE_VERSION = 15;
+ *       rateSteps). A change recorded before this has no cutoff and works as it did.
+ *  16 — A441 a salary notice leaves the employee's portal once they signed it (SN_HIDE_SIGNED): the 5 minutes
+ *       of Undo still work, then only HR and the director read it. Nothing is deleted. */
+var CODE_VERSION = 16;
 
 // ─── Configuration ───────────────────────────────────────────
 var USERS_SHEET_ID = _prop('USERS_SHEET_ID');   // AS-1 — set once under Project Settings → Script properties; never in this file
@@ -13021,10 +13023,18 @@ function _snOut(r, idx, me) {
   if (me.role === 'director' || (me.role === 'hr' && !own)) { o.note = String(r['Note']); o.key = _dtrIso(r['Change Key']); o.sentBy = String(r['Sent By']); o.updatedAt = _dtrIso(r['Updated At']); }
   return o;
 }
+/** A441 — true: a signed notice is no longer shown to its employee (HR and the director keep it). false brings it back. */
+var SN_HIDE_SIGNED = true;
+function _snPutAway(r, me) { return SN_HIDE_SIGNED && String(r['Status']) === SN_ST.done && _snUndoMs(r, me) <= 0; }
+/** Why someone may not open it, in words. */
+function _snNo(r, me) {
+  var own = r && r['Username'] && _dtrSame(r['Username'], me.username);
+  return _dtrRefuse(own && String(r['Status']) === SN_ST.done ? 'HR keeps your signed salary notice. Ask HR for a copy.' : 'This is not your salary notice.');
+}
 function _snSees(r, me) {
   var st = String(r['Status']), own = !!r['Username'] && _dtrSame(r['Username'], me.username);
   if (me.role === 'director') return true;
-  if (own) return st === SN_ST.sent || st === SN_ST.ask || st === SN_ST.done;
+  if (own) return st === SN_ST.sent || st === SN_ST.ask || (st === SN_ST.done && !_snPutAway(r, me));
   return me.role === 'hr' && String(r['Signer Role']) === 'hr' && st !== SN_ST.draft && st !== SN_ST.off && !!r['Sent At'];
 }
 /** What the notice still lacks, in words, or ''. */
@@ -13086,7 +13096,7 @@ function handleGetSalaryNoticeForPdf(params) {
     var me = _dtrUser();
     if (!me) return _dtrRefuse('Sign in again.');
     var r = _snFind(params && params.no);
-    if (!r || !_snSees(r, me)) return _dtrRefuse('This is not your salary notice.');
+    if (!r || !_snSees(r, me)) return _snNo(r, me);
     var o = _snOut(r, _sigIndex(true), me), images = {};
     if (_VIA_SERVER) {
       Object.keys(o.sig).forEach(function (k) { if (o.sig[k].state === 'valid') images[o.sig[k].imageId] = ''; });
@@ -13157,7 +13167,7 @@ function handleMoveSalaryNotice(params) {
       var me = _dtrUser(), p = params || {}, act = String(p.act || ''), note = String(p.note || '').trim().slice(0, 500);
       if (!me) return _dtrRefuse('Sign in again.');
       var r = _snFind(p.no);
-      if (!r || !_snSees(r, me)) return _dtrRefuse('This is not your salary notice.');
+      if (!r || !_snSees(r, me)) return _snNo(r, me);
       var st = String(r['Status']), own = !!r['Username'] && _dtrSame(r['Username'], me.username), dir = me.role === 'director' && !own;
       var byDir = String(r['Signer Role']) === 'director', signer = byDir ? dir : me.role === 'hr' && !own, who = _snName(r), mine = null, made = null, msg = '', now = _dtrNow(), sigRole = '';
       var not = function (say) { return _dtrRefuse('This notice is ' + st.toLowerCase() + '. ' + say); };

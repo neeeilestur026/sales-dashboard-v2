@@ -1,5 +1,5 @@
 /* salary-notice-card.js — A440 · the home card of the salary notice, on each person's own home (theme.js adds it).
- *   the employee   a notice waiting for their signature; then "Signed", with Undo for 5 minutes, for the rest of the day
+ *   the employee   a notice waiting for their signature; then "Signed", while it can be undone (5 minutes); after that HR keeps it
  *   HR             the notices waiting for HR's signature or answer
  *   the director   a notice HR returned, or a question on one the director signed
  * It never shows an amount: a home is open on a desk. The window and its styles load only when there is a notice. */
@@ -42,7 +42,7 @@
       mine.forEach(function (n) {
         var t = n.status === 'With employee' ? (n.reply ? '<b>Your question is answered</b><br>Open your salary notice to read the answer, then sign it.' : '<b>You have a Salary Adjustment Notice</b><br>Read it, then sign to acknowledge that you received it.')
           : n.status === 'Question' ? '<b>Your salary notice</b><br>Your question is with ' + (n.signerRole === 'director' ? 'the director' : 'HR') + '.'
-          : n.status === 'Acknowledged' && Date.now() - new Date(n.answeredAt).getTime() < 12 * 3600000 ? '<b>Your salary notice is signed</b><br>It stays under My payslips.' : '';
+          : n.status === 'Acknowledged' && Date.now() - new Date(n.answeredAt).getTime() < 5 * 60000 ? '<b>Your salary notice is signed</b><br>HR keeps the signed copy.' : '';
         if (t) out.push([t, n.no, n.status === 'With employee' ? 'Read and sign' : 'Open', n.status === 'With employee']);
       });
       team.filter(function (n) { return n.status !== 'Draft' && snWaits(n, s.role); }).forEach(function (n) {
@@ -68,6 +68,7 @@
       var n = e.detail; if (!n) return;
       if (!put(n.mine ? mine : team, n) && !n.mine) team.unshift(n);
       draw();
+      if (n.mine && n.status === 'Acknowledged') setTimeout(draw, 5 * 60000 + 500);   // A441: signed, it leaves the home with the Undo
     });
     /* after the home's own reads, so the burst at sign-in stays as it is */
     setTimeout(function () {

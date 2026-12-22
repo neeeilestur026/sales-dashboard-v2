@@ -26,7 +26,7 @@ const get = (params) => JSON.parse(c.doGet({ parameter: params }).getContent());
 
 sec('1 · the lists carry the last 4');
 {
-  ok('getCodeVersion answers 15', get({ action: 'getCodeVersion' }).version === 15);
+  ok('getCodeVersion answers 16', get({ action: 'getCodeVersion' }).version === 16);
   const pr = get({ action: 'getPaymentRequests', token: 'T-management' });
   const r = (pr.data || [])[0] || {};
   ok('getPaymentRequests shows •••• 8901', pr.success && r.accountNumber === MASK && r.accountLast4 === '8901', pr);

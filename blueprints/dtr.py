@@ -81,7 +81,7 @@ def salary_notice_pdf():
     res = gs_json(_config.DASHBOARD_APPS_SCRIPT_URL, json={"action": "getSalaryNoticeForPdf", "no": no}, timeout=60)
     if not isinstance(res, dict) or not res.get("success"):
         msg = str((res or {}).get("message") or "Could not read the notice.") if isinstance(res, dict) else "Could not read the notice."
-        return jsonify({"success": False, "message": msg}), 403 if "not your" in msg.lower() else 502
+        return jsonify({"success": False, "message": msg}), 403 if "not your" in msg.lower() or "HR keeps" in msg else 502
     try:
         rec = res.get("data") or {}
         pdf = build_salary_notice_pdf_bytes(notice_from_record(rec, res.get("images") or {}))
