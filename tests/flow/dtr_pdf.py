@@ -118,5 +118,60 @@ late["days"][0].update(late=True, remark="")
 ok("a late day with no remark prints LATE in the remarks", dtr_page_from_record(late, {})["days"][0]["remark"] == "LATE")
 ok("hours print like the sample: 8, 104, 6.33", [dtr_page_from_record(dict(gayle_record(), totalHours=x), {})["hours"] for x in (8, 104, 6.333)] == ["8", "104", "6.33"])
 
+print("\n== 4 · A437: signatures ==")
+import base64  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+from pdf_generators.dtr_sign_image import clean_signature  # noqa: E402
+
+
+def made_up(n):
+    im = Image.new("RGB", (900, 420), (250, 250, 248))
+    ImageDraw.Draw(im).line([(100 + i * 7, 210 + int(120 * __import__("math").sin(i / (4.0 + n)))) for i in range(100)], fill=(20, 20, 30), width=9)
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return base64.b64encode(clean_signature(b.getvalue())).decode()
+
+
+def signed(emp="valid", prep="valid"):
+    r = gayle_record()
+    r.update(employeeAnswer="confirmed", answeredAt="2026-10-12T02:14:00.000Z",
+             sig={"employee": {"state": emp, "at": "2026-10-12T06:14:09.000Z", "ref": "K7AB-C2D3", "imageId": "IMG-1"},
+                  "prepared": {"state": prep, "at": "2026-10-11T16:05:00.000Z", "ref": "M4XY-P9QR", "imageId": "IMG-2"}})
+    return r
+
+
+IMGS = {"IMG-1": made_up(1), "IMG-2": made_up(4)}
+SO = {"checkedBy": "Neil Estur", "approvedBy": "Hilario Estur"}
+
+
+def page_of(rec, images):
+    data = build_dtr_pdf_bytes(dtr_page_from_record(rec, SO, images))
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        p = pdf.pages[0]
+        return data, squash(p.extract_text() or ""), [i for i in p.images if i["top"] > p.height * 0.8], p.height, len(pdf.pages)
+
+
+base_data, base_txt, base_imgs, H, _ = page_of(gayle_record(), {})
+ok("no signature: no picture near the foot, no extra line", not base_imgs and "Signed" not in base_txt and "Ref" not in base_txt)
+data, txt, imgs, H, pages = page_of(signed(), IMGS)
+ok("signed by both: two pictures, still one page", len(imgs) == 2 and pages == 1, imgs)
+ok("  the employee's is over their line, HR's over Prepared by", imgs[0]["x0"] < 60 and 150 < imgs[1]["x0"] < 200, [i["x0"] for i in imgs])
+ok("  when (Manila time) and the Ref, under each name", all(w in txt for w in ("Signedelectronically·12Oct2026,2:14PM", "RefK7AB-C2D3", "Signedelectronically·12Oct2026,12:05AM", "RefM4XY-P9QR")), txt[-400:])
+ok("  in place of the older line", "Confirmedintheportal" not in txt)
+lines_ok = all(w["bottom"] < H - 30 for w in pdfplumber.open(io.BytesIO(data)).pages[0].extract_words() if w["text"].startswith(("K7AB", "M4XY")))
+ok("  clear of the footer bar", lines_ok)
+_, txt, imgs, _, _ = page_of(signed(emp="changed"), {"IMG-2": IMGS["IMG-2"]})
+ok("changed after signing: the employee's picture is gone and it says why; HR's stands", len(imgs) == 1 and "Changedaftersigning" in txt and "Waitingforanewsignature" in txt and "RefM4XY-P9QR" in txt and "K7AB" not in txt)
+_, txt, imgs, _, _ = page_of(signed(emp="broken"), IMGS)
+ok("a row altered by hand draws nothing, even with a picture", len(imgs) == 1 and "couldnotbeverified" in txt)
+for bad in ("", "not base64!", base64.b64encode(b"%PDF-1.4").decode()):
+    _, txt, imgs, _, _ = page_of(signed(), {"IMG-1": bad, "IMG-2": IMGS["IMG-2"]})
+    ok("a picture that is missing or not a PNG (%r) never breaks the PDF" % bad[:8], len(imgs) == 1 and "couldnotbeverified" in txt)
+old = gayle_record()
+old.update(employeeAnswer="confirmed", answeredAt="2026-10-12T02:14:00.000Z", sig={})
+ok("a record confirmed before signatures keeps its line", "Confirmedintheportal,12Oct2026" in page_of(old, {})[1])
+if os.environ.get("SHOW"):
+    open(os.environ["SHOW"], "wb").write(build_dtr_pdf_bytes([dtr_page_from_record(signed(), SO, IMGS), dtr_page_from_record(signed(emp="changed"), SO, IMGS)]))
+
 print("\n%s" % ("all %d passed" % N if not FAIL else "%d of %d FAILED" % (FAIL, N)))
 sys.exit(1 if FAIL else 0)
