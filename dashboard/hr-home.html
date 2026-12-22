@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/daily-reports.css">
   <link rel="stylesheet" href="css/payslip-card.css">
   <link rel="stylesheet" href="css/hr-home.css">
+  <link rel="stylesheet" href="css/clients-today-card.css">   <!-- A438 -->
   <link rel="stylesheet" href="css/ledger.css">
   <link rel="stylesheet" href="css/apple.css">
 </head>
@@ -172,6 +173,9 @@
           </div>
         </section>
 
+        <!-- A438: each rep's clients for today (js/clients-today-card.js); hidden until it can be read -->
+        <section class="hx-glass" id="clientsToday" style="display:none;"></section>
+
         <!-- A397: where each team's new daily report stands today, and the way in (js/team-daily-reports-card.js) -->
         <section class="hx-glass hx-tdr" id="teamDailyReports" style="display:none;"></section>
 
@@ -220,6 +224,8 @@
   <script src="js/auth.js"></script>
   <script src="js/ledger-nav.js"></script>
   <script src="js/flow-api.js"></script>
+  <script src="js/clients-today-model.js"></script>   <!-- A438: Clients for today -->
+  <script src="js/clients-today-card.js"></script>
   <script src="js/hr-home.js"></script>
   <!-- A264: Daily Reports section — same module stack the management home uses. -->
   <script src="js/report-render.js"></script>

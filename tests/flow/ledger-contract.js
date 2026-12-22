@@ -118,7 +118,7 @@ sec('2 · contrast meets WCAG AA in both themes');
 
 /* ── 3 · the pages ─────────────────────────────────────────────────────────────────────────── */
 sec('3 · exactly the in-scope pages carry the look');
-const EXCLUDED = ['scan.html', 'collect.html', 'labels.html', 'index.html', 'director-recommender.html', 'clients.html', 'hr-memos.html', 'shutdown-calendar.html',   // A385 · A390 · A434: redirect stubs
+const EXCLUDED = ['scan.html', 'collect.html', 'labels.html', 'index.html', 'director-recommender.html', 'clients.html', 'hr-memos.html', 'shutdown-calendar.html', 'follow-up-guide.html',   // A385 · A390 · A434 · A438: redirect stubs
   'report.html', 'my-reports.html', 'performance.html', 'quotation-summary.html', 'pending-items.html', 'weekly-itinerary.html',   // A407: redirect stubs (js/page-moved.js)
   'reconcile-2026-costs.html', 'replace-2026-sos.html', 'update-2025-costs.html'];
 const PAGES = fs.readdirSync(D).filter(f => f.endsWith('.html') && !f.startsWith('_')).sort();
@@ -310,9 +310,10 @@ function guardAdmits(page, role) {
   ok('  the bell, its badge, dropdown and list, and the theme toggle keep their ids, once', ids.length === 0, ids);
   /* A407 — one of everything (Neil, 25 Nov 2026): the sales menu is these 17 pages, in this order, in both looks; the
      personal pages (leave, payslips, email, password) sit apart, in the avatar menu or at the end of the classic bar. */
-  /* A434 — 16: the Calendar (after Home) took over the shutdown calendar and Client visits. */
-  const SALES_17 = ['dashboard.html', 'calendar.html', 'product-finder.html', 'flow-pricing-request.html', 'flow-quotations.html', 'quotation-status.html', 'item-book.html',
-    'flow-inventory.html', 'director-client-book.html', 'follow-up-guide.html', 'sales-plan.html',
+  /* A434 — 16: the Calendar (after Home) took over the shutdown calendar and Client visits.
+     A438 — still 16: Clients for today (after the Calendar) took over the follow-up guide. */
+  const SALES_17 = ['dashboard.html', 'calendar.html', 'clients-today.html', 'product-finder.html', 'flow-pricing-request.html', 'flow-quotations.html', 'quotation-status.html', 'item-book.html',
+    'flow-inventory.html', 'director-client-book.html', 'sales-plan.html',
     'flow-travel.html', 'flow-commissions.html', 'sales-emails.html', 'my-daily-report.html', 'flow-guide.html'];
   const ME_PAGES = ['leave-request.html', 'my-payslips.html', 'email-setup.html', 'change-password.html'];
   const salesOn = navbar(AUTH, 'sales', { on: true });

@@ -8,6 +8,7 @@
      pending-items.html             → flow-quotations.html      (Quotations)
      weekly-itinerary.html          → client-visits.html        (Client visits)
      shutdown-calendar.html (A434)  → calendar.html             (the Calendar)
+     follow-up-guide.html (A438)    → clients-today.html        (Clients for today)
    Revert A407 to bring the old pages back. */
 (function () {
   var me = document.currentScript;

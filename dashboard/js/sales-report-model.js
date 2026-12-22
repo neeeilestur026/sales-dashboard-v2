@@ -27,7 +27,8 @@ const SR_TARGETS = {
 const SR_FOLLOW_DAYS = [3, 5, 7, 14];              // A393 — after the sent date, then every SR_FOLLOW_THEN days until won or lost;
 const SR_FOLLOW_THEN = 7;                          // a weekend due date moves to Monday (FlowAPI's follow-up guide uses the same)
 const SR_LINE_TYPES = ['Call', 'Performance call', 'Quote result', 'Sales order', 'Visit', 'Other task',   // A371 — Other task (Neil, 26 Oct: "add other tasks")
-                       'Online meeting', 'Technical meeting', 'Site survey', 'Collection follow-up'];   // A403 — the workbook's other activity types
+                       'Online meeting', 'Technical meeting', 'Site survey', 'Collection follow-up',   // A403 — the workbook's other activity types
+                       'Message'];   // A438 — an email, Viber or text recorded in Clients for today; not counted as a call
 /* A403 — Neil, 23 Nov 2026 (the Sales plan's Daily Activity): meetings, site surveys and collection follow-ups are their own
    lines, logged from one "+ Meeting or survey" dialog and counted on one tile. */
 const SR_MEETING_TYPES = ['Online meeting', 'Technical meeting', 'Site survey', 'Collection follow-up'];
@@ -195,6 +196,22 @@ function srAddLink(line, linkType, linkId, linkLabel, nowIso) {
   line.linkType = _srS(linkType) || 'none'; line.linkId = _srS(linkId); line.linkLabel = _srS(linkLabel);
   if (!line.linkId) { line.linkType = 'none'; line.linkLabel = ''; }
   return line;
+}
+/** A438 — lines the server kept because Clients for today added (or voided) them while this page was open: put into the
+ *  page's own copy, so the next save and the 4:30 numbers have them. Returns how many changed. */
+function srMergeKept(report, kept) {
+  let n = 0;
+  if (!report || !Array.isArray(report.lines)) return n;
+  (Array.isArray(kept) ? kept : []).forEach(l => {
+    if (!l || !l.id) return;
+    const at = report.lines.findIndex(x => x.id === l.id), line = Object.assign({}, l, { history: Array.isArray(l.history) ? l.history : [] });
+    if (at < 0) report.lines.push(line);
+    else if (line.voidedAt && !report.lines[at].voidedAt) Object.assign(report.lines[at], { voidedAt: line.voidedAt, voidReason: line.voidReason });
+    else return;
+    n++;
+  });
+  if (n) report.lines.sort((a, b) => _srS(a.loggedAt).localeCompare(_srS(b.loggedAt)));
+  return n;
 }
 /** A void keeps the line, struck through, with its reason. Never a delete. */
 function srVoidLine(line, reason, nowIso) {
@@ -755,7 +772,7 @@ function srWeek(ix, me, day, reports, emailsByDay) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { srGuideDay, SR_TARGETS, SR_FOLLOW_DAYS, SR_FOLLOW_THEN, srFollowRule, srFollowStep, srCfg, srIndex, srBlank, srFill, srNewLine, srEditLine, srAddLink, srVoidLine, srLinked,
+  module.exports = { srGuideDay, srMergeKept, SR_TARGETS, SR_FOLLOW_DAYS, SR_FOLLOW_THEN, srFollowRule, srFollowStep, srCfg, srIndex, srBlank, srFill, srNewLine, srEditLine, srAddLink, srVoidLine, srLinked,
                      srPlanned, srDayType, srOpenQuotes, SR_LINK_KINDS, srLinkItems, srLinkPick, srLinkFind, srFollowUps, srOtherFollowUps, srFollowUpChoices, srDaysBetween, srQuotesSent, srWithin48, srPortalTiles, srMineTiles,
                      srSnapshot, srPortalFeed, srClientBookText, srOtherActivity, srLinkOptions, srBookClients, srContactLabel, srCallLookup, srWeek, srCallLog, srVisitLog, srClock, srMoney, srDow, srDayLong,
                      srWeekDays, srShiftWeekend, srAddDays, srMailCount, srMailGoneNote, srMailKey, SR_MAIL_IDS_MAX, srMailWaitTile };

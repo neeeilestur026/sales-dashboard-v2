@@ -204,9 +204,11 @@ function _srSave(opts) {
       SR_UI.saved[day] = Object.assign({}, prev, { date: day, user: SR_UI.me.name, report, updatedAt: r.updatedAt || _srNowIso(), reportNo: r.reportNo,
         submittedAt: r.submittedAt || prev.submittedAt || '', snapshot: o.submit ? o.snapshot : prev.snapshot || null });
       if (r.givenAt !== undefined && r.givenAt !== '') SR_UI.saved[day].report.am.givenAt = r.givenAt;
+      srMergeKept(SR_UI.saved[day].report, r.kept);   // A438 — lines from Clients for today
       SR_UI.backend = true;
       if (day === SR_UI.day) {
         if (r.givenAt) SR_UI.state.am.givenAt = r.givenAt;
+        srMergeKept(SR_UI.state, r.kept);
         SR_UI.unsaved = false;
         _srDraftDrop(day);
         _srRefresh();
@@ -812,10 +814,15 @@ function _srSubmitPm() {
   const bl = _srId('srBlocker');
   if (bl) SR_UI.state.pm.blocker = bl.value.trim();
   if (!SR_UI.state.pm.blocker) { if (bl) { bl.focus(); bl.setAttribute('aria-invalid', 'true'); } _srStatus('Type one line of blocker — or "no blocker" — first.', 'bad'); return; }
-  const n = _srNums();
-  const snap = srSnapshot(n.portal, n.mine, SR_UI.day, SR_UI.state);
-  snap.at = _srNowIso();
-  _srSave({ submit: true, snapshot: snap });
+  /* A438 — an ordinary save first: it brings back what Clients for today added while this page was open (perhaps on the
+     phone), so the numbers fixed at 4:30 count those calls and visits. A refused save says why and nothing is submitted. */
+  const day = SR_UI.day;
+  _srSave().then(r => {
+    if (!r || !r.success || day !== SR_UI.day) return;
+    const n = _srNums(), snap = srSnapshot(n.portal, n.mine, day, SR_UI.state);
+    snap.at = _srNowIso();
+    return _srSave({ submit: true, snapshot: snap });
+  });
 }
 function _srToggleBooking(id) {
   const list = SR_UI.state.bookings, i = list.indexOf(id);

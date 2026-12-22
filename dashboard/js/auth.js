@@ -417,13 +417,13 @@ function requireClientHubAccess() {
   return session;
 }
 
-/* A393 — the follow-up guide (follow-up-guide.html): a rep's own week; the director and management read any rep's
-   (FlowSettings followUpGuideRoles). */
-const FLOW_FOLLOW_UP_ROLES = ['sales', 'director', 'management'];
-function requireFollowUpGuideAccess() {
+/* A438 — clients for today (clients-today.html): a rep's own list; HR, admin, management and the director read every rep's
+   (FlowSettings clientsTodayRoles). It took the place of the A393 follow-up guide, whose page forwards to it. */
+const FLOW_CLIENTS_TODAY_ROLES = ['sales', 'hr', 'admin', 'management', 'director'];
+function requireClientsTodayAccess() {
   const session = getSession();
   if (!session) { window.location.href = 'index.html'; return null; }
-  if (!FLOW_FOLLOW_UP_ROLES.includes(session.role)) { window.location.href = _homeForRole(session.role); return null; }
+  if (!FLOW_CLIENTS_TODAY_ROLES.includes(session.role)) { window.location.href = _homeForRole(session.role); return null; }
   return session;
 }
 
@@ -759,6 +759,10 @@ function renderNavbar(activePage) {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         Calendar
       </a>
+      <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">   <!-- A438 — clients for today -->
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Clients for Today
+      </a>
       <div class="nav-dropdown">
         <button class="nav-dropdown-btn ${salesActive ? 'active' : ''}">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -965,7 +969,7 @@ function renderNavbar(activePage) {
         </div>
       </div>`;
   } else if (session.role === 'management') {
-    const mApprPages = ['flow-quotations', 'flow-purchase-orders', 'flow-payment-requests', 'flow-other-payables', 'flow-pricing-request', 'management-leave', 'flow-commissions', 'commission-payout-report', 'management-itinerary', 'client-visits', 'quotation-board', 'client-tracker', 'purchase-request-tracker', 'quotation-status', 'calendar', 'sales-plan', 'follow-up-guide'];   // A207 · A216 · A217 · A226 · A369 · A391 · A393 · A403
+    const mApprPages = ['flow-quotations', 'flow-purchase-orders', 'flow-payment-requests', 'flow-other-payables', 'flow-pricing-request', 'management-leave', 'flow-commissions', 'commission-payout-report', 'management-itinerary', 'client-visits', 'quotation-board', 'client-tracker', 'purchase-request-tracker', 'quotation-status', 'calendar', 'sales-plan', 'clients-today'];   // A207 · A216 · A217 · A226 · A369 · A391 · A393 · A403
     const mFinPages = ['accounting-summary', 'balance-sheet', 'ap-aging-monthly', 'flow-month-check', 'flow-inventory', 'flow-ap-aging', 'flow-ar-aging', 'flow-lifecycle', 'flow-payments'];   // A223 · A271 dropped management-sales-orders
     const mAcctPages = ['leave-request', 'change-password'];
     /* A231 — the operational Process Flow. Only the pages management could NOT already reach: every
@@ -1004,7 +1008,7 @@ function renderNavbar(activePage) {
           <a href="client-visits.html" class="${activePage === 'client-visits' ? 'active' : ''}">Client Visits</a>   <!-- A369 -->
           <a href="management-itinerary.html" class="${activePage === 'management-itinerary' ? 'active' : ''}">Older Itineraries</a>   <!-- A407 — the weekly itineraries, before client visits -->
           <a href="calendar.html" class="${activePage === 'calendar' ? 'active' : ''}">Calendar</a>   <!-- A434 — the calendar (it took over the A391 shutdown calendar) -->
-          <a href="follow-up-guide.html" class="${activePage === 'follow-up-guide' ? 'active' : ''}">Follow-up Guide</a>   <!-- A393 -->
+          <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">Clients for Today</a>   <!-- A438 -->
           <a href="sales-plan.html" class="${activePage === 'sales-plan' ? 'active' : ''}">Sales Plan</a>   <!-- A403 -->
           <a href="commission-payout-report.html" class="${activePage === 'commission-payout-report' ? 'active' : ''}">Sales Commissions${_soon(session.role)}</a>
         </div>
@@ -1092,7 +1096,7 @@ function renderNavbar(activePage) {
   } else if (session.role === 'director') {
     const dirPayablesActive = ['supplier-list', 'flow-payment-requests', 'flow-other-payables', 'director-expenses', 'flow-commissions', 'commission-payout-report', 'commission-rates', 'flow-travel', 'flow-payments'].includes(activePage);   // A207 · A212 · A223
     const dirReportsActive = ['director-sales-orders', 'accounting-summary', 'balance-sheet', 'ap-aging-monthly', 'flow-month-check', 'flow-order-recording'].includes(activePage);   // A426
-    const dirTeamActive = ['all-daily-reports', 'team-daily-reports', 'team-performance', 'management-itinerary', 'client-visits', 'calendar', 'bulletin', 'sales-plan', 'follow-up-guide'].includes(activePage);   // A216, A366, A369, A390, A391, A393, A403
+    const dirTeamActive = ['all-daily-reports', 'team-daily-reports', 'team-performance', 'management-itinerary', 'client-visits', 'calendar', 'bulletin', 'sales-plan', 'clients-today'].includes(activePage);   // A216, A366, A369, A390, A391, A393, A403
     const dirAcctActive = ['director-emails', 'email-setup', 'change-password', 'pf-admin', 'collection-details'].includes(activePage);
     // A175: one quotation page — the builder and the history live together on flow-quotations.html.
     const dirQuoteActive = ['flow-quotations', 'quotation-board', 'client-tracker', 'website-requests', 'quotation-status'].includes(activePage);   // A217 · A338
@@ -1177,7 +1181,7 @@ function renderNavbar(activePage) {
           <a href="management-itinerary.html" class="${activePage === 'management-itinerary' ? 'active' : ''}">Older Itineraries</a>   <!-- A407 — the weekly itineraries, before client visits -->
           <a href="team-performance.html" class="${activePage === 'team-performance' ? 'active' : ''}">Team Performance</a>
           <a href="calendar.html" class="${activePage === 'calendar' ? 'active' : ''}">Calendar</a>   <!-- A434 — the calendar (it took over the A391 shutdown calendar) -->
-          <a href="follow-up-guide.html" class="${activePage === 'follow-up-guide' ? 'active' : ''}">Follow-up Guide</a>   <!-- A393 -->
+          <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">Clients for Today</a>   <!-- A438 -->
           <a href="sales-plan.html" class="${activePage === 'sales-plan' ? 'active' : ''}">Sales Plan</a>   <!-- A403 -->
           <a href="bulletin.html" class="${activePage === 'bulletin' ? 'active' : ''}">Bulletin Board</a>   <!-- A390 -->
         </div>
@@ -1294,6 +1298,10 @@ function renderNavbar(activePage) {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         Calendar
       </a>
+      <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">   <!-- A438 — clients for today -->
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Clients for Today
+      </a>
       <a href="hr-employees.html" class="${activePage === 'hr-employees' ? 'active' : ''}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         Employees
@@ -1366,7 +1374,7 @@ function renderNavbar(activePage) {
        order — Home, the Calendar (A434: it took over Client visits and the shutdown calendar), Quote, Clients, Field, the daily report, the guide. The old daily report, My reports, both client
        trackers, Pending items, Quotation summary and the weekly itinerary are gone (their pages send a saved link on). */
     const quoteActive = ['product-finder', 'flow-pricing-request', 'flow-quotations', 'quotation-status', 'item-book', 'flow-inventory', 'quotation-board', 'client-tracker', 'purchase-request-tracker'].includes(activePage);   // A190 · A207 · A217 · A382 · A387
-    const clientsActive = ['clients', 'director-client-book', 'follow-up-guide', 'sales-plan'].includes(activePage);   // A393 · A403 (A434: the shutdown calendar is the Calendar)
+    const clientsActive = ['clients', 'director-client-book', 'sales-plan'].includes(activePage);   // A393 · A403 (A434: the shutdown calendar is the Calendar)
     const fieldActive = ['client-visits', 'flow-travel', 'flow-commissions', 'sales-emails'].includes(activePage);   // A208 · A214 · A369
     const accountActive = ['email-setup', 'change-password'].includes(activePage);
     navLinks = `
@@ -1377,6 +1385,10 @@ function renderNavbar(activePage) {
       <a href="calendar.html" class="${activePage === 'calendar' ? 'active' : ''}">   <!-- A434 — the calendar -->
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         Calendar
+      </a>
+      <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">   <!-- A438 — clients for today -->
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Clients for Today
       </a>
       <div class="nav-dropdown">
         <button class="nav-dropdown-btn ${quoteActive ? 'active' : ''}">
@@ -1401,7 +1413,6 @@ function renderNavbar(activePage) {
         </button>
         <div class="nav-dropdown-menu">
           <a href="director-client-book.html" class="${activePage === 'director-client-book' ? 'active' : ''}">Client Book</a>
-          <a href="follow-up-guide.html" class="${activePage === 'follow-up-guide' ? 'active' : ''}">Follow-up Guide</a>   <!-- A393 -->
           <a href="sales-plan.html" class="${activePage === 'sales-plan' ? 'active' : ''}">Sales Plan</a>   <!-- A403 -->
         </div>
       </div>
@@ -1890,17 +1901,16 @@ async function flowComputeActions(session) {
       }
       if (notSent) add('report', 'ok', notSent + ' approved quotation(s) still not sent to the client', 'flow-quotations.html');
       if (replied) add('report', 'info', replied + ' client repl' + (replied === 1 ? 'y' : 'ies') + ' waiting on you', 'flow-quotations.html');
-      /* A407 — the follow-ups due are the follow-up guide's, the one list the home card, the daily report and My quotations
-         show: the count comes from the guide card's copy of today (this browser). Without one, nothing here; the 7-day count
-         this used to show named other quotations than the guide. */
-      let fug = null;
+      /* A438 — the follow-ups due are in Clients for today, the one list: the count comes from this browser's copy of it
+         (the home's card and the page keep it). Without one, nothing here (A407: the old 7-day count named others). */
+      let ctd = null;
       try {
-        const c = JSON.parse(localStorage.getItem('hx_fug1:' + (session.username || session.name) + ':me') || 'null');
-        if (c && c.success && c.summary && c.planFrom && c.today === (typeof flowToday === 'function' ? flowToday() : hxToday())) fug = c;
-      } catch (e) { fug = null; }
-      const fuN = fug ? (fug.summary.quotesDue || 0) : 0;
-      if (fuN) add('report', 'warn', fuN + ' quotation follow-up' + (fuN === 1 ? '' : 's') + ' due', 'follow-up-guide.html');
-      else if (chase && !fug && !(typeof flowVersionAtLeast === 'function')) add('report', 'warn', chase + ' quotation(s) with no client reply — due a follow-up', 'flow-quotations.html');
+        const c = JSON.parse(localStorage.getItem('hx_ctd1:' + (session.username || session.name)) || 'null');
+        if (c && c.success && c.today === (typeof flowToday === 'function' ? flowToday() : hxToday()) && !(c.start && c.today < c.start)) ctd = c;
+      } catch (e) { ctd = null; }
+      const waiting = ctd ? (ctd.rows || []).filter(x => x.status === 'Open' && x.planned <= ctd.today && !x.left).length : 0;
+      if (waiting) add('report', 'warn', waiting + ' client' + (waiting === 1 ? '' : 's') + ' for today still to update', 'clients-today.html');
+      else if (chase && !ctd && !(typeof flowVersionAtLeast === 'function')) add('report', 'warn', chase + ' quotation(s) with no client reply — due a follow-up', 'flow-quotations.html');
       if (noOrder) add('report', 'warn', noOrder + ' sent quotation(s) still with no sales order', 'flow-sales-orders.html');
     }).catch(() => {}));
   }

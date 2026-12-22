@@ -9,7 +9,7 @@
   <!-- A290 — the brand system (tokens, both themes, the deck, glass, buttons) then this page's own look. -->
   <link rel="stylesheet" href="css/payslip-card.css">
   <link rel="stylesheet" href="css/new-daily-report-card.css">
-  <link rel="stylesheet" href="css/follow-up-guide.css">   <!-- A393: the follow-up guide card -->
+  <link rel="stylesheet" href="css/clients-today-card.css">   <!-- A438 -->
   <link rel="stylesheet" href="css/sales-plan.css">   <!-- A403: the Sales target card -->
   <link rel="stylesheet" href="css/sales-home.css">
   <link rel="stylesheet" href="css/ledger.css">
@@ -87,8 +87,8 @@
           <div id="flowActionCenter"></div>
         </section>
 
-        <!-- A393: today's follow-ups from the rep's top 50 (js/follow-up-guide-card.js); hidden until it can be read -->
-        <section class="hx-glass" id="followUpGuide" style="display:none;"></section>
+        <!-- A438: the clients to reach out to today (js/clients-today-card.js); hidden until it can be read -->
+        <section class="hx-glass" id="clientsToday" style="display:none;"></section>
 
         <!-- A277: leads the lead-gen user handed to this rep. Id-driven (js/leads-for-you.js); hides itself when empty. -->
         <section class="hx-glass" id="leadsForYou" style="display:none;"></section>
@@ -183,8 +183,8 @@
   <script src="js/my-clients-card.js"></script>     <!-- A358: My clients -->
   <script src="js/shutdown-calendar-model.js"></script>   <!-- A391: the dates for the Coming shutdowns card -->
   <script src="js/shutdowns-card.js"></script>       <!-- A391: Coming shutdowns -->
-  <script src="js/follow-up-guide-model.js"></script>   <!-- A393: the follow-up guide, drawn -->
-  <script src="js/follow-up-guide-card.js"></script>    <!-- A393: Today's follow-ups -->
+  <script src="js/clients-today-model.js"></script>   <!-- A438: Clients for today -->
+  <script src="js/clients-today-card.js"></script>
   <script src="js/sales-plan-model.js"></script>   <!-- A403: the Sales target card's arithmetic -->
   <script src="js/sales-plan-card.js"></script>    <!-- A403: Sales target -->
   <script src="js/auth.js"></script>

@@ -28,7 +28,7 @@ const W = (function () {
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   require('./hxutil').load(ctx);
-  ['flow-api.js', 'client-rollup.js', 'itinerary-week.js', 'sales-report-model.js', 'quotation-status-model.js', 'follow-up-guide-model.js', 'client-book-model.js', 'sales-plan-model.js', 'client-hub-model.js']
+  ['flow-api.js', 'client-rollup.js', 'itinerary-week.js', 'sales-report-model.js', 'quotation-status-model.js', 'client-book-model.js', 'sales-plan-model.js', 'client-hub-model.js']
     .forEach(f => vm.runInContext(fs.readFileSync(path.join(DASH, 'js', f), 'utf8'), ctx, { filename: f }));
   return ctx;
 })();
@@ -87,15 +87,8 @@ run('__due = {}; __G.days.filter(function (d) { return d.today; })[0].quotes.con
 const qs = JSON.parse(run('JSON.stringify(qsBuild(__Q, { hasSO: {}, links: {}, cfg: null, salesOrders: [], today: "2026-11-25", guideDue: __due }).rows.filter(function (r) { return r.due; }).map(function (r) { return r.q.quotationNo; }).sort())'));
 ok('due: the two the guide has open (the done one is not)', qs.join() === 'Q-CARRY,Q-DAY7', qs);
 
-sec('4 · the guide card shows labels, not ranks');
-const row = run('fugRowHtml(' + JSON.stringify(G.clients.find(c => c.clientNo === 'CB-2')) + ', "2026-11-25", {})');
-ok('a Major client carries a "Major" chip', /class="fg-rank fg-tag t-major">Major</.test(row) && !/fg-rank">\d/.test(row), row);
+sec('4 · the guide carries the book\'s labels, not ranks (A438: its card is Clients for today now)');
 ok('the plan is the three labelled clients, Major first (no rank list, nothing "not live")', G.clients.map(c => c.label).join() === 'Major,Minor,Developing' && G.notLive.length === 0);
-const fakeWeek = '{ planFrom: "book", planSize: 5, days: [{ date: "2026-11-23", dow: "Mon", clients: [{}, {}] }, { date: "2026-11-24", dow: "Tue", today: true, clients: [] }] }';
-ok('the day\'s head line counts clients, not ranks (and says nothing on a day with none)', run('fugSubtitle(' + fakeWeek + ', "2026-11-23", true)') === 'Mon 23 Nov · 2 of your 5 clients' &&
-   run('fugSubtitle(' + fakeWeek + ', "2026-11-24", true)') === 'Tuesday', [run('fugSubtitle(' + fakeWeek + ', "2026-11-23", true)'), run('fugSubtitle(' + fakeWeek + ', "2026-11-24", true)')]);
-const card = read('js/follow-up-guide-card.js');
-ok('the week table says "All N clients this week" with a Label column from the book', /All ' \+ \(g\.planSize \|\| 0\) \+ ' clients this week/.test(card) && /'Label' : '#'/.test(card));
 
 sec('5 · one ranking on every page');
 ok('the Client Book offers Major, Minor and Developing', run('CB_TIERS.join()') === 'Major,Minor,Developing');
@@ -127,7 +120,7 @@ sec('8 · one daily report for a rep');
 const mdr = read('js/my-daily-report.js');
 ok('a rep gets no "Old daily report" button, and the page is called "Daily report"', !/sales: 'report\.html'/.test(mdr) && /h\.textContent = 'Daily report'/.test(mdr));
 ok('the report no longer says the old one still works', !/old daily report still works/.test(read('js/sales-report.js')));
-ok('the home\'s nudge counts the guide\'s follow-ups (its copy of today), not the 7-day rule', /hx_fug1:' \+ \(session\.username \|\| session\.name\) \+ ':me'/.test(read('js/auth.js')) && /quotation follow-up' \+ \(fuN === 1/.test(read('js/auth.js')));
+ok('A438: the home\'s nudge counts the clients still to update in Clients for today (its copy of today), not the 7-day rule', /'hx_ctd1:' \+ \(session\.username \|\| session\.name\)/.test(read('js/auth.js')) && / for today still to update', 'clients-today\.html'\)/.test(read('js/auth.js')) && !/hx_fug1/.test(read('js/auth.js')));
 
 sec('9 · a request just submitted is shown (PR-202611-046 / 047, 26 Nov)');
 const pr = read('js/flow-pricing-request.js'), sub = pr.slice(pr.indexOf("flowMsg('formMsg', `${res.message} (${res.prNo})${extra}`, true);"), pr.indexOf('function resetForm()'));

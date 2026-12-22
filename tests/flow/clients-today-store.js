@@ -101,6 +101,8 @@ sec('moving and taking off: a reason once the day has come, Undo, nothing delete
   eq('Undo', [r.success, r.results[0].row.status, r.results[0].row.planned], [true, 'Open', '2027-01-04']);
   r = save(c, GER, [{ op: 'move', no: no[1], date: '2027-01-07' }]);
   eq('a coming client moves freely, the same row', [r.success, r.results[0].row.planned, r.results[0].no], [true, '2027-01-07', no[1]]);
+  const dr = save(c, GER, [add(8, '2027-01-04')]).results[0].no;
+  eq('an add just made is undone without a reason', [save(c, GER, [{ op: 'drop', no: dr }]).success, get(c, GER).rows.find(z => z.no === dr).status], [true, 'Undone']);
   ok('a weekend is refused', /not a working day/.test(save(c, GER, [{ op: 'move', no: no[1], date: '2027-01-09' }]).message));
   ok('too far ahead is refused', /too far ahead/.test(save(c, GER, [{ op: 'move', no: no[1], date: '2027-01-18' }]).message));
   ok('today\'s client moved: a reason', save(c, GER, [{ op: 'move', no: no[3], date: '2027-01-05' }]).needsReason);

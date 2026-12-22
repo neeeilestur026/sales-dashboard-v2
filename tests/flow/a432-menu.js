@@ -45,8 +45,8 @@ sec('1 · the menus of accounting, admin and management (review 4.5)');
 {
   const names = role => C.__N[role].map(s => s[0]);
   eq('accounting reads Sell, Buy, Stock, Collect, then Books, Team, Setup', names('accounting'), ['Home', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup']);
-  eq('admin the same, then System (A434: the Calendar after Home)', names('admin'), ['Home', 'Calendar', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup', 'System']);
-  eq('management keeps Approvals first (its main job), then the same order', names('management'), ['Home', 'Calendar', 'Approvals', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup']);
+  eq('admin the same, then System (A434: the Calendar after Home)', names('admin'), ['Home', 'Calendar', 'Clients for today', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup', 'System']);
+  eq('management keeps Approvals first (its main job), then the same order', names('management'), ['Home', 'Calendar', 'Clients for today', 'Approvals', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup']);
   const sect = (role, name) => (C.__N[role].find(s => s[0] === name) || [])[2] || [];
   eq('  accounting Buy follows the work: PO, payment request, its slip, AP, payment, other payables', sect('accounting', 'Buy').map(x => x[0]),
      ['flow-purchase-orders.html', 'flow-payment-requests.html', 'accounting-billing.html', 'flow-ap-aging.html', 'flow-payments.html', 'flow-other-payables.html']);
@@ -58,7 +58,7 @@ sec('1 · the menus of accounting, admin and management (review 4.5)');
      sect(r, 'Setup').some(x => x[0] === 'month-check.html') && sect(r, 'Setup').some(x => x[0] === 'order-recording.html') && !sect(r, 'Collect').some(x => x[0] === 'month-check.html')));
   ok('  each page is in a menu once', ['admin', 'accounting', 'management'].every(r => { const p = pagesOf(r); return p.length === new Set(p).size; }));
   ok('Books (the switched-off engine) is in no menu, either look', !/'books\.html'/.test(NAV) && !/href="books\.html"/.test(AUTH));
-  ok('  the director keeps its menu, less Books', C.__N.director.map(s => s[0]).join('|') === 'Home|Calendar|Pricing|Client Book|Client hub|Quotes|Payables|Reports|Team|Tools');
+  ok('  the director keeps its menu, less Books', C.__N.director.map(s => s[0]).join('|') === 'Home|Calendar|Clients for today|Pricing|Client Book|Client hub|Quotes|Payables|Reports|Team|Tools');
   ok('order recording admits the three roles', ['admin', 'accounting', 'management'].every(r => guardAdmits('order-recording.html', r)));
 }
 

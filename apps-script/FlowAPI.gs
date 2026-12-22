@@ -20897,7 +20897,7 @@ function _ctdContact(json) {
 function _ctdOut(r, role, live, moment) {
   var cno = String(r['Client No'] || '').trim(), c = cno ? live[cno] : null, st = String(r['Status'] || 'Open'), undo = {};
   try { undo = JSON.parse(String(r['Undo JSON'] || '{}')) || {}; } catch (e) { undo = {}; }
-  var o = { no: String(r['No']), owner: String(r['Owner'] || ''), clientNo: cno, company: String((c && c['Company']) || r['Company'] || ''), label: c ? String(c['Tier'] || '') : '',
+  var o = { no: String(r['No']), key: _ctdKey(cno, r['Company']), owner: String(r['Owner'] || ''), clientNo: cno, company: String((c && c['Company']) || r['Company'] || ''), label: c ? String(c['Tier'] || '') : '',
             inBook: !!c, planned: _lgDayOf(r['Planned For']), purpose: String(r['Purpose'] || ''), purposeNote: String(r['Purpose Note'] || ''), reason: String(r['Reason'] || ''),
             source: String(r['Source'] || ''), quotes: _ctdNos(r['Quotations']), status: st, doneOn: _lgDayOf(r['Done On']), via: String(r['Via'] || ''), outcome: String(r['Outcome'] || ''),
             person: String(r['Person'] || ''), note: String(r['Note'] || ''), nextDate: _lgDayOf(r['Next Date']), tries: _ctdList(r['Try Refs']).length, lastTry: _lgDayOf(r['Last Try']),
@@ -21143,6 +21143,7 @@ function _ctdApply(settles, fill, me, cfg, today) {
 /** saveClientDay({entries: [{op, …}]}) — the rep's own plan, several changes at once, each on its own:
  *   add {clientNo | company + quotes, date, purpose, purposeNote?, reason?, amount?, quotes?, source?, clientRef}
  *   purpose {no, purpose, purposeNote?} · move {no, date, reason?} · off {no, reason?} · back {no} (the Undo of a move or an off)
+ *   drop {no} (the Undo of an add, or of Fill my week, just made)
  *  A client whose day has come is moved or taken off only with a reason. */
 function saveClientDay(p) {
   p = p || {};
@@ -21199,6 +21200,13 @@ function saveClientDay(p) {
       if (_ctdHasOpen(rows.concat(add), me, _ctdKey(r['Client No'], r['Company']), rno)) return { message: r['Company'] + ' is on your list already.' };
       Object.assign(r, { 'Status': 'Open', 'Planned For': u.day, 'Done On': '', 'Status Note': '', 'Undo JSON': '', 'Updated By': me, 'Updated At': now });
       _ctdPut(r); logs.push(_ctdLogRow(rno, 'undone', st, 'Open', '', me, ++n));
+      return { ok: true, no: rno, row: r };
+    }
+    if (op === 'drop') {
+      var made0 = _fugAt(r['Created At']);
+      if (st !== 'Open' || ['Rep', 'Suggested'].indexOf(String(r['Source'])) < 0 || _ctdList(r['Try Refs']).length || !made0 || now.getTime() - made0.getTime() > _CTD_UNDO_MS) return { message: 'It is too late to undo this here.' };
+      Object.assign(r, { 'Status': 'Undone', 'Updated By': me, 'Updated At': now });
+      _ctdPut(r); logs.push(_ctdLogRow(rno, 'undone', 'planned', '', '', me, ++n));
       return { ok: true, no: rno, row: r };
     }
     if (st !== 'Open') return { message: r['Company'] + ' is ' + (st === 'Done' ? 'updated' : st.toLowerCase()) + ' already.' };
