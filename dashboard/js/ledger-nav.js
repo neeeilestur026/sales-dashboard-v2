@@ -65,7 +65,7 @@ const LEDGER_NAV = {
     ['Quotes', 'file', [['website-requests.html', 'Website requests'], ['flow-quotations.html', 'All quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-purchase-orders.html', 'Purchase orders'], ['product-finder.html', 'Product finder']]],
     ['Payables', 'card', [['supplier-list.html', 'Supplier list'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['flow-payments.html', 'Payment register'], ['director-expenses.html', 'Expenses'], ['flow-travel.html', 'Travel allowance'], ['commission-payout-report.html', 'Commissions for payroll'], ['commission-rates.html', 'Commission rates']]],
     ['Reports', 'chart', [['director-sales-orders.html', 'Sales orders'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet'], ['payroll-books.html', 'Payroll in the books'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording']]],   // A426
-    ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['team-performance.html', 'Team performance'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A391 · A393 · A403 · A407 the weekly itineraries are the older ones
+    ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['salary-notices.html', 'Salary notices'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['team-performance.html', 'Team performance'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A391 · A393 · A403 · A407 the weekly itineraries are the older ones
     ['Tools', 'tool', [['director-emails.html', 'Email'], ['pf-admin.html', 'Product finder data'], ['scan.html', 'Scanner'], ['item-book.html', 'Items'], ['collect.html', 'Collect'], ['collection-details.html', 'Collection details']]]
   ],
   accounting: [
@@ -118,7 +118,7 @@ const LEDGER_NAV = {
     ['Home', 'home', 'hr-home.html'],
     ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
     ['Clients for today', 'clip', 'clients-today.html'],   // A438 — who each rep reaches out to today
-    ['People', 'users', [['hr-employees.html', 'Employees'], ['hr-recruitment.html', 'Recruitment'], ['hr-reviews.html', 'Reviews'], ['hr-accreditations.html', 'Accreditations'], ['hr-training.html', 'Training'], ['hr-grievances.html', 'Grievances']]],
+    ['People', 'users', [['hr-employees.html', 'Employees'], ['salary-notices.html', 'Salary notices'], ['hr-recruitment.html', 'Recruitment'], ['hr-reviews.html', 'Reviews'], ['hr-accreditations.html', 'Accreditations'], ['hr-training.html', 'Training'], ['hr-grievances.html', 'Grievances']]],
     ['Leave', 'cal', 'hr-leave.html'],
     ['Work', 'bag', [['hr-tasks.html', 'Tasks'], ['hr-dtr.html', 'Daily time records'], ['hr-daily-report.html', 'Daily report'], ['bulletin.html', 'Bulletin board']]],   // A390 — the board replaced HR Memos
     ['Content', 'pen', [['hr-campaigns.html', 'Campaigns'], ['hr-content-calendar.html', 'Content calendar']]],

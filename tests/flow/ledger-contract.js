@@ -249,11 +249,11 @@ const hrefs = (html) => [...new Set((html.match(/href="([a-z0-9-]+\.html)"/g) ||
    not open before. */
 const HOME_EXTRA = {
   admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html', 'hr-dtr.html', 'order-recording.html'],   // A422 — daily time records · A432 order recording (review 4.5 Setup)
-  director: ['flow-purchase-orders.html', 'hr-dtr.html'],
+  director: ['flow-purchase-orders.html', 'hr-dtr.html', 'salary-notices.html'],   // A440 — salary notices
   accounting: ['accounting-billing.html', 'order-recording.html'],
   management: ['management-sales-orders.html', 'hr-dtr.html', 'order-recording.html'],
   sales: [], marketing: [], leadgen: [],
-  hr: ['hr-accreditations.html', 'hr-campaigns.html', 'hr-content-calendar.html', 'hr-grievances.html', 'hr-reviews.html', 'hr-training.html', 'hr-dtr.html']
+  hr: ['hr-accreditations.html', 'hr-campaigns.html', 'hr-content-calendar.html', 'hr-grievances.html', 'hr-reviews.html', 'hr-training.html', 'hr-dtr.html', 'salary-notices.html']
 };
 function guardAdmits(page, role) {
   const src = read(page), js = [...src.matchAll(/<script src="js\/([^"]+)"/g)].map(m => m[1]).filter(j => !['theme.js', 'api.js', 'auth.js', 'flow-api.js', 'ledger-nav.js'].includes(j));

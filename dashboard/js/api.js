@@ -166,12 +166,13 @@ const NO_CACHE_ACTIONS = ['login', 'logout', 'updateSalesOrder', 'markSentToSale
   'undoDtrSign', 'resignDtr',   // A437 — signatures (the picture itself is saved through Flask)
   'timeIn', 'timeOut', 'undoTimeOut', 'attachTapLocation', 'saveAttendanceSettings', 'refreshDtrFromTaps',   // A435 — time in and out
   'save13thMonthImport', 'release13thMonth',   // A425 — the 13th month, imported and released
+  'saveSalaryNotice', 'moveSalaryNotice',   // A440 — the Salary Adjustment Notice
   'save13thMonthFromPayroll'   // A431 — the finished year's approved payroll becomes the slips
 ];
 
 // Read-only actions that must always fetch fresh data (use GET, skip cache).
 // Stale cache caused approved quotations to revert to "Pending" on refresh.
-const NO_CACHE_READS = ['getMySignature', 'verifyDtrSign', 'getMyAttendance', 'getAttendance', 'getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
+const NO_CACHE_READS = ['getSalaryNotices', 'getMySalaryNotices', 'getMySignature', 'verifyDtrSign', 'getMyAttendance', 'getAttendance', 'getMyPayslips', 'get13thMonthImport', 'getIncentivesToRecord', 'getDtrs', 'getMyDtrs', 'getPendingQuotations', 'getAllPRs', 'getPaymentRequests', 'getBillingRecords', 'getBillingDetail', 'getPendingPOs', 'getShipmentTimeline', 'getShipmentHistory', 'getGlobalAuditLog', 'getAuditLogFilterValues', 'getProfitReports', 'getPayrollHours', 'getPayrollRegister', 'getPayrollIncentives', 'getPayrollHolidays', 'getSalaryDeductions', 'getMySalaryDeductions', 'getPayrollContributionTables', 'getPayrollEmployerShares'];
 
 /**
  * General-purpose fetch wrapper with caching.
@@ -1362,7 +1363,7 @@ function apiSaveDtrSettings(p) {
 }
 /* A437 — the signature on a daily time record. A person's own picture is cleaned and saved by Flask; signing sends no
    picture (the server uses the saved one), so a page can only ever sign for the person signed in. */
-function apiGetMySignature() { return fetchFromAPI({ action: 'getMySignature' }, { noCache: true }); }
+function apiGetMySignature(use) { return fetchFromAPI(use ? { action: 'getMySignature', use: use } : { action: 'getMySignature' }, { noCache: true }); }   // A440 — use: 'notice' works while the DTR's switch is off
 function apiUndoDtrSign(dtrNo) { return fetchFromAPI({ action: 'undoDtrSign', dtrNo: dtrNo }, { noCache: true }); }
 function apiResignDtr(dtrNo, as) { return fetchFromAPI({ action: 'resignDtr', dtrNo: dtrNo, as: as || 'employee' }, { noCache: true }); }
 function apiVerifyDtrSign(ref) { return fetchFromAPI({ action: 'verifyDtrSign', ref: ref }, { noCache: true }); }
@@ -1371,7 +1372,30 @@ async function _signPost(path, body, headers) {
   return resp.json().catch(() => ({ success: false, message: 'The portal did not answer. Try again.' }));
 }
 function apiCleanSignature(blob) { const f = new FormData(); f.append('picture', blob, 'signature'); return _signPost('/payroll/signature-clean', f); }
-function apiSaveMySignature(image) { return _signPost('/payroll/signature-save', JSON.stringify({ image: image, consent: true }), { 'Content-Type': 'application/json' }); }
+function apiSaveMySignature(image, use) { return _signPost('/payroll/signature-save', JSON.stringify(use ? { image: image, consent: true, use: use } : { image: image, consent: true }), { 'Content-Type': 'application/json' }); }
+/* A440 — the Salary Adjustment Notice. Who takes a step is the session's person; Code.gs checks each one. */
+function apiGetSalaryNotices() { return fetchFromAPI({ action: 'getSalaryNotices' }, { noCache: true }); }
+function apiGetMySalaryNotices() { return fetchFromAPI({ action: 'getMySalaryNotices' }, { noCache: true }); }
+function apiSaveSalaryNotice(n) {
+  const q = { action: 'saveSalaryNotice' };
+  ['no', 'employee', 'key', 'prevAmount', 'prevUnit', 'newAmount', 'newUnit', 'cutoff', 'title', 'position', 'department', 'type', 'typeOther'].forEach(k => { q[k] = n[k] === undefined || n[k] === null ? '' : n[k]; });
+  return fetchFromAPI(q, { noCache: true });
+}
+function apiMoveSalaryNotice(no, act, note) { return fetchFromAPI({ action: 'moveSalaryNotice', no: no, act: act, note: note || '' }, { noCache: true }); }
+/** no may be a promise (a draft saved first): the tab opens on the click, so the browser never blocks it. */
+async function apiOpenSalaryNoticePdf(no) {
+  const win = window.open('', '_blank');
+  try {
+    const resp = await fetch('/payroll/salary-notice-pdf', { method: 'POST', headers: hxAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ no: await no }) });
+    if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw new Error(j.message || 'The PDF could not be made.'); }
+    const url = URL.createObjectURL(await resp.blob());
+    if (win) win.location.href = url; else window.open(url, '_blank');
+    return { success: true };
+  } catch (e) {
+    if (win) win.close();
+    return { success: false, message: e.message };
+  }
+}
 /* A435 — time in and time out. Who taps is the session's person (Code.gs); the time is the server's clock; the page
    sends no time. The place follows the tap (attachTapLocation, within 3 minutes). */
 function apiGetMyAttendance() { return fetchFromAPI({ action: 'getMyAttendance' }, { noCache: true }); }

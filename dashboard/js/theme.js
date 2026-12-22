@@ -193,4 +193,13 @@
       ['js/dtr-model.js', 'js/dtr-sign.js', 'js/dtr-card.js', 'js/attendance-model.js', 'js/attendance.js'].forEach(function (src) { var dj = document.createElement('script'); dj.src = src; dj.async = false; document.head.appendChild(dj); });
     }
   } catch (e) {}
+  /* A440 — the salary notice card (js/salary-notice-card.js), on everyone's own home: anyone can be an employee. It stays
+     empty, and loads nothing more, unless there is a notice for them. */
+  try {
+    var snu = JSON.parse(localStorage.getItem('session') || 'null'), shomes = typeof BB_HOMES === 'object' && BB_HOMES ? BB_HOMES : {};
+    if (snu && typeof snu.role === 'string' && snu.role && snu.name && (location.pathname.split('/').pop() || 'index.html') === (shomes[snu.role] || 'dashboard.html') && document.head && !window.hxSalaryLoaded) {
+      window.hxSalaryLoaded = true;
+      var snj = document.createElement('script'); snj.src = 'js/salary-notice-card.js'; snj.async = false; document.head.appendChild(snj);
+    }
+  } catch (e) {}
 })();

@@ -7,6 +7,7 @@
  *
  *   dtrSignOpen({ title, sum, statement, ok, act })  → what act() answered, or null when closed without signing.
  *                                                      act runs when the person presses ok; it does the signing.
+ *                                                      use: 'notice' signs a salary notice (A440), whatever the DTR's switch says.
  *   dtrSignOpen({ manage: true })                    → only the picture: true when saved.
  *   dtrSignCheck()                                   → type a Ref, read whose signature it is.
  *   dtrSignAt(iso)                                   → '26 Jan, 2:14 PM' (Manila)
@@ -116,12 +117,12 @@
     }
     function preview() {
       show(w, 'This is how it will look', dtrSignStrip(draft, me) +
-        '<p class="hx-ask-m">By using it, you agree that it counts as your handwritten signature on daily time records.</p>',
+        '<p class="hx-ask-m">By using it, you agree that it counts as your handwritten signature on the daily time records and salary notices you sign.</p>',
         '<button type="button" class="hx-ask-no" data-s="again">Choose another</button><button type="button" class="hx-ask-ok" data-s="use">Use this signature</button>');
     }
     function use() {
       busy(w, true, 'Saving…');
-      apiSaveMySignature(draft).then(function (r) {
+      apiSaveMySignature(draft, o.use).then(function (r) {
         busy(w, false);
         if (w.over()) return;
         if (!r || !r.success) throw new Error((r && r.message) || 'Your signature could not be saved. Try again.');
@@ -160,7 +161,7 @@
       else if (a === 'sign') go();
     });
     show(w, o.manage ? 'Your signature' : (o.title || 'Sign your daily time record'), '<div class="dsg-paper dsg-wait" role="status"><span>Getting your signature…</span></div>', NO, '.hx-ask-no');
-    apiGetMySignature().then(function (r) {
+    apiGetMySignature(o.use).then(function (r) {
       if (w.over()) return;
       if (!r || !r.success) throw new Error((r && r.message) || 'Your signature could not be read. Close this and try again.');
       if (r.has && src(r.image)) { saved = r.image; sign(); } else add();
@@ -193,8 +194,8 @@
         if (!r.found) { out.innerHTML = '<p class="dsg-res"><b>Not found</b>No signature has this Ref. Check the letters again.</p>'; return; }
         var say = SAYS[r.state] || SAYS.broken, who = String(r.employee || '').split(',');
         out.innerHTML = '<p class="dsg-res' + (r.state === 'valid' ? ' ok' : r.state === 'broken' || r.state === 'changed' ? ' bad' : '') + '"><b>' + esc(say[0]) + '</b>' + esc(say[1]) + '</p>' +
-          '<dl class="dsg-dl"><dt>Signed by</dt><dd>' + esc(r.by) + '</dd><dt>As</dt><dd>' + (r.role === 'prepared' ? 'Prepared by' : 'Employee') + '</dd><dt>When</dt><dd>' + esc(dtrSignAt(r.at)) + '</dd>' +
-          '<dt>Record</dt><dd>' + esc(dtrPersonName(who[0], (who[1] || '').trim())) + ', ' + esc(dtrLabels(r.period).short) + '</dd></dl>';
+          '<dl class="dsg-dl"><dt>Signed by</dt><dd>' + esc(r.by) + '</dd><dt>As</dt><dd>' + ({ prepared: 'Prepared by', issued: 'Issued for the company', received: 'Acknowledged by the employee' }[r.role] || 'Employee') + '</dd><dt>When</dt><dd>' + esc(dtrSignAt(r.at)) + '</dd>' +
+          '<dt>Record</dt><dd>' + (r.notice ? 'Salary notice ' + esc(r.dtrNo) + ', ' : '') + esc(dtrPersonName(who[0], (who[1] || '').trim())) + ', ' + esc(dtrLabels(r.period).short) + '</dd></dl>';
       }).catch(function (e) { busy(w, false); fail(w, e.message); });
     };
     w.body.addEventListener('click', function (ev) {
