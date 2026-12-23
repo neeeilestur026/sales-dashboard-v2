@@ -541,7 +541,7 @@ function chLensSync() {
   const lede = document.querySelector && document.querySelector('.ch-lede');
   if (lede) lede.textContent = CH.lens === 'sales' ? 'Every client in one place: who has it, where it stands, and the latest from the reps.'
     : 'Every client\'s details in one place, and where each one stands with its accreditation.';
-  const sel = _chId('chRep'), reps = chReps(CH.cards, CH.sales), sig = reps.join('|');
+  const sel = _chId('chRep'), reps = flowShown(chReps(CH.cards, CH.sales)), sig = reps.join('|');
   if (sel) {
     if (sel.getAttribute('data-sig') !== sig) {
       sel.setAttribute('data-sig', sig);

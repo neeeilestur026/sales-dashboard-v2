@@ -466,7 +466,7 @@ async function mfLoadAllEmails(seq) {
     if (!r || !r.success) throw new Error((r && r.message) || 'Could not load the user list.');
     list = r.users || [];
   } catch (e) { mfDrRosterError = e.message || 'Could not load the user list.'; return; }
-  const targets = list.filter(u => String(u.role || '').toLowerCase() !== 'director');
+  const targets = flowShown(list).filter(u => String(u.role || '').toLowerCase() !== 'director');
   const date = document.getElementById('mgmtDrDate').value;
   const fetchOne = (u) => {
     const uname = u.username || u.fullName || u.name;                 // creds keyed by login username

@@ -98,3 +98,20 @@ html[data-motion="off"] body.dh .tdr-pane.tdr-enter > .dh-sr:not([hidden]) { ani
 body.dh .tdr-ct { display:block; font:400 12.5px/1.35 var(--dh-text); color:var(--dh-ink-2); font-variant-numeric:tabular-nums; }
 body.dh .tdr-ct b { font-weight:600; color:var(--dh-ink); }
 body.dh .tdr-ct.dim { color:var(--dh-ink-3); }
+
+/* A446 — "Names not shown" (js/hidden-people.js), the foot of the people list: one line until it is opened */
+body.dh .hp { flex:none; border-top:1px solid var(--dh-hair-2); }
+body.dh .hp[hidden], body.dh .hp-body[hidden] { display:none; }
+body.dh .hp-top { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:44px; margin:0; padding:8px 14px; border:0; background:transparent; font:500 13px/1.3 var(--dh-text); color:var(--dh-ink-2); text-align:left; cursor:pointer; }
+body.dh .hp-top:hover { background:var(--dh-inset); }
+body.dh .hp-top:active { background:var(--dh-navy-soft); }
+body.dh .hp-top:focus-visible, body.dh .hp-back:focus-visible { outline:2px solid var(--dh-cyan); outline-offset:-2px; }
+body.dh .hp-n { color:var(--dh-ink-3); font-variant-numeric:tabular-nums; }
+body.dh .hp-body { max-height:330px; overflow-y:auto; overscroll-behavior:contain; padding:0 14px 12px; }
+body.dh .hp-body p { margin:0 0 6px; font:400 12.5px/1.45 var(--dh-text); color:var(--dh-ink-3); }
+body.dh .hp-body ul { margin:0 0 10px; padding:0; list-style:none; }
+body.dh .hp-body li { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px; border-bottom:1px solid var(--dh-hair-2); font:500 13.5px/1.3 var(--dh-text); color:var(--dh-ink); }
+body.dh .hp-back { flex:none; min-height:36px; padding:6px 10px; border:0; border-radius:var(--dh-r-sm); background:transparent; font:600 13px/1.2 var(--dh-text); color:var(--dh-navy-text); cursor:pointer; }
+body.dh .hp-back:hover { background:var(--dh-inset); }
+body.dh .hp-add { display:flex; flex-direction:column; gap:4px; font:500 12.5px/1.3 var(--dh-text); color:var(--dh-ink-2); }
+body.dh .hp-add select { width:100%; min-height:40px; padding:7px 10px; border:1px solid var(--dh-hair); border-radius:var(--dh-r-sm); background:var(--dh-glass-solid); font:400 14px/1.3 var(--dh-text); color:var(--dh-ink); }

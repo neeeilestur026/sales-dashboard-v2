@@ -98,7 +98,7 @@ async function miLoad(fresh) {
   }
 
   miAllItins = itins;
-  miModel = itineraryWeek(week, itins, visits, roster, { viewerRole: miRole() });
+  miModel = itineraryWeek(week, itins, visits, flowShown(roster), { viewerRole: miRole() });
 
   // Keep the reader where they were across a Refresh; otherwise open on the first rail card, which
   // the engine has already sorted to be the most useful one.

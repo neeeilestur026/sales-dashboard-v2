@@ -106,7 +106,7 @@ function qbFillRepFilter() {
   if (!qbIsOversight()) return;
   if (sel.options.length) return;                       // keep the reader's choice across refreshes
   sel.innerHTML = '<option value="">Everyone</option>' +
-    qbReps.map(r => `<option value="${_qbe(r)}">${_qbe(r)}</option>`).join('');
+    flowShown(qbReps).map(r => `<option value="${_qbe(r)}">${_qbe(r)}</option>`).join('');
 }
 
 /* ── drawing ────────────────────────────────────────────────────────────────────────────────── */

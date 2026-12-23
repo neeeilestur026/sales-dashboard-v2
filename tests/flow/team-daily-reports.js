@@ -37,7 +37,7 @@ ok('  and one hidden section per other team, each with the head and body the tea
    new RegExp('<section class="dh-glass dh-sr dh-tr" id="' + id + '" hidden>\\s*<div class="dh-head sr-head" data-tr="head"></div>\\s*<div class="sr-body" data-tr="body">').test(H)));
 ok('the list, the toolbar, the date stepper, the back button and the empty pane', ['tdrList', 'tdrChips', 'tdrQ', 'tdrPrev', 'tdrDate', 'tdrNext', 'tdrBack', 'tdrEmpty', 'tdrPane', 'tdrSplit', 'tdrNotice'].every(id => H.includes('id="' + id + '"')));
 eq('the scripts the reports need, then the page\'s, in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]),
-   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'clients-today-model.js', 'clients-today-report.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'team-daily-reports-model.js', 'team-daily-reports.js']);
+   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'clients-today-model.js', 'clients-today-report.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'team-daily-reports-model.js', 'hidden-people.js', 'team-daily-reports.js']);
 ok('no inline script or style', !/<script>/.test(H) && !/style="/.test(H) && !/<style/.test(H));
 {
   const CSS = read('css/team-daily-reports.css').replace(/\/\*[\s\S]*?\*\//g, ''), bad = [];

@@ -105,7 +105,7 @@ async function qsLoad(fresh) {
 
 /* oversight: who to show — the reps whose quotations these are, the most first; the choice lives in ?rep= */
 function qsFillReps() {
-  const reps = qsOwners(QS.all), sel = _qsId('qsRep');
+  const reps = qsOwners(QS.all).filter(r => r.name === QS.rep || !flowIsHidden(r.name)), sel = _qsId('qsRep');   // A446
   if (!QS.rep || !reps.some(r => r.name === QS.rep)) {
     const firstSales = reps.find(r => /kimberlyn|gerald/i.test(r.name)) || reps[0];
     QS.rep = firstSales ? firstSales.name : '';

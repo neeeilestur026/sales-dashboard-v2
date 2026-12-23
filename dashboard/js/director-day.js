@@ -88,6 +88,7 @@ async function ddLoadTeam() {
     const users = typeof apiGetUsers === 'function' ? await apiGetUsers().then(r => keep((r && (r.data || r.users)) || [])).catch(() => []) : [];
     return users.length || typeof apiFetchEmailUsers !== 'function' ? users : apiFetchEmailUsers().then(r => keep(r && r.success ? r.users : [])).catch(() => []);
   };
+  flowHiddenLoad().then(() => { if (DD.team) ddDrawTeam(); });   // A446 — the names left out of the lists
   await Promise.all([
     Promise.all([roster(), _ddRows(postFlow('getProofReports', { kind: 'all', from: day, to: day }))]).then(([users, rows]) => put('reports', users.length || rows ? tdrGroups(users, rows || [], day, day, _ddMin()) : null)).catch(() => put('reports', null)),
     postFlow('getClientDay', {}).then(r => {
@@ -325,7 +326,7 @@ const _ddClock = (iso) => { const d = new Date(iso || ''); return isNaN(d) ? '' 
 function _ddCell(label, html, tone) { return '<td data-l="' + label + '"' + (tone ? ' class="' + tone + '"' : '') + '>' + html + '</td>'; }
 
 function ddDrawTeam() {
-  const T = DD.team, t = ddTeam({ clients: T.clients, reports: T.reports, board: T.board, chase: T.chase, hide: DD.hide }), el = _ddId('ddTeam');
+  const T = DD.team, t = ddTeam({ clients: T.clients, reports: T.reports, board: T.board, chase: T.chase, hide: typeof flowHiddenNames === 'function' ? flowIsHidden : null }), el = _ddId('ddTeam');
   const wait = '<span class="dd-wait" aria-label="Reading"></span>', none = '<span class="dim">–</span>';
   const got = (k, html) => (T[k] === undefined ? wait : T[k] === null ? none : html());
   if (!t.reps.length) { el.innerHTML = T.reports === undefined ? '<div class="dh-skel"><i></i><i></i><i></i></div>' : '<p class="dd-fail quiet">The team could not be read just now.</p>'; return; }

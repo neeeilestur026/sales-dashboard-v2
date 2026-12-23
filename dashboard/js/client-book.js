@@ -59,7 +59,7 @@ async function cbLoad() {
   ]);
   CB.raw = { today, quotations, prs, salesOrders, clients, activity, fugDue: cbGuideDue(guide) };   // cbTakeBook indexes it with the book's links
   CB.reports = reports;
-  CB.roster = (users || []).filter(u => String(u.role || '').toLowerCase() === 'sales').map(u => String(u.fullName || u.name || u.username || '').trim()).filter(Boolean).sort();
+  CB.roster = flowShown(users).filter(u => String(u.role || '').toLowerCase() === 'sales').map(u => String(u.fullName || u.name || u.username || '').trim()).filter(Boolean).sort();
   cbTakeBook(book);
   cbRender();
   const ask = new URLSearchParams(location.search || '').get('client');   // a Sales Daily Report line links here
@@ -171,7 +171,7 @@ function cbRender() {
     chip('a:Accredited', 'Accredited', sum.accredited) + chip('a:On process', 'On process', sum.onProcess) +
     chip('a:Not accredited', 'Not accredited', sum.notAccredited) + chip('f:needsUpdate', 'Needs an update', sum.needsUpdate) +
     chip('f:expiring', 'Accreditation expiring', sum.expiring) + chip('f:nextOverdue', 'Next step overdue', sum.nextOverdue) + chip('archived', 'Archived', sum.archived);
-  const owners = Array.from(new Set(CB.roster.concat(CB.clients.map(c => c.owner).filter(Boolean)))).sort();
+  const owners = flowShown(Array.from(new Set(CB.roster.concat(CB.clients.map(c => c.owner).filter(Boolean)))).sort());   // A446
   const opt = (v, cur, label) => '<option value="' + _cbE(v) + '"' + (v === cur ? ' selected' : '') + '>' + _cbE(label || v) + '</option>';
   if (!CB.built) {
     CB.built = true;

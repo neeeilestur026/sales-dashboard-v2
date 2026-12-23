@@ -638,7 +638,7 @@ async function openSettings() {
   document.getElementById('setCycle').value = cycle;
   let users = [];
   try { const r = await apiGetUsers(); users = (r && (r.users || r.data)) || []; } catch (e) {}
-  const reps = users.filter(u => String(u.role || '').toLowerCase() === 'sales');
+  const reps = flowShown(users).filter(u => String(u.role || '').toLowerCase() === 'sales');
   const opts = (cur) => `<option value="">— none —</option>` + reps.map(u => `<option value="${flowEsc(u.username)}"${u.username === cur ? ' selected' : ''}>${flowEsc(u.fullName || u.name || u.username)} (${flowEsc(u.username)})</option>`).join('') +
     (cur && !reps.some(u => u.username === cur) ? `<option value="${flowEsc(cur)}" selected>${flowEsc(cur)}</option>` : '');
   document.getElementById('setRepLuzon').innerHTML = opts(k.reps.Luzon);

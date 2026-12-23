@@ -113,7 +113,7 @@ sec('2 · the money agrees with the pages it opens');
 sec('3 · the team and payroll');
 {
   const P = (o) => Object.assign({ role: 'sales', name: 'Ana Reyes', username: 'sales1', state: 'submitted', at: ago(0), late: false, inRoster: true }, o);
-  const t = M.ddTeam({ clients: [{ user: 'Ana Reyes', updated: 4, total: 10 }], chase: { 'Ana Reyes': { n: 3, value: 9 } }, hide: ['Old Rep', 'Test'],
+  const t = M.ddTeam({ clients: [{ user: 'Ana Reyes', updated: 4, total: 10 }], chase: { 'Ana Reyes': { n: 3, value: 9 } }, hide: n => ['Old Rep', 'Test'].indexOf(n) >= 0,
     reports: [{ key: 'sales', people: [P(), P({ name: 'Ben Cruz', username: 'sales2', state: 'none' }), P({ name: 'Old Rep', username: 'sales9', state: 'none' }), P({ name: 'Gone', inRoster: false })] }, { key: 'accounting', people: [P({ role: 'accounting', name: 'Cora', username: 'acct1' }), P({ role: 'accounting', name: 'Test', username: 't' })] }],
     board: { list: [{ username: 'sales1', name: 'Ana Reyes', status: 'in', tin: '08:20', late: true, expected: true }, { username: 'acct1', name: 'Cora', status: 'in', tin: '07:50', expected: true }, { username: 'hr1', name: 'Dina', status: 'none', expected: true }, { username: 't', name: 'Test', expected: true }] } });
   eq('one line per rep; a hidden name and one no longer in the list are out', t.reps.map(r => r.name), ['Ana Reyes', 'Ben Cruz']);

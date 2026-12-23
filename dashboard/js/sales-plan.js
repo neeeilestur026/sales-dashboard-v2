@@ -94,7 +94,7 @@ async function spLoad() {
 async function spLoadTeam() {
   const r = await postFlow('getSalesPlan', { year: SP.year, all: true }).catch(_spFail);
   if (!(r && r.success && r.all)) { SP.team = null; spDrawTeam(); return; }
-  SP.team = r;
+  SP.team = Object.assign({}, r, { people: flowShown(r.people, p => p.user), out: (r.people || []).filter(p => flowIsHidden(p.user)) });   // A446 — names left out of the lists; what they sold is still counted
   spDrawHead();
   spDrawTeam();
 }
@@ -112,7 +112,7 @@ function spDrawHead() {
     ? 'Your ' + SP.year + ' target, accounts, sales, pipeline and activity — filled in from the portal. Change only what it cannot know.'
     : who + '\'s ' + SP.year + ' target, accounts, sales, pipeline and activity, filled in from the portal.';
   const cy = parseInt(_spToday().slice(0, 4), 10), years = [cy - 1, cy, cy + 1];
-  const people = (d && d.people && d.people.length ? d.people : (SP.team ? SP.team.people.map(p => p.user) : [])).slice();
+  const people = flowShown(d && d.people && d.people.length ? d.people : (SP.team ? SP.team.people.map(p => p.user) : []));
   if (who && people.indexOf(who) < 0 && SP.over) people.unshift(who);
   _spId('spControls').innerHTML =
     (SP.over && people.length ? '<label class="sp-pick"><span>Rep</span><select id="spUser">' + people.map(u => '<option' + (u === who ? ' selected' : '') + '>' + _spE(u) + '</option>').join('') + '</select></label>' : '') +
@@ -178,6 +178,7 @@ function spDrawTeam() {
       (t.may && t.may.cost ? '<td class="num">' + (p.gp === null ? '—' : spShort(p.gp)) + '</td>' : '') +
       '<td class="num">' + p.accounts + '</td></tr>';
   }).join('');
+  const outSold = (t.out || []).reduce((s, p) => s + (Number(p.ytd) || 0), 0);   // A446
   const none = t.unassigned || [], noneSum = none.reduce((s, x) => s + x.amount, 0);
   el.hidden = false;
   el.innerHTML = '<div class="sp-teamhead"><h2>The team in ' + t.year + '</h2><span class="sp-teamlinks">' +
@@ -185,7 +186,8 @@ function spDrawTeam() {
     (SP.role === 'director' && t.lists && t.lists.tierFrom ? '<button type="button" class="sp-link" data-orderlinks>Connect orders to quotations</button>' : '') + '</span></div>' +   // A407
     '<div class="sp-scroll"><table class="sp-table sp-teamtable"><thead><tr><th scope="col">Rep</th><th scope="col" class="num">Year target</th><th scope="col" class="num">So far</th><th scope="col" class="num">Achieved</th>' +
     (inYear ? '<th scope="col" class="num">' + SP_MONTHS_LONG[mi] + '</th>' : '') + '<th scope="col" class="num">Pipeline, weighted</th>' + (t.may && t.may.cost ? '<th scope="col" class="num">Gross profit</th>' : '') +
-    '<th scope="col" class="num">Accounts</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    '<th scope="col" class="num">Accounts</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    (outSold > 0 ? '<p class="sp-sub">Another ' + spShort(outSold) + ' this year was sold by ' + _spE(t.out.filter(p => p.ytd > 0).map(p => p.user).join(' and ')) + ', who you took off the lists.</p>' : '');
 }
 function spUnassignedSheet(back) {
   const list = (SP.team && SP.team.unassigned) || [];

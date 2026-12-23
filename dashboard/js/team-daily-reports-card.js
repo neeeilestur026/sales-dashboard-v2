@@ -13,6 +13,7 @@
     const keep = (list) => (list || []).filter(u => ROLES.indexOf(String(u.role || '').toLowerCase()) >= 0);
     let users = typeof apiGetUsers === 'function' ? await apiGetUsers().then(r => keep((r && (r.data || r.users)) || [])).catch(() => []) : [];
     if (!users.length && typeof apiFetchEmailUsers === 'function') users = await apiFetchEmailUsers().then(r => keep(r && r.success ? r.users : [])).catch(() => []);
+    if (typeof flowHiddenLoad === 'function') { await flowHiddenLoad(); users = flowShown(users); }   // A446
     return users;
   }
 

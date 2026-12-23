@@ -156,11 +156,10 @@ function ddSales(r) {
 /* ── the team ───────────────────────────────────────────────────────────────────────────────────── */
 
 /** o: { clients: ctmPeople rows | null, reports: tdrGroups | null, board: attBoard | null, chase: { rep: { n, value } } | null,
- *       hide: [names], nowMin }
+ *       hide: (name) => true for a name left out of the lists (A446), nowMin }
  *  → { reps: [{ name, clients, report, time, chase }], staff: { n, reports, expected, inNow, late, names } } */
 function ddTeam(o) {
-  var hide = {}; (o.hide || []).forEach(function (n) { hide[_ddLow(n)] = 1; });
-  var show = function (n) { return _ddS(n) && !hide[_ddLow(n)]; }, reps = [], by = {};
+  var show = function (n) { return _ddS(n) && !(o.hide && o.hide(n)); }, reps = [], by = {};
   var rep = function (name) {
     var k = _ddLow(name); if (!show(name)) return null;
     if (!by[k]) { by[k] = { name: _ddS(name), clients: null, report: null, time: null, chase: null }; reps.push(by[k]); }

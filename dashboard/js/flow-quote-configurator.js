@@ -2448,7 +2448,7 @@ async function qcFillSalespeople(pick) {
   let names = [];
   try {
     const r = await apiGetUsers();
-    names = ((r && r.data) || [])
+    names = flowShown((r && r.data) || [])   // A446 — the quotation's own salesperson is put back below
       // A280 — lead-gen owns quotations too; without it an admin reassigning one silently drops
       // the real owner from the dropdown (the qcSession.name fallback below hides this from the
       // owner themselves, but not from anyone else).

@@ -122,7 +122,7 @@ function cvSegments() {
 function cvToolsHtml() {
   const out = [];
   if (CV.seg === 'week' && typeof cvWeekToolsHtml === 'function') out.push(cvWeekToolsHtml());
-  const reps = CV.role === 'sales' ? [] : cvReps(CV.plans);
+  const reps = CV.role === 'sales' ? [] : flowShown(cvReps(CV.plans));   // A446
   if (reps.length > 1) {
     out.push('<label class="cv-rep"><span class="cv-vh">Rep</span><select class="cv-in" data-rep aria-label="Rep"><option value="">Every rep</option>' +
       reps.map(u => '<option' + (u === CV.rep ? ' selected' : '') + '>' + _cvE(u) + '</option>').join('') + '</select></label>');

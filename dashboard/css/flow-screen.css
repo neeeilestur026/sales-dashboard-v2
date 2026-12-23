@@ -30,7 +30,10 @@ body.flow-screen .step-sep { color: var(--hx-hair); }
 /* ── KPI cards ───────────────────────────────────────────────────────────── */
 body.flow-screen .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
 body.flow-screen .kpi-row.five { grid-template-columns: repeat(5, 1fr); }
+body.flow-screen .kpi-row.six { grid-template-columns: repeat(6, 1fr); }   /* A446 */
+@media (max-width: 1340px) { body.flow-screen .kpi-row.six { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 1100px) { body.flow-screen .kpi-row, body.flow-screen .kpi-row.five { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { body.flow-screen .kpi-row.six { grid-template-columns: repeat(2, 1fr); } }
 body.flow-screen .kpi { position: relative; background: var(--hx-glass-solid); border: 1px solid var(--hx-hair-2); border-radius: var(--hx-r-md); padding: 16px 17px; overflow: hidden; box-shadow: var(--hx-sh-1); transition: none; }
 body.flow-screen .kpi:hover { transform: none; box-shadow: var(--hx-sh-1); }
 body.flow-screen .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--hx-cyan); }

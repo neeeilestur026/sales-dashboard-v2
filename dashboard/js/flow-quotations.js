@@ -258,6 +258,9 @@ function qFilterPeriod(list, month) {
   return list;
 }
 
+/** '2026-09-24' as "24 Sep 2026". */
+function qDayWord(ymd) { const d = new Date(ymd + 'T00:00:00Z'); return d.getUTCDate() + ' ' + d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }) + ' ' + d.getUTCFullYear(); }
+
 /** 'yyyy-MM-dd' N days before today, Manila. */
 function qDaysAgo(n) {
   const t = flowToday();                       // 'yyyy-MM-dd' in Asia/Manila
@@ -311,13 +314,13 @@ function qRenderKpiTiles(roll, shown, month, sview, periodRoll) {
   // Say in words exactly what is being counted, so no one has to infer it from the controls.
   const scope = document.getElementById('kqScope');
   if (scope) {
-    const period = month === 'last90' ? 'Last 90 days'
-      : (month ? qMonthLabel(month) : 'All time');
+    /* A446 — the dates in words: "Last 90 days" left the reader to work out which ones */
+    const period = month === 'last90' ? `quotations dated ${qDayWord(qDaysAgo(90))} to today (90 days)`
+      : (month ? `quotations dated in ${qMonthLabel(month)}` : 'quotations of every date');
     const show = sview === 'closed' ? 'closed only'
       : (sview === 'rework' ? 'rejected, needing rework' : (sview === 'all' ? 'every status' : 'active'));
     const who = qIsOversight ? 'all reps' : 'your quotations';
-    scope.textContent = `Showing ${shown} of ${qList.length} · ${period} · ${show} · ${who}` +
-      ` · values are net of discount`;
+    scope.textContent = `These totals cover ${period}, ${show}, ${who}: ${shown} of ${qList.length}. Values are net of discount.`;
   }
 
   // Same document number AND same customer on two rows. Reported, never merged.
