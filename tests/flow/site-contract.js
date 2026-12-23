@@ -39,6 +39,8 @@ const PASSED = ['index.html', 'change-password.html', 'email-setup.html', 'leave
   // A291 — the admin family
   'admin.html', 'admin-daily-report.html', 'admin-hr-reports.html', 'admin-import-quotation.html', 'admin-login-log.html', 'admin-reports.html', 'admin-summary.html',
   'admin-targets.html', 'admin-team.html', 'admin-users.html', 'pr-tracker.html', 'po-approvals.html', 'quotation-approvals.html', 'purchase-request-tracker.html',
+  // A449 — two pages that were sections of admin's home
+  'older-shipments.html', 'profit-by-month.html',
   // A292 — accounting, the flow pages, the migration tools
   'accounting-home.html', 'accounting-billing.html', 'accounting.html', 'accounting-daily-report.html', 'accounting-summary.html',
   'flow-accounting.html', 'flow-ap-aging.html', 'flow-ar-aging.html', 'flow-clients.html', 'flow-collections.html', 'flow-commissions.html', 'flow-expenses.html',

@@ -135,7 +135,7 @@ const count = (h, re) => (h.match(re) || []).length;
   ok('the home\'s card stays hidden', p.els.clientsToday.style.display === 'none' && p.calls.length === 1);
 
   sec('6 · the card on the homes');
-  const HOMES = { sales: 'dashboard.html', admin: 'admin.html', hr: 'hr-home.html', management: 'management-home.html' };   // A444 — the director's home has it in its Team today table
+  const HOMES = { sales: 'dashboard.html', hr: 'hr-home.html', management: 'management-home.html' };   // A444, A449 — the director's home and admin's have it in their Team today table
   for (const role of ROLES.filter(r => HOMES[r])) {
     const k = world(); k.at(2027, 1, 4); call(k, 'checkClientDay', Object.assign({ fill: true }, actor(who('sales')))); k.at(2027, 1, 5);
     p = pg(k, who(role), { js: ['js/clients-today-model.js', 'js/clients-today-card.js'], html: HOMES[role] }); await p.go();

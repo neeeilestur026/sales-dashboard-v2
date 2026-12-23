@@ -60,3 +60,36 @@
 .pnl-note { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
   font:400 11.5px/1.4 var(--hx-text); color:var(--hx-ink-3); margin-top:2px;
   padding-left:.5rem; border-left:2px solid var(--hx-hair); white-space:normal; max-width:34ch; }
+/* A449 — how many orders have no cost yet, above the figures they make too high; and on the report's own page the six
+   figures always fit their tiles */
+.pnl-nocost { margin:0 0 12px; font:500 13px/1.45 var(--hx-text); color:var(--hx-warn); }
+.pnl-nocost[hidden] { display:none; }
+.flow-screen .pnl-tile .v { font-size:clamp(15px, 1.22vw, 20px); }
+/* A449 — on its own page a month (and an order inside it) is a short card below 1200 px, each figure with its name, so nothing
+   runs past the card and the buttons stay in view */
+@media (max-width: 1199px) {
+  .flow-screen :is(.pnl-mtable, .pnl-mtable > tbody, .pnl-detailrow, .pnl-detailrow > td, .pnl-detail > div:nth-child(2) :is(.pnl-subtable, tbody)) { display:block; min-width:0; }
+  .flow-screen .pnl-mtable > thead, .flow-screen .pnl-detail > div:nth-child(2) thead { display:none; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand, .pnl-detail > div:nth-child(2) tbody tr) { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 18px; position:relative; padding:11px 48px 11px 4px; border-bottom:1px solid var(--hx-hair-2); }
+  .flow-screen .pnl-detail > div:nth-child(2) tbody tr { padding:10px; }
+  .flow-screen :is(.pnl-mrow > td, .pnl-grand > td, .pnl-detail > div:nth-child(2) td) { display:block; padding:0; border:0; background:none; text-align:left; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand, .pnl-detail > div:nth-child(2) tbody tr) > td:first-child { flex:1 0 100%; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand) > td:nth-child(2)::before, .flow-screen .pnl-detail > div:nth-child(2) tr:not(.pnl-subtotal) > td:nth-child(3)::before, .flow-screen .pnl-detail > div:nth-child(2) .pnl-subtotal > td:nth-child(2)::before { content:"Revenue "; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand) > td:nth-child(3)::before, .flow-screen .pnl-detail > div:nth-child(2) tr:not(.pnl-subtotal) > td:nth-child(4)::before, .flow-screen .pnl-detail > div:nth-child(2) .pnl-subtotal > td:nth-child(3)::before { content:"Cost "; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand) > td:nth-child(4)::before, .flow-screen .pnl-detail > div:nth-child(2) tr:not(.pnl-subtotal) > td:nth-child(5)::before, .flow-screen .pnl-detail > div:nth-child(2) .pnl-subtotal > td:nth-child(4)::before { content:"Gross "; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand) > td:nth-child(5)::before { content:"Expenses "; }
+  .flow-screen :is(.pnl-mrow, .pnl-grand) > td:nth-child(6)::before { content:"Net "; }
+  .flow-screen .pnl-mtable td.num::before { color:var(--hx-ink-3); font-weight:400; }
+  .flow-screen .pnl-mrow > td:last-child { position:absolute; top:6px; right:0; }
+  .flow-screen .pnl-mrow .pnl-expand { min-width:44px; min-height:40px; }
+  .flow-screen .pnl-detail > div:nth-child(2) td:nth-child(2):not(.num) { flex:1 0 100%; }
+  .flow-screen .pnl-detail { grid-template-columns:minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .flow-screen .pnl-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .flow-screen .pnl-tile { padding:9px 10px; }
+  .flow-screen .pnl-detail { padding:10px 0; }
+  .flow-screen .pnl-netfoot { flex-wrap:wrap; }
+}
+/* the report's closing words are not a note on an order: never cut, no line at the side */
+.flow-screen #pnlBody > .pnl-note { display:block; overflow:visible; max-width:80ch; margin-top:12px; padding:0; border:0; font-size:12.5px; }

@@ -17,7 +17,7 @@
                 hr: 'hr-home.html', marketing: 'marketing-home.html', leadgen: 'leadgen-home.html', warehouse: 'scan.html' };
   var HOST = { hx: ['.hx-col', '.hx-mast', 'hx-glass'], dh: ['.dh-col', '.dh-mast', 'dh-glass'], lg: ['.lg-main', '.lg-top', 'bb-solo'] };
   var MINE = ['sales', 'admin', 'hr', 'leadgen', 'accounting'], TEAM = ['hr', 'admin', 'management', 'director'];   // A436 — accounting has its own record too; Code.gs answers nothing for a login with no record
-  function hostFor(page) { return page === 'director-home.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'; }
+  function hostFor(page) { return page === 'director-home.html' || page === 'admin.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'; }
   function esc(s) { return typeof hxEsc === 'function' ? hxEsc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function today() { return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10); }
   function still() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }

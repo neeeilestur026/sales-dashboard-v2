@@ -19,7 +19,7 @@
   function esc(s) { return typeof hxEsc === 'function' ? hxEsc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function toast(m, tone) { if (typeof hxToast === 'function') hxToast(m, { tone: tone || 'ok' }); }
   function unknown(r) { return r && !r.success && /Unknown|not a valid|no such|not a secured/i.test(String(r.message || '')); }
-  function hostFor(page) { return page === 'director-home.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'; }
+  function hostFor(page) { return page === 'director-home.html' || page === 'admin.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'; }
   function now() { return Date.now() + S.skew; }                       // the server's clock, as last read
   function nowMin() { return attManilaMin(now()); }
   function dayWords(ymd) { var d = new Date(ymd + 'T00:00:00Z'); return DOW[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; }

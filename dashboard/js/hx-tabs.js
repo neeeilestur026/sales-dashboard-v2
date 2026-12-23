@@ -37,7 +37,8 @@ const HX_TABS = [
     ['flow-accounting.html', 'By sales order', ['admin', 'accounting', 'management']],
     ['accounting-summary.html', 'Profit and expenses', ['admin', 'accounting', 'management']],
     ['financial-reports.html', 'Financial statements', ['accounting']],
-    ['balance-sheet.html', 'Balance sheet', ['admin', 'accounting', 'management']]
+    ['balance-sheet.html', 'Balance sheet', ['admin', 'accounting', 'management']],
+    ['profit-by-month.html', 'Profit by month', ['admin']]   // A449 — it was at the foot of admin's home; accounting's is still on theirs
   ] },
   { key: 'items', label: 'Inventory and items', tabs: [
     ['flow-inventory.html', 'Stock', ['admin', 'accounting', 'management']],

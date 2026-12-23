@@ -98,8 +98,8 @@
         var res = await fetchFlow('getInventory'), list = (res && res.data) || [];
         var typed = list.some(function (i) { return i.type === 'Stock' || i.type === 'Catalog'; });
         var stock = typed ? list.filter(function (i) { return i.type !== 'Catalog'; }) : list;
-        var val = 0, low = 0;
-        stock.forEach(function (i) { val += flowNum(i.totalLanded); if (flowNum(i.balance) < 10) low++; });
+        var val = 0, S = flowStockShort(list), low = S.low.length + S.out.length;   // one rule with admin's Home
+        stock.forEach(function (i) { val += flowNum(i.totalLanded); });
         set('kiTotal', list.length);
         set('kiLow', low);
         set('kiCat', typed ? list.filter(function (i) { return i.type === 'Catalog'; }).length : 0);

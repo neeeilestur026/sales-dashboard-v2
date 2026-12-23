@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Older shipments</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/flow.css">
+  <link rel="stylesheet" href="css/flow-screen.css">
+  <link rel="stylesheet" href="css/shipments.css">
+  <link rel="stylesheet" href="css/older-shipments.css">
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body class="flow-screen os">
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+
+  <!-- A449: the Shipments tab of admin's home, moved here as it was (js/older-shipments.js) -->
+  <main class="main-content">
+    <div class="hband">
+      <div class="left">
+        <div><h1>Older shipments</h1><p>Shipments recorded before the Shipments page. They are separate records: a new one is made on the Shipments page, with its sales order.</p></div>
+      </div>
+      <a class="btn btn-secondary" href="flow-shipments.html">Open Shipments</a>
+    </div>
+    <div class="flow-nav" id="flowNav" hidden></div>
+
+    <div class="chart-card" id="olderShipments">
+      <div class="os-tools">
+        <label for="smStatusFilter">Status</label>
+        <select id="smStatusFilter" onchange="applySmFilter()">
+        <option value="">All statuses</option>
+        <option value="Pending">Pending</option>
+        <option value="Awaiting Confirmation">Awaiting Confirmation</option>
+        <option value="Payment Processing">Payment Processing</option>
+        <option value="Goods Ready">Goods Ready</option>
+        <option value="Booked">Booked</option>
+        <option value="In Transit">In Transit</option>
+        <option value="Customs Clearance">Customs Clearance</option>
+        <option value="Arrived">Arrived</option>
+        <option value="Delivered">Delivered</option>
+      </select>
+      </div>
+      <div class="hx-scroll" id="smTableWrap"><div class="os-loading"><div class="spinner"></div></div></div>
+    </div>
+  </main>
+
+  <!-- ══ Shipment edit dialog — older-shipments.js fills every field by id and shows the overlay by clearing its display ══ -->
+  <div id="smEditOverlay" class="sm-overlay" style="display:none;">
+    <div class="sm-dialog">
+      <div class="sm-dialog-head">
+        <div>
+          <div class="sm-dialog-title">Shipment details</div>
+          <div class="sm-dialog-sub" id="smEditSubtitle">—</div>
+        </div>
+        <button type="button" class="sm-x" onclick="closeSmModal()" aria-label="Close">×</button>
+      </div>
+      <div id="smEditTabs" class="sm-tabs">
+        <button type="button" id="smEditTabBtnDetails" onclick="_smModalSwitchTab('details')" class="sm-edit-tab active">Shipment</button>
+        <button type="button" id="smEditTabBtnPayment" onclick="_smModalSwitchTab('payment')" class="sm-edit-tab">Payment</button>
+        <button type="button" id="smEditTabBtnHistory" onclick="_smModalSwitchTab('history')" class="sm-edit-tab">History</button>
+      </div>
+      <div id="smEditTabDetails">
+        <div class="sm-dialog-body">
+          <input type="hidden" id="smEditId">
+          <input type="hidden" id="smEditPoNo">
+          <input type="hidden" id="smEditClient">
+
+          <div id="smShipmentBlock">
+            <div class="sm-grid-2">
+              <div class="sm-f">
+                <label for="smEditStatus">Status</label>
+                <select id="smEditStatus">
+                  <option value="Pending">Pending</option>
+                  <option value="Awaiting Confirmation">Awaiting Confirmation</option>
+                  <option value="Payment Processing">Payment Processing</option>
+                  <option value="Goods Ready">Goods Ready</option>
+                  <option value="Booked">Booked</option>
+                  <option value="In Transit">In Transit</option>
+                  <option value="Customs Clearance">Customs Clearance</option>
+                  <option value="Arrived">Arrived</option>
+                  <option value="Delivered">Delivered</option>
+                </select>
+              </div>
+              <div class="sm-f">
+                <label for="smEditMode">Mode (air, sea or local)</label>
+                <select id="smEditMode">
+                  <option value="">— Select —</option>
+                  <option value="AIR">AIR</option>
+                  <option value="SEA">SEA</option>
+                  <option value="LOCAL">LOCAL</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="sm-so">
+              <div class="sm-so-head">
+                <label>Linked sales orders <span>(select all that apply)</span></label>
+                <label class="sm-check"><input type="checkbox" id="smEditForStocking" onchange="smToggleStocking(this)"> For stocking, no sales order</label>
+              </div>
+              <div id="smSoPickerWrap" class="sm-picker">
+                <div class="sm-picker-search"><input id="smSoSearch" type="text" placeholder="Search SO # or client…" oninput="smFilterSOs()"></div>
+                <div id="smSoCheckList" class="sm-picker-list"><div class="sm-picker-empty">Loading pending sales orders…</div></div>
+              </div>
+              <div id="smSoChips" class="sm-chips"></div>
+            </div>
+
+            <div class="sm-grid-2">
+              <div class="sm-f"><label for="smEditClientsPO">Client's PO #</label><input id="smEditClientsPO" type="text" placeholder="Client PO number"></div>
+              <div class="sm-f"><label for="smEditHiPO">HI-ESCORP PO #</label><input id="smEditHiPO" type="text" placeholder="Internal PO number"></div>
+            </div>
+            <div class="sm-grid-2">
+              <div class="sm-f"><label for="smEditPrincipal">Principal or supplier</label><input id="smEditPrincipal" type="text" placeholder="Supplier name"></div>
+              <div class="sm-f"><label for="smEditItem">Item description</label><input id="smEditItem" type="text" placeholder="Item or product description"></div>
+            </div>
+            <div class="sm-grid-3">
+              <div class="sm-f"><label for="smEditShipmentDate">Shipment date</label><input id="smEditShipmentDate" type="date"></div>
+              <div class="sm-f"><label for="smEditETD">ETD</label><input id="smEditETD" type="date"></div>
+              <div class="sm-f"><label for="smEditETA">ETA</label><input id="smEditETA" type="date"></div>
+            </div>
+            <div class="sm-grid-2">
+              <div class="sm-f"><label for="smEditAWB">AWB or tracking #</label><input id="smEditAWB" type="text" placeholder="Airway bill or tracking number"></div>
+              <div class="sm-f"><label for="smEditLogistics">Logistics company</label><input id="smEditLogistics" type="text" placeholder="e.g. Foureleven Freight"></div>
+            </div>
+            <div class="sm-f sm-f-short sm-remarks"><label for="smEditDateArrived">Date arrived</label><input id="smEditDateArrived" type="date"></div>
+          </div>
+
+          <div id="smPaymentBlock" style="display:none;">
+            <div class="sm-section-label">Payment</div>
+            <div class="sm-grid-3">
+              <div class="sm-f"><label for="smEditTotalAmount">Total amount (₱)</label><input id="smEditTotalAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+              <div class="sm-f"><label for="smEditAmountPaid">Amount paid (₱)</label><input id="smEditAmountPaid" type="number" min="0" step="0.01" placeholder="0.00"></div>
+              <div class="sm-f"><label for="smEditDatePayment">Date of payment</label><input id="smEditDatePayment" type="date"></div>
+            </div>
+            <div class="sm-grid-2">
+              <div class="sm-f">
+                <label for="smEditPaymentStatus">Payment status</label>
+                <select id="smEditPaymentStatus">
+                  <option value="">— Select —</option>
+                  <option value="Unpaid">Unpaid</option>
+                  <option value="Partial">Partial</option>
+                  <option value="Paid">Paid</option>
+                </select>
+              </div>
+              <div class="sm-f"><label for="smEditPaymentMethod">Payment method</label><input id="smEditPaymentMethod" type="text" placeholder="e.g. Telegraphic Transfer"></div>
+              <div class="sm-f"><label for="smEditSalesInvoice">Sales invoice #</label><input id="smEditSalesInvoice" type="text" placeholder="SI number"></div>
+              <div class="sm-f"><label for="smEditDeliveryReceipt">Delivery receipt #</label><input id="smEditDeliveryReceipt" type="text" placeholder="DR number"></div>
+            </div>
+          </div>
+
+          <div class="sm-f sm-remarks"><label for="smEditRemarks">Remarks</label><textarea id="smEditRemarks" rows="2" placeholder="Notes, delivery confirmations, etc."></textarea></div>
+
+          <div class="sm-dialog-foot">
+            <div id="smEditMsg" class="sm-msg"></div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeSmModal()">Cancel</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openSmTimeline(_smTlShipmentIdx)">View timeline</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveSmEdit()">Save changes</button>
+          </div>
+        </div>
+      </div>
+      <div id="smEditTabHistory" class="sm-history" style="display:none;">
+        <div class="sm-hist-filters" id="smHistoryFilters">
+          <input type="date" id="smHistDateFrom" class="sm-hist-filter-input" title="From date" onchange="_smHistoryLoad(1)">
+          <input type="date" id="smHistDateTo" class="sm-hist-filter-input" title="To date" onchange="_smHistoryLoad(1)">
+          <select id="smHistEventType" class="sm-hist-filter-input sm-hist-filter-select" onchange="_smHistoryLoad(1)">
+            <option value="">All event types</option>
+            <option value="FIELD_CHANGE">Field changes</option>
+            <option value="STAGE_DONE">Stage done</option>
+            <option value="STAGE_SKIPPED">Stage skipped</option>
+            <option value="STAGE_RESET">Stage reset</option>
+            <option value="DOC_UPLOAD">Doc uploaded</option>
+            <option value="DOC_DELETE">Doc deleted</option>
+            <option value="DOC_RESTORE">Doc restored</option>
+            <option value="SHIPMENT_CREATED">Shipment created</option>
+            <option value="AUTO_DERIVATION">Auto-derived</option>
+            <option value="CORRECTION">Manual correction</option>
+          </select>
+          <input type="text" id="smHistActor" class="sm-hist-filter-input sm-hist-actor-in" placeholder="Actor…" oninput="_smHistoryLoad(1)">
+          <label class="sm-hist-toggle"><input type="checkbox" id="smHistHideSystem" checked onchange="_smHistoryLoad(1)"> Hide system events</label>
+          <button type="button" class="sm-hist-filter-btn" onclick="_smHistoryClearFilters()">Clear</button>
+        </div>
+        <div id="smHistoryList" class="sm-hist-list"></div>
+        <div id="smHistoryPager" class="sm-hist-pager" style="display:none;">
+          <button type="button" class="sm-hist-pager-btn" id="smHistPrevBtn" onclick="_smHistoryLoad(_smHistoryPage - 1)" disabled>Previous</button>
+          <span id="smHistPageInfo"></span>
+          <button type="button" class="sm-hist-pager-btn" id="smHistNextBtn" onclick="_smHistoryLoad(_smHistoryPage + 1)" disabled>Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF viewer — older-shipments.js shows it with display:flex -->
+  <div id="smPdfOverlay" class="sm-overlay sm-pdf" style="display:none;">
+    <div class="sm-pdf-box">
+      <div class="sm-pdf-head">
+        <div class="sm-pdf-title" id="smPdfTitle">Document</div>
+        <div class="sm-pdf-actions">
+          <a id="smPdfOpenLink" href="#" target="_blank">Open in Drive</a>
+          <button type="button" class="sm-x" onclick="smClosePdf()" aria-label="Close">×</button>
+        </div>
+      </div>
+      <iframe id="smPdfFrame" src="" class="sm-pdf-frame" title="Document preview"></iframe>
+    </div>
+  </div>
+
+  <!-- Shipment lifecycle timeline — older-shipments.js renders the ribbon and the stage list into the two hosts -->
+  <div id="smTlOverlay" class="sm-overlay sm-tl" style="display:none;">
+    <div class="sm-dialog sm-dialog-tl">
+      <div class="sm-dialog-head">
+        <div>
+          <div class="sm-kicker">Shipment lifecycle timeline</div>
+          <div class="sm-dialog-title" id="smTlHeader">—</div>
+          <div class="sm-dialog-sub"><span id="smTlSubtitle">—</span><span id="smTlStatusBadge"></span></div>
+        </div>
+        <button type="button" class="sm-x" onclick="closeSmTimeline()" aria-label="Close">×</button>
+      </div>
+      <div id="smTlRibbon" class="sm-tl-ribbon-host"><div class="sm-tl-ribbon-ph"></div></div>
+      <div id="smTlContent" class="sm-tl-content"><div class="sm-loading"><div class="spinner"></div></div></div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/hx-tabs.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/flow-api.js"></script>
+  <script src="js/stage-meta.js"></script>
+  <script src="js/hx-list.js"></script>            <!-- 25 a page -->
+  <script src="js/older-shipments.js"></script>
+</body>
+</html>

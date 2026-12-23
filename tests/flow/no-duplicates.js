@@ -39,7 +39,7 @@ ok('  and no inline page script defines one', inlineToggles.length === 0, inline
 
 const badgeMaps = js.filter(f => f !== 'api.js' && /'awaiting confirmation': 'sbadge-awaiting'/.test(src[f]));
 ok('the shipment badge map lives once', badgeMaps.length === 0, badgeMaps);
-ok('  _acctSmBadge, _mgmtSmBadge and _smBadge delegate to it', /function _acctSmBadge\(status\) \{ return hxSmBadge\(status\); \}/.test(src['accounting-home.js']) && /function _mgmtSmBadge\(status\) \{ return hxSmBadge\(status\); \}/.test(src['management-home.js']) && /function _smBadge\(status\) \{ return hxSmBadge\(status\); \}/.test(src['admin.js']));
+ok('  _acctSmBadge, _mgmtSmBadge and _smBadge delegate to it', /function _acctSmBadge\(status\) \{ return hxSmBadge\(status\); \}/.test(src['accounting-home.js']) && /function _mgmtSmBadge\(status\) \{ return hxSmBadge\(status\); \}/.test(src['management-home.js']) && /function _smBadge\(status\) \{ return hxSmBadge\(status\); \}/.test(src['older-shipments.js']));
 
 const readers = js.filter(f => f !== 'api.js' && f !== 'director-pulse.js' && /getComputedStyle\(document\.documentElement\)\.getPropertyValue/.test(src[f]));
 ok('the token reader body lives once (director-pulse reads body tokens, which is a different thing)', readers.length === 0, readers);

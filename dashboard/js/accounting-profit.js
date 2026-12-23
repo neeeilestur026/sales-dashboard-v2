@@ -17,10 +17,11 @@ function _pnlRole() { try { return (JSON.parse(localStorage.getItem('session') |
 const pnlCanEditCost = (_pnlRole() === 'accounting' || _pnlRole() === 'admin');
 
 /** Per-SO COGS component breakdown from the SO's receiving chain (joined via POs). */
-function _pnlComps(soNo) {
-  const poNos = new Set(pnlData.pos.filter(p => String(p.soNo) === String(soNo)).map(p => String(p.poNo)));
+function _pnlComps(soNo, D) {
+  D = D || pnlData;
+  const poNos = new Set(D.pos.filter(p => String(p.soNo) === String(soNo)).map(p => String(p.poNo)));
   const out = { purchaseOfGoods: 0, duties: 0, delivery: 0, other: 0 };
-  pnlData.recs.forEach(r => {
+  D.recs.forEach(r => {
     if (!poNos.has(String(r.poNo))) return;
     out.duties += _pn(r.duties); out.delivery += _pn(r.delivery); out.other += _pn(r.other);
     (r.items || []).forEach(it => { out.purchaseOfGoods += _pn(it.purchasePHP) * _pn(it.qty); });
@@ -132,13 +133,15 @@ function pnlBuildYears() {
     + `<option value=""${cur === '' ? ' selected' : ''}>All years</option>`;
 }
 
-/** Build month models for the selected year (or all years). */
-function pnlBuildMonths(year) {
+/** Build month models for the selected year (or all years). D: the rows, for a caller with its own (A449 — admin's Home
+ *  works out this year's net profit with the very same function); without it, what this page read. */
+function pnlBuildMonths(year, D) {
+  D = D || pnlData;
   // Revenue/COGS per SO from all invoices.
   const invBySo = {};
   const allSo = new Set();
-  pnlData.sos.forEach(s => allSo.add(String(s.soNo)));
-  pnlData.invs.forEach(v => {
+  D.sos.forEach(s => allSo.add(String(s.soNo)));
+  D.invs.forEach(v => {
     const k = v.soNo ? String(v.soNo) : '';
     if (!k) return;
     if (!invBySo[k]) invBySo[k] = { sales: 0, cogs: 0 };
@@ -148,14 +151,14 @@ function pnlBuildMonths(year) {
 
   // Migrated per-SO cost breakdown (old profit report) — used only when no new-flow invoice exists.
   const costBySo = {};
-  (pnlData.costDetails || []).forEach(c => { costBySo[String(c.soNo)] = c; });
+  (D.costDetails || []).forEach(c => { costBySo[String(c.soNo)] = c; });
 
   const inYear = ym => !year || ym.slice(0, 4) === year;
   const byMonth = {};   // ym -> { revenue, cogs, grossProfit, soCount, entries[], expTotal, expByCat{} }
   const month = ym => (byMonth[ym] = byMonth[ym] || { revenue: 0, cogs: 0, grossProfit: 0, soCount: 0, entries: [], expTotal: 0, expByCat: {} });
 
   // Sales-order-driven revenue (incl. migrated SOs): invoiced → invoice totals; else migrated cost detail; else SO order total.
-  pnlData.sos.forEach(s => {
+  D.sos.forEach(s => {
     const ym = _pnlYM(s.date);
     if (!ym || !inYear(ym)) return;
     const inv = invBySo[String(s.soNo)];
@@ -165,15 +168,15 @@ function pnlBuildMonths(year) {
     let sales, cogs, comps = null, costNotSet = false;
     // SOCostDetails (migrated or edited) is authoritative — equals the migrated invoice, no double count.
     if (cd) { sales = _pn(cd.sales); cogs = _pn(cd.totalCOGS); }
-    else if (inv) { sales = inv.sales; cogs = inv.cogs; comps = _pnlComps(s.soNo); }
-    else { sales = _pn(s.total); cogs = 0; comps = _pnlComps(s.soNo); costNotSet = true; }
+    else if (inv) { sales = inv.sales; cogs = inv.cogs; comps = _pnlComps(s.soNo, D); }
+    else { sales = _pn(s.total); cogs = 0; comps = _pnlComps(s.soNo, D); costNotSet = true; }
     const m = month(ym);
     m.revenue += sales; m.cogs += cogs; m.grossProfit += (sales - cogs); m.soCount++;
     m.entries.push({ soNo: s.soNo || '', date: s.date || '', customer: s.customer || '', sales, cogs, gp: sales - cogs,
       cd: cd || null, comps, costNotSet, edited, note });
   });
   // Orphan invoices (no SO record) → bucket by invoice month.
-  pnlData.invs.forEach(v => {
+  D.invs.forEach(v => {
     const k = v.soNo ? String(v.soNo) : '';
     if (k && allSo.has(k)) return;     // already counted under its SO
     const ym = _pnlYM(v.date);
@@ -184,7 +187,7 @@ function pnlBuildMonths(year) {
     m.entries.push({ soNo: v.soNo || '', date: v.date || '', customer: v.customer || '', sales, cogs, gp: sales - cogs });
   });
   // Expenses by month + category (incl. migrated).
-  pnlData.exps.forEach(e => {
+  D.exps.forEach(e => {
     const ym = _pnlYM(e.date);
     if (!ym || !inYear(ym)) return;
     const m = month(ym);
@@ -198,6 +201,22 @@ function pnlBuildMonths(year) {
     const m = byMonth[ym];
     return { ym, ...m, net: m.grossProfit - m.expTotal };
   });
+}
+
+/** A449 — the period's totals, for the report's figures and for admin's Home. noCost: the orders with no cost recorded yet;
+ *  each counts at its whole price, so the profit is too high by what they really cost. */
+function pnlTotals(months) {
+  const t = { revenue: 0, cogs: 0, gross: 0, exp: 0, net: 0, noCost: 0, noCostValue: 0 };
+  (months || []).forEach(m => {
+    t.revenue += m.revenue; t.cogs += m.cogs; t.gross += m.grossProfit; t.exp += m.expTotal;
+    m.entries.forEach(e => { if (e.costNotSet && e.sales > 0) { t.noCost++; t.noCostValue += e.sales; } });
+  });
+  t.net = t.gross - t.exp;
+  return t;
+}
+/** "12 orders have no cost yet, so this is too high." Empty when every order has its cost. */
+function pnlNoCostWords(t) {
+  return t && t.noCost ? t.noCost + (t.noCost === 1 ? ' order has' : ' orders have') + ' no cost yet, so this is too high.' : '';
 }
 
 // Fill the comp summary Revenue table (#acctRevBody) — Month | Revenue | COGS | Net + Total.
@@ -233,11 +252,12 @@ function pnlRender() {
   pnlMonthsCache = months;
   pnlEntryReg = {};     // rebuilt as detail rows render
 
-  const totRev = months.reduce((s, m) => s + m.revenue, 0);
-  const totCOGS = months.reduce((s, m) => s + m.cogs, 0);
-  const totGP = months.reduce((s, m) => s + m.grossProfit, 0);
-  const totExp = months.reduce((s, m) => s + m.expTotal, 0);
-  const totNet = totGP - totExp;
+  const T = pnlTotals(months), totRev = T.revenue, totCOGS = T.cogs, totGP = T.gross, totExp = T.exp, totNet = T.net;
+  const none = document.getElementById('pnlNoCost');   // A449 — Profit by month says how many orders have no cost yet
+  if (none) {
+    none.hidden = !T.noCost;
+    none.innerHTML = T.noCost ? '<b>' + pnlNoCostWords(T) + '</b> ' + (T.noCost === 1 ? 'Its whole price, ' : 'Their whole price, ') + _pm(T.noCostValue) + ', counts as profit until the cost is added. Open a month and press Edit on the order marked "cost not set".' : '';
+  }
   const margin = totRev > 0 ? (totGP / totRev * 100).toFixed(1) + '%' : '—';
 
   // Comp summary card: a simple Month | Revenue | COGS | Net table (same year as this report).

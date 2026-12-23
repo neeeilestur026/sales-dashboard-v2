@@ -1487,25 +1487,10 @@ async function flowComputeActions(session) {
      Used only for that block; the itinerary, travel, commission and leads-handed-to-you nudges stay
      `isSales`, because those are rep surfaces a lead-gen user has no page for. */
   const isRep = flowOwnsRecordsOnly(role);
-  // "Past due" only when a due date is set and is before today (precise, low-noise).
-  const _pastDue = (d) => {
-    if (!d) return false;
-    try { const s = (typeof flowDate === 'function') ? flowDate(d) : String(d).slice(0, 10);
-      const t = (typeof flowToday === 'function') ? flowToday() : hxToday();
-      return s && s < t; } catch (e) { return false; }
-  };
-  /* A171 — a nudge is only a nudge if someone can still act on it. A delivered or closed record has
-     nothing left to do, and one untouched for months is history. Without these the strip filled with
-     long-finished work and buried the things that genuinely needed her. */
-  const _actionable = (status) => !/deliver|closed|complete|cancel|void|paid|quoted|rejected/i.test(String(status || ''));
-  const _stale = (d, days) => {
-    if (!d) return false;
-    try {
-      const then = new Date((typeof flowDate === 'function') ? flowDate(d) : String(d).slice(0, 10));
-      const now = new Date((typeof flowToday === 'function') ? flowToday() : hxToday());
-      return !isNaN(then) && (now - then) / 86400000 > days;
-    } catch (e) { return false; }
-  };
+  /* A449 — the rules (past due, still to act on, too old to be a task, each step of an order) are flowPastDue,
+     flowActionable, flowStale, flowOrderSteps, flowPriceQueue and flowPaymentQueue in js/flow-api.js: admin's Home shows the
+     very lists that are counted here. */
+  const _stale = (d, days) => { try { return flowStale(d, days); } catch (e) { return false; } };
   const jobs = [];
   /* A447 — the director's lines come from one small read (flowDirectorDay, shared with his Home). Where it is not there, and
      for every other role, each line reads its list as before. */
@@ -1516,9 +1501,8 @@ async function flowComputeActions(session) {
   // A444 — not the director's: nobody waits on him for it (it is on Items).
   if (isAdmin || isAcct || isMgmt) {
     jobs.push(fetchFlow('getInventory').then(r => {
-      const stockOnly = (typeof flowStockItems === 'function') ? flowStockItems((r && r.data) || []) : ((r && r.data) || []);
-      const low = stockOnly.filter(i => { const b = parseFloat(i.balance) || 0; return b > 0 && b < 10; });
-      if (low.length) add('inventory', 'urgent', low.length + ' item(s) running low on stock', 'flow-inventory.html');
+      const S = flowStockShort((r && r.data) || []), low = S.low.length, out = isAdmin ? S.out.length : 0;   // A451 — admin restocks: the items at zero count too
+      if (low || out) add('inventory', 'urgent', (low ? low + ' item(s) running low on stock' : '') + (out ? (low ? ', ' : '') + out + ' out of stock' : ''), 'flow-inventory.html');
     }).catch(() => {}));
   }
 
@@ -1616,10 +1600,10 @@ async function flowComputeActions(session) {
      unquoted with nothing anywhere pointing at it. One fetch covers all three. */
   if (isAdmin) {
     jobs.push(fetchFlow('getPricingRequests').then(r => {
-      const rows = ((r && r.data) || []).filter(p => !p.archived);   // A385 — archived requests are nobody's work
-      const src = rows.filter(p => p.status === 'Requested' || p.status === 'Sourcing').length;
+      const Q = flowPriceQueue((r && r.data) || []);
+      const src = Q.source.length;
       if (src) add('report', 'info', src + ' pricing request(s) waiting to be sourced', 'flow-pricing-request.html');
-      const ver = rows.filter(p => p.status === 'Mgmt Priced').length;
+      const ver = Q.check.length;
       if (ver) add('report', 'warn', ver + ' priced request(s) awaiting your verification', 'flow-pricing-request.html');
       /* Deliberately unscoped: a returned request nobody has quoted is admin's problem whoever
          raised it, and that oversight is exactly what was missing. Sales keeps its own scoped
@@ -1627,7 +1611,7 @@ async function flowComputeActions(session) {
       /* A242 — 'Partly Quoted' counts too. Its remaining items are priced and unquoted, which is
          exactly what this nudge is for; leaving it out would make the leftover half of every split
          request invisible from the moment the first quotation went out. */
-      const rts = rows.filter(p => p.status === 'Returned to Sales' || p.status === 'Partly Quoted').length;
+      const rts = Q.quote.length;
       if (rts) add('report', 'ok', rts + ' priced request(s) still waiting to be quoted', 'flow-pricing-request.html');
     }).catch(() => {}));
   }
@@ -1700,25 +1684,10 @@ async function flowComputeActions(session) {
       const waiting = { PO: 0, Other: 0 }, toPay = { PO: 0, Other: 0 }, wAmt = { PO: 0, Other: 0 }, pAmt = { PO: 0, Other: 0 };
       /* A432 — the pesos on each line: a foreign request counts its peso estimate (as the list's totals do) */
       const php = p => (typeof flowPrAmountCur === 'function' && flowPrAmountCur(p) !== 'PHP') ? (+p.amountPHPEst || 0) : (+p.amount || 0);
-      prs.forEach(p => {
-        const s = p.status, t = (String(p.type) === 'Other') ? 'Other' : 'PO';
-        const w0 = waiting[t];
-        if (isAdmin && (s === 'Pending Admin' || s === 'Pending Accounting')) waiting[t]++;
-        else if (isMgmt && (s === 'Pending Management' || (s === 'Pending Final' && !p.mgmtApprovedBy))) waiting[t]++;
-        else if (isDir && (s === 'Pending Director' || (s === 'Pending Final' && !p.dirApprovedBy))) waiting[t]++;
-        if (waiting[t] > w0) wAmt[t] += php(p);
-        // Approved but not yet paid — owned by whoever executes that payment method.
-        if (s === 'Approved') {
-          // A224: one shared owner rule (flow-api.js) instead of a fourth copy of the method list.
-          // Telegraphic transfers belong to accounting OR admin, everything else to the director —
-          // so admin now sees the wires it is expected to execute, which it never did before.
-          const owns = (typeof flowPayOwns === 'function')
-            ? flowPayOwns(p.paymentMethod, role)
-            : (String(p.paymentMethod || '').trim().toLowerCase() === 'telegraphic transfer'
-                ? (isAcct || isAdmin) : isDir);
-          if (owns) { toPay[t]++; pAmt[t] += php(p); }
-        }
-      });
+      const Q = flowPaymentQueue(prs, role), typeOf = p => (String(p.type) === 'Other') ? 'Other' : 'PO';
+      Q.approve.forEach(p => { waiting[typeOf(p)]++; wAmt[typeOf(p)] += php(p); });
+      // Approved but not yet paid — owned by whoever executes that payment method (A224, flowPayOwns).
+      Q.pay.forEach(p => { toPay[typeOf(p)]++; pAmt[typeOf(p)] += php(p); });
       const page = t => t === 'Other' ? 'flow-other-payables.html' : 'flow-payment-requests.html';
       const label = t => t === 'Other' ? 'other payable' : 'payment request';
       ['PO', 'Other'].forEach(t => {
@@ -1731,11 +1700,11 @@ async function flowComputeActions(session) {
   // Accounting: payables past due + receivables past due.
   if (isAcct || isAdmin) {
     jobs.push(fetchFlow('getAPAging').then(r => {
-      const due = ((r && r.data) || []).filter(a => String(a.status || '').toLowerCase() !== 'paid' && _pastDue(a.dueDate)), n = due.length;
+      const due = flowLateRows((r && r.data) || []), n = due.length;
       if (n) add('urgent', 'urgent', n + ' payable(s) past due', 'flow-ap-aging.html?late=1', due.reduce((t, a) => t + Math.max(0, (+a.amountPHP || 0) - (+a.paidPHP || 0)), 0), 'Pay');
     }).catch(() => {}));
     jobs.push(fetchFlow('getARAging').then(r => {
-      const due = ((r && r.data) || []).filter(a => String(a.status || '').toLowerCase() !== 'paid' && _pastDue(a.dueDate)), n = due.length;
+      const due = flowLateRows((r && r.data) || []), n = due.length;
       if (n) add('urgent', 'urgent', n + ' receivable(s) past due — collect', 'flow-ar-aging.html?late=1', due.reduce((t, a) => t + Math.max(0, +a.outstanding || 0), 0), 'Collect');
     }).catch(() => {}));
     /* A323 — money the director collected on his phone, waiting for accounting or admin to say they
@@ -1765,26 +1734,14 @@ async function flowComputeActions(session) {
       fetchFlow('getReceiving').catch(() => ({ data: [] })),
       fetchFlow('getInvoices').catch(() => ({ data: [] })),
     ]).then(([so, po, rc, iv]) => {
-      const hasPO = {}; ((po && po.data) || []).forEach(p => { if (p.soNo) hasPO[String(p.soNo)] = true; });
-      const received = {}; ((rc && rc.data) || []).forEach(m => { if (m.poNo) received[String(m.poNo)] = true; });
-      const rcSO = {}; ((rc && rc.data) || []).forEach(m => { if (m.soNo) rcSO[String(m.soNo)] = true; });
-      const invSO = {}; ((iv && iv.data) || []).forEach(v => { if (v.soNo) invSO[String(v.soNo)] = true; });
-      /* A171 — this nudge filtered by nothing at all, so it counted every sales order ever closed.
-         On live data it read "96 sales orders with no purchase order yet" of which 93 were already
-         Delivered, 92% were over 60 days old and NONE were actionable — the single largest entry in
-         her Action Center, and pure noise. An order that is delivered or closed will never need a
-         PO, and one nobody has touched in two months is history, not a task. */
-      const noPOs = ((so && so.data) || []).filter(s =>
-        !hasPO[String(s.soNo)] && _actionable(s.status) && !_stale(s.date, 60)), noPO = noPOs.length;
-      if (noPO) add('report', 'warn', noPO + ' sales order(s) with no purchase order yet', 'flow-purchase-orders.html', noPOs.reduce((t, s) => t + (+s.total || 0), 0), 'Raise PO');
-      // A171: same treatment — a PO raised a year ago and never received is not this week's work.
-      const notRc = ((po && po.data) || []).filter(p =>
-        (p.status === 'Approved' || p.status === 'Sent') && !received[String(p.poNo)] && !_stale(p.date, 120)).length;
-      if (notRc) add('report', 'warn', notRc + ' purchase order(s) not received yet', 'flow-receiving.html', null, 'Receive');
+      /* A171 — these once counted by nothing at all: on live data "96 sales orders with no purchase order yet", of which 93
+         were already Delivered, 92% over 60 days old and NONE actionable. An order that is delivered or closed will never
+         need a PO, and one nobody has touched in two months is history, not a task (flowOrderSteps). */
+      const W = flowOrderSteps((so && so.data) || [], (po && po.data) || [], (rc && rc.data) || [], (iv && iv.data) || [], undefined, { admin: isAdmin }), total = l => l.reduce((t, s) => t + (+s.total || 0), 0);
+      if (W.noPO.length) add('report', 'warn', W.noPO.length + ' sales order(s) with no purchase order yet', 'flow-purchase-orders.html', total(W.noPO), 'Raise PO');
+      if (W.notReceived.length) add('report', 'warn', W.notReceived.length + ' purchase order(s) not received yet', 'flow-receiving.html', null, 'Receive');
       // A151: received but not yet invoiced — the SO is sitting between delivery and billing.
-      const delNotInvs = ((so && so.data) || []).filter(s =>
-        rcSO[String(s.soNo)] && !invSO[String(s.soNo)] && !_stale(s.date, 120)), delNotInv = delNotInvs.length;
-      if (delNotInv) add('report', 'warn', delNotInv + ' received order(s) not yet invoiced', 'flow-lifecycle.html', delNotInvs.reduce((t, s) => t + (+s.total || 0), 0), 'Invoice');
+      if (W.notInvoiced.length) add('report', 'warn', W.notInvoiced.length + ' received order(s) not yet invoiced', 'flow-lifecycle.html', total(W.notInvoiced), 'Invoice');
     }).catch(() => {}));
   }
   // Sales: my returned pricing requests, my approved/rejected quotations, my sent quotes with no SO.

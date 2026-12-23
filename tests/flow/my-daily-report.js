@@ -127,13 +127,14 @@ function world(role, version) {
      [none.tag, sSaved.tag, sDone.tag, pre.tag, (await card('sales', 184, [], '09:00', true)).tag], ['Not yet submitted', 'Saved, not submitted', 'Submitted today', '—', '—']);
   const mg = await card('management', 184, []);
   ok('a role with no report: no card, no read', mg.el.style.display === 'none' && !mg.posts.length);
-  for (const [f, cls] of [['dashboard.html', 'hx-glass'], ['accounting-home.html', 'hx-glass'], ['admin.html', 'hx-glass'], ['leadgen-home.html', 'lg-panel']]) {
+  for (const [f, cls] of [['dashboard.html', 'hx-glass'], ['accounting-home.html', 'hx-glass'], ['leadgen-home.html', 'lg-panel']]) {
     const h = read(f);
     ok(f + ': the card (hidden until filled), its stylesheet after the payslip card\'s, its script after the payslip card\'s',
        (f === 'accounting-home.html' ? /<div class="fa-list fa-rich fa-extra" id="newDailyReport" data-line="1" style="display:none;"><\/div>/.test(h)   // A432: a line in "Needs you"
          : new RegExp('<section class="' + cls + ' hx-ndr" id="newDailyReport" style="display:none;"></section>').test(h)) && /href="css\/payslip-card\.css">\s*<link rel="stylesheet" href="css\/new-daily-report-card\.css">/.test(h) &&
        /src="js\/my-payslip-card\.js"><\/script>[^\n]*\n\s*<script src="js\/new-daily-report-card\.js">/.test(h));
   }
+  ok('admin.html: one line above "Needs you" (A449), hidden until filled', /<div class="dh-glass fa-list ad-mine" id="newDailyReport" data-line="1" style="display:none;"><\/div>\s*<section class="dh-glass dd-sec" id="inbox"/.test(read('admin.html')) && /src="js\/my-payslip-card\.js"><\/script>[^\n]*\n\s*<script src="js\/new-daily-report-card\.js">/.test(read('admin.html')));
   ok('  A407: the sales home links the daily report, and report.html nowhere', /<a href="my-daily-report\.html" class="btn btn-primary">/.test(read('dashboard.html')) && /<a href="my-daily-report\.html" class="sl-link">/.test(read('dashboard.html')) && !/href="report\.html"/.test(read('dashboard.html')));
 
   sec('5 · the navbars');

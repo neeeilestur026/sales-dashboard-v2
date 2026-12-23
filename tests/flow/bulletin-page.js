@@ -48,7 +48,7 @@ sec('1 · theme.js puts the board on each person\'s own home, and nowhere else')
 
 sec('2 · every home keeps the place the card goes (right after its top bar)');
 {
-  const HOST = { 'dashboard.html': ['hx-col', 'hx-mast'], 'admin.html': ['hx-col', 'hx-mast'], 'accounting-home.html': ['hx-col', 'hx-mast'], 'management-home.html': ['hx-col', 'hx-mast'],
+  const HOST = { 'dashboard.html': ['hx-col', 'hx-mast'], 'admin.html': ['dh-col', 'dh-mast'], 'accounting-home.html': ['hx-col', 'hx-mast'], 'management-home.html': ['hx-col', 'hx-mast'],
                  'hr-home.html': ['hx-col', 'hx-mast'], 'marketing-home.html': ['hx-col', 'hx-mast'], 'director-home.html': ['dh-col', 'dh-mast'], 'leadgen-home.html': ['lg-main', 'lg-top'], 'scan.html': ['sc-main', 'sc-top'] };
   Object.keys(HOST).forEach(f => {
     const h = read(f), [col, top] = HOST[f];
