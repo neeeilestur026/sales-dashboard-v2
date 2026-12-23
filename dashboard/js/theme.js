@@ -82,14 +82,15 @@
       h.setAttribute('data-skin', 'ledger');
       h.setAttribute('data-look', 'apple');
       h.setAttribute('data-page', (location.pathname.split('/').pop() || 'index').replace(/\.html$/, ''));
-      h.setAttribute('data-role', role() || '');   // A443 — css/apple.css "wide tables": only the director's, for now
+      h.setAttribute('data-role', role() || '');   // A443 — css/apple.css "wide tables": the director's and (A448) admin's
       if (still) h.setAttribute('data-motion', 'off');
       else { var vt = document.createElement('style'); vt.textContent = '@view-transition{navigation:auto}'; hd.appendChild(vt); }
       var js = document.createElement('script'); js.src = 'js/ledger.js'; hd.appendChild(js);
       var aj = document.createElement('script'); aj.src = 'js/apple.js'; hd.appendChild(aj);
       /* A378 — the phone app (a tab bar, sheets, the + button, short homes) and the empty states: css/apple-phone.css,
          js/apple-phone.js. The stylesheet holds the first paint, so a phone never shows the desktop order first. */
-      if (get('hx_phone', ['off']) !== 'off') h.setAttribute('data-phone', 'on');
+      /* A448 — the Scanner has the look too, but not the phone's tab bar and + button: its own count bar sits there. */
+      if (get('hx_phone', ['off']) !== 'off' && h.getAttribute('data-page') !== 'scan') h.setAttribute('data-phone', 'on');
       var pc = document.createElement('link'); pc.rel = 'stylesheet'; pc.href = 'css/apple-phone.css'; pc.setAttribute('blocking', 'render'); hd.appendChild(pc);
       var pj = document.createElement('script'); pj.src = 'js/apple-phone.js'; hd.appendChild(pj);
     } catch (e) {}

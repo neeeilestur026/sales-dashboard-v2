@@ -216,7 +216,7 @@ function render() {
       </div>
       <div class="ex-group-body">
         <div class="ex-catbar">${catBar}</div>
-        <div class="ex-scroll"><table class="ex-table"><thead><tr>
+        <div class="ex-scroll"><table class="ex-table hx-wide"><thead><tr>
           <th class="c-vou">Voucher</th><th class="c-date">Date</th><th class="c-cat">Category</th>
           <th class="c-desc">Description</th>
           <th class="num c-amt">Amount</th><th class="c-act"></th></tr></thead><tbody>
@@ -260,7 +260,7 @@ function rowHtml(r) {
     <td class="c-cat">${clip(r.category)}</td>
     <td class="c-desc">${clip(r.description)}${String(r.client || '').trim() ? `<div class="ar-sub">${flowEsc(r.client)}</div>` : ''}${EX_PARTS.some(([k]) => flowNum(r[k]) > 0) ? `<div class="ar-sub">${exBreakdownCell(r)}</div>` : ''}</td>
     <td class="num amt c-amt">${flowMoney(r.amount, 'PHP')}</td>
-    <td class="c-act">
+    <td class="c-act hx-w-act">
       ${expViewer ? '' : `<button class="ex-act" data-edit="${r.rowIndex}">Edit</button>`}
       <button class="ex-act" data-docs="${flowEsc(r.expNo)}">Docs</button>
       ${expViewer || !hxMayDelete() ? '' : `<button class="ex-act" data-del="${r.rowIndex}">✕</button>`}

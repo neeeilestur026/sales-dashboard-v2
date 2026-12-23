@@ -398,10 +398,10 @@ function rowHtml(r) {
     ? ` <span class="lv-warn" title="Collected ${flowMoney(over, 'PHP')} more than the amount due. If this receivable was raised before VAT was recorded on invoices, its amount is net of VAT — run the invoice VAT repair. Otherwise it is a genuine overpayment or a mis-split collection.">⚠ over ${flowMoney(over, 'PHP')}</span>` : '';
   const id = JSON.stringify(String(r.arNo)).replace(/"/g, '&quot;');
   return `<tr data-ar="${flowEsc(r.arNo)}" class="hx-l-row" tabindex="0" onclick="arOpen(${id})" onkeydown="if(event.key==='Enter'){arOpen(${id})}">
-    <td>${flowEsc(r.arNo)}${r.invNo ? `<div class="ar-sub">${flowEsc(r.invNo)}</div>` : ''}</td><td>${flowEsc(r.customer)}${arFollowUpChip(r.followUp)}</td>
+    <td>${flowEsc(r.arNo)}${r.invNo ? `<div class="ar-sub">${flowEsc(r.invNo)}</div>` : ''}</td><td class="hx-l-wrap">${flowEsc(r.customer)}${arFollowUpChip(r.followUp)}</td>
     <td class="num">${flowMoney(r.outstanding, 'PHP')}${warn}</td>
     <td>${flowStatusBadge(r.status)}</td>
-    <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}${arO2C && !done && r.dueFlag ? `<div style="font-size:11.5px;color:var(--hx-ink-3);margin-top:2px;"${r.dueByRule ? ` title="By the rule it is due ${flowEsc(r.dueByRule)}"` : ''}>${flowEsc(arDueNote(r.dueFlag))}</div>` : ''}</td>${arO2C ? `<td class="num">${done ? '' : arLate(r.daysLate)}</td>` : ''}
+    <td class="hx-l-wrap">${r.dueDate ? `<span class="hx-l-nw">${flowDate(r.dueDate)}</span>` : '<span style="color:var(--hx-ink-3);">—</span>'}${arO2C && !done && r.dueFlag ? `<div style="font-size:11.5px;color:var(--hx-ink-3);margin-top:2px;"${r.dueByRule ? ` title="By the rule it is due ${flowEsc(r.dueByRule)}"` : ''}>${flowEsc(arDueNote(r.dueFlag))}</div>` : ''}</td>${arO2C ? `<td class="num">${done ? '' : arLate(r.daysLate)}</td>` : ''}
     <td class="hx-l-act">${done || !arMayCollect()
       ? `<button type="button" class="hx-l-main" onclick='event.stopPropagation();openDocsModal("AR Aging","${flowEsc(r.arNo)}")'>Docs</button>`
       : `<button type="button" class="hx-l-main" onclick='event.stopPropagation();openCollect("${flowEsc(r.arNo)}")'>Collect</button>`}<button type="button" class="hx-l-more" aria-label="More for ${flowEsc(r.arNo)}" onclick="event.stopPropagation();arOpen(${id})">•••</button></td></tr>`;

@@ -39,7 +39,7 @@
     /* A184: the category chips wrapped to ~114px of stacked lines, which is height the
        rows need more. One tidy row that scrolls sideways instead — every category stays
        reachable, and nothing is left clipped mid-line. */
-    .ex-catbar { padding: 0.45rem 1rem; background: var(--hx-inset); border-bottom: 1px dashed var(--hx-hair); display: flex; flex-wrap: nowrap; gap: 0 1.1rem; font-size: 0.74rem; color: var(--hx-ink-2); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
+    .ex-catbar { flex: 0 0 auto; padding: 0.45rem 1rem; background: var(--hx-inset); border-bottom: 1px dashed var(--hx-hair); display: flex; gap: 0 1.1rem; font-size: 0.74rem; color: var(--hx-ink-2); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
     .ex-catbar > span { flex: 0 0 auto; }
     .ex-catbar b { color: var(--hx-ink); font-variant-numeric: tabular-nums; }
     /* ── A184: the ledger table ────────────────────────────────────────────────

@@ -832,7 +832,7 @@ function prOrgNoteDraw() {
 }
 function prOrgTable(rows) {
   const owner = !prIsRequester;
-  return `<table class="flow-table"><thead><tr><th>Request</th><th>Client</th>${owner ? '<th>Rep</th>' : ''}<th>Stage</th><th>Lines</th><th>Quotation</th><th></th></tr></thead><tbody>` +
+  return `<table class="flow-table hx-wide"><thead><tr><th>Request</th><th>Client</th>${owner ? '<th>Rep</th>' : ''}<th>Stage</th><th>Lines</th><th>Quotation</th><th></th></tr></thead><tbody>` +
     rows.map(r => {
       const rem = r._rem, incl = rem.included.length, items = (r.items || []).filter(i => i.included);
       const first = items[0] ? (items[0].itemName || items[0].itemNo) : '';
@@ -851,7 +851,7 @@ function prOrgTable(rows) {
         (owner ? `<td>${flowEsc(r.salesperson || r.requestedBy)}</td>` : '') +
         `<td><span class="flow-badge ${BADGE[r.status] || 'b-open'}">${flowEsc(prStatusLabel(r.status))}</span>` +
           `<span class="sl2-age">${r.archived ? 'archived · ' : ''}updated ${flowEsc(slmAgo(r.updatedAt || r.date, flowToday()) || '')}</span></td>` +
-        `<td>${lines}</td><td>${qcell}</td><td class="sl2-acts">${quoteBtn}${back}${prOrgActions(r)}</td></tr>`;
+        `<td>${lines}</td><td>${qcell}</td><td class="sl2-acts hx-w-act">${quoteBtn}${back}${prOrgActions(r)}</td></tr>`;
     }).join('') + '</tbody></table>';
 }
 /** The row's own actions, short: Open, Docs and the PDF (View when it is filed, Make when it is missing) — the same three

@@ -309,6 +309,7 @@ dialog.cli-merge .hx-ask-ok:disabled{opacity:.45;cursor:not-allowed}
 .hx-l-row:focus-visible{outline:2px solid var(--hx-cyan);outline-offset:-2px}
 .hx-l-note{font:500 11.5px/1.35 var(--hx-text);color:var(--hx-warn-text,var(--hx-warn));white-space:normal;margin-top:.15rem}
 th.hx-l-act,td.hx-l-act{width:1%;text-align:right;white-space:nowrap}
+.sup-table{min-width:820px}
 .hx-l-main,.hx-l-more{height:1.9rem;padding:0 .7rem;border-radius:8px;font:600 12.5px/1 var(--hx-text);cursor:pointer;transition:transform 100ms ease-out,background-color .15s ease-out}
 .hx-l-main{border:1px solid var(--hx-navy-line);background:var(--hx-navy-soft);color:var(--hx-navy-text,var(--hx-navy))}
 .hx-l-more{border:0;background:transparent;color:var(--hx-ink-2);margin-left:.25rem;letter-spacing:.05em}

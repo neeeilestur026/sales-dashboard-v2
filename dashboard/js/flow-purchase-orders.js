@@ -423,12 +423,12 @@ async function loadPOs() {
       key: 'purchaseOrders', rows: poList, ref: p => p.poNo, date: p => p.date, party: p => p.supplier, partyLabel: 'Supplier',
       status: stOf, open: p => !/^(closed|cancel)/i.test(stOf(p)) && !(poReceived[String(p.poNo)] && (stOf(p) === 'Approved' || stOf(p) === 'Sent')),
       cols: [
-        { h: 'PO No', v: p => flowEsc(p.poNo) + rcBadge(p) },
+        { h: 'PO No', v: p => `<span class="hx-l-nw">${flowEsc(p.poNo)}</span>` + rcBadge(p), wrap: true },
         { h: 'Date', v: p => flowDate(p.date) },
-        { h: 'Supplier', v: p => flowEsc(p.supplier) },
+        { h: 'Supplier', v: p => flowEsc(p.supplier), wrap: true },
         { h: 'SO', v: soCell, phone: false },
         { h: 'Total', v: p => flowMoney(p.total, p.currency), num: true },
-        { h: 'Status', v: p => flowStatusBadge(stOf(p)) + noteLine(p) }
+        { h: 'Status', v: p => flowStatusBadge(stOf(p)) + noteLine(p), wrap: true }
       ],
       title: p => 'Purchase order ' + p.poNo,
       detail: p => hxListDL([

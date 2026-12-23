@@ -34,12 +34,12 @@ function render() {
   const q = (document.getElementById('sSearch').value || '').toLowerCase();
   const rows = supData.filter(s => !q || String(s.supplier).toLowerCase().includes(q) || String(s.bankName).toLowerCase().includes(q));
   if (!rows.length) { c.innerHTML = `<p class="flow-empty">No suppliers yet.${supViewer ? '' : ' Add one above (or it fills in when you save a payment request).'}</p>`; return; }
-  c.innerHTML = `<table class="flow-table" style="min-width:820px;"><thead><tr>
+  c.innerHTML = `<table class="flow-table hx-wide sup-table"><thead><tr>
     <th>Supplier</th><th>Bank</th><th>Account Name</th><th>Account No</th><th>Method</th><th>Cur</th><th></th></tr></thead><tbody>${rows.map(s => `
     <tr>
-      <td>${flowEsc(s.supplier)}</td><td>${flowEsc(s.bankName)}</td><td>${flowEsc(s.accountName)}</td>
-      <td>${flowEsc(s.accountNumber)}</td><td>${flowEsc(s.paymentMethod)}</td><td>${flowEsc(s.currency)}</td>
-      <td style="white-space:nowrap;">${supViewer ? '' : `
+      <td>${flowEsc(s.supplier)}</td><td data-h="Bank">${flowEsc(s.bankName)}</td><td data-h="Account name">${flowEsc(s.accountName)}</td>
+      <td data-h="Account no">${flowEsc(s.accountNumber)}</td><td data-h="Method">${flowEsc(s.paymentMethod)}</td><td data-h="Currency">${flowEsc(s.currency)}</td>
+      <td class="hx-w-act" style="white-space:nowrap;">${supViewer ? '' : `
         <button class="link-btn" onclick='editSupplier(${JSON.stringify(s.supplier)})'>Edit</button>
         ${hxMayDelete() ? `<button class="link-btn del-btn" onclick='deleteSupplierRec(${JSON.stringify(s.supplier)})' style="margin-left:0.4rem;">Delete</button>` : ''}`}
       </td></tr>`).join('')}</tbody></table>`;

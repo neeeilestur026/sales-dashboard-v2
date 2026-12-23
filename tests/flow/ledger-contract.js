@@ -118,7 +118,7 @@ sec('2 · contrast meets WCAG AA in both themes');
 
 /* ── 3 · the pages ─────────────────────────────────────────────────────────────────────────── */
 sec('3 · exactly the in-scope pages carry the look');
-const EXCLUDED = ['scan.html', 'collect.html', 'labels.html', 'index.html', 'director-recommender.html', 'clients.html', 'hr-memos.html', 'shutdown-calendar.html', 'follow-up-guide.html',   // A385 · A390 · A434 · A438: redirect stubs
+const EXCLUDED = ['collect.html', 'labels.html', 'index.html', 'director-recommender.html', 'clients.html', 'hr-memos.html', 'shutdown-calendar.html', 'follow-up-guide.html',   // A385 · A390 · A434 · A438: redirect stubs
   'report.html', 'my-reports.html', 'performance.html', 'quotation-summary.html', 'pending-items.html', 'weekly-itinerary.html',   // A407: redirect stubs (js/page-moved.js)
   'reconcile-2026-costs.html', 'replace-2026-sos.html', 'update-2025-costs.html'];
 const PAGES = fs.readdirSync(D).filter(f => f.endsWith('.html') && !f.startsWith('_')).sort();

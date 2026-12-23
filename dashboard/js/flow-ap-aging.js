@@ -290,7 +290,7 @@ function rowHtml(r) {
   const id = JSON.stringify(String(r.apNo)).replace(/"/g, '&quot;');
   const pay = apMayPay(r);
   return `<tr data-row="${r.rowIndex}" data-apno="${flowEsc(r.apNo)}" class="hx-l-row" tabindex="0" onclick="apOpen(${id})" onkeydown="if(event.key==='Enter'){apOpen(${id})}">
-    <td>${flowEsc(r.apNo)}${r.poNo ? `<div class="ar-sub">${flowEsc(r.poNo)}${r.currency && r.currency !== 'PHP' ? ' · ' + flowEsc(r.currency) : ''}</div>` : ''}</td><td>${flowEsc(r.supplier)}</td>
+    <td>${flowEsc(r.apNo)}${r.poNo ? `<div class="ar-sub">${flowEsc(r.poNo)}${r.currency && r.currency !== 'PHP' ? ' · ' + flowEsc(r.currency) : ''}</div>` : ''}</td><td class="hx-l-wrap">${flowEsc(r.supplier)}</td>
     <td class="num">${r.amountPHP ? flowMoney(r.amountPHP, 'PHP') : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
     <td class="num">${settled ? flowMoney(settled, 'PHP') : '<span style="color:var(--text-muted,#64748b);">—</span>'}${over}</td>
     <td>${computed ? `<span title="Worked out from what was paid on this order's PO${r.statusSaved ? ' (saved as ' + flowEsc(r.statusSaved) + ')' : ''}">${flowStatusBadge(r.statusComputed)}</span>` : flowStatusBadge(r.status || 'Unpaid')}</td>

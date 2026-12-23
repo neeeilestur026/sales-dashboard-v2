@@ -16,10 +16,8 @@ let rcO2c = false;
 let rcMRs = [];              // A427 F3 — every receiving (getReceiving), so a second receiving starts from what is left
 
 document.addEventListener('DOMContentLoaded', async () => {
-  /* A268 — collapse the form so the list below can own the screen and be the only thing that
-     scrolls. Without this the list starts below the fold and there is no height to give it. */
-  flowFormToggleInit('New Receiving', () => flowFitScroll('listContainer'));
-
+  /* A448 — the older fold (flowFormToggleInit, A268) went: flowFormFold below does the job, and with both the form's title and
+     the new button ended inside the old one's bar, which the folded card hides. Nobody saw "+ New receiving" on a computer. */
   rcSession = requireFlowOperations();                  // A231 — management admitted as a viewer
   if (!rcSession) return;
   rcViewer = isFlowViewerRole(rcSession);
@@ -517,8 +515,8 @@ async function loadReceiving() {
         { h: 'MR No', v: m => flowEsc(m.mrNo) },
         { h: 'PO', v: m => m.poNo ? flowEsc(m.poNo) : '<span style="color:var(--hx-ink-3);">no PO</span>' },
         { h: 'Date', v: m => flowDate(m.date) },
-        { h: 'Supplier', v: m => flowEsc(m.supplier) },
-        { h: 'Items', v: m => String((m.items || []).length), num: true, phone: false }
+        { h: 'Supplier', v: m => flowEsc(m.supplier), wrap: true },
+        { h: 'Items', v: m => String((m.items || []).length), num: true, phone: false, say: 'Items' }
       ],
       title: m => 'Receiving ' + m.mrNo,
       detail: m => hxListDL([
