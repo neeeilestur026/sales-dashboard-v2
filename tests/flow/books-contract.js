@@ -110,7 +110,7 @@ console.log('\n6 · A321 — payroll and Code.gs payments');
   const ap = [{ rowIndex: 2, period: '2026-05-A', status: 'Approved' }, { rowIndex: 3, period: '2026-05-B', status: 'Approved' },
               { rowIndex: 4, period: '2026-05-B', status: 'For Approval' }, { rowIndex: 5, period: '2026-06-A', status: 'Rejected' }, { rowIndex: 6, period: '2026-06-A', status: 'Approved' }];
   eq('  cutoffs to pay: the last decision per period, approved only, newest first', PB.latestPerPeriod(ap).map(r => r.period).join(','), '2026-06-A,2026-05-A');
-  eq('  five navbar links (admin, accounting, management, director, HR)', (A.match(/href="payroll-books\.html"|\['payroll-books', 'Payroll in the books'\]/g) || []).length, 5);
+  eq('  five navbar links (admin, accounting, management, director, HR)', (A.match(/href="payroll-books\.html"|\['payroll-books', 'Payroll(?: in the books)?'\]/g) || []).length, 5);
   const API = read('js/api.js');
   ok('  api.js wrappers', ['apiGetPayrollContributionTables', 'apiSavePayrollContributionTables', 'apiGetPayrollEmployerShares', 'apiMarkPayrollPaid'].every(f => new RegExp('function ' + f + '\\(').test(API)));
 

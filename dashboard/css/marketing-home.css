@@ -123,3 +123,10 @@ body.mk.mk-load .mk-kpis .kpi:nth-child(n+6) { animation-delay: .25s; }
 @media (prefers-reduced-motion: reduce) {
   body.mk *, body.mk *::before, body.mk *::after { animation: none !important; transition: none !important; }
 }
+/* A450 — under the Apple look the selected tab is a white pill and the top pill sat dark on dark: both labels read again. On a
+   narrow column the weekly report's chart stands above its numbers instead of pushing them out of the card. */
+html[data-look="apple"] body.mk #tabs .mkt-tab.active { color: var(--hx-ink); }
+html[data-look="apple"] body.mk #tabs .mkt-tab.active .cnt { background: var(--hx-inset); color: var(--hx-ink-2); }
+html[data-look="apple"] body.mk .mk-kpis .kpi .pill-top { background: var(--hx-cyan-soft); border-color: transparent; color: var(--hx-cyan-ink); }
+@media (max-width: 1199px) { body.mk .mfTw-card > div[style*="1.1fr"] { grid-template-columns: minmax(0, 1fr) !important; } }
+body.mk .rr-body { overflow-x: auto; }

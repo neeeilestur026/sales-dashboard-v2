@@ -239,7 +239,8 @@ async function prPage(session, settings) {
   eq('no role links clients.html, in either nav', roles.filter(r => { const n = navFor(r); return /href="clients\.html"/.test(n.html) || n.rail.indexOf('clients.html') >= 0; }), []);
   const s = navFor('sales');
   ok('the sales menus no longer list PR tracker or Quotation board', !/purchase-request-tracker\.html|quotation-board\.html/.test(s.html) && s.rail.indexOf('purchase-request-tracker.html') < 0 && s.rail.indexOf('quotation-board.html') < 0, s.rail);
-  ok('  they stay for those who oversee', navFor('management').rail.indexOf('quotation-board.html') >= 0 && navFor('admin').rail.indexOf('purchase-request-tracker.html') >= 0);
+  ok('  they stay for those who oversee', navFor('management').rail.indexOf('quotation-board.html') >= 0 && /\['purchase-request-tracker\.html', 'Tracker', \['admin'\]\]/.test(read('js/hx-tabs.js')))   // A450: a tab of admin's Purchase requests
+ ;
   ok('the sales home\'s Clients tile opens the Client Book', /<a href="director-client-book\.html" class="sl-link">/.test(read('dashboard.html')) && !/href="clients\.html"/.test(read('dashboard.html')));
   {
     const C = read('clients.html'), J = read('js/clients.js');

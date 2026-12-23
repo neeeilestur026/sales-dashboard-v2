@@ -95,7 +95,7 @@ sec('4 · marketing-home.css');
   const stripped = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   const bad = []; let depth = 0, buf = '';
   for (const ch of stripped) {
-    if (ch === '{') { const sel = buf.trim(); if (sel && !/^@/.test(sel) && !(depth > 0 && /^(from|to|\d+%)/.test(sel)) && !/^(body\.mk|html\[data-theme="dark"\] body\.mk)/.test(sel)) bad.push(sel.slice(0, 60)); depth++; buf = ''; }
+    if (ch === '{') { const sel = buf.trim(); if (sel && !/^@/.test(sel) && !(depth > 0 && /^(from|to|\d+%)/.test(sel)) && !/^(body\.mk|html\[data-(theme="dark"|look="apple")\] body\.mk)/.test(sel)) bad.push(sel.slice(0, 60)); depth++; buf = ''; }
     else if (ch === '}') { depth--; buf = ''; } else if (ch === ';' && depth > 0) buf = ''; else buf += ch;
   }
   ok('every selector is scoped body.mk', bad.length === 0, bad.slice(0, 5));

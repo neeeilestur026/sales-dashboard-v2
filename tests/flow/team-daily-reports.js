@@ -255,7 +255,7 @@ async function card(role, version, hhmm, failRead) {
   /* A432 — management's menu has one "Daily reports" entry; the new ones are its tab (js/hx-tabs.js), right beside the old */
   const TABS = read('js/hx-tabs.js');
   ok('  management: a tab of its Daily reports, beside the old ones', /\['all-daily-reports\.html', 'Daily reports'\]/.test(NAV.slice(NAV.indexOf('  management: ['))) &&
-     /\['all-daily-reports\.html', 'All daily reports', \[[^\]]*'management'[^\]]*\]\],\s*\['team-daily-reports\.html', 'New daily reports', \['management'\]\]/.test(TABS));
+     /\['all-daily-reports\.html', 'All daily reports', \[[^\]]*'management'[^\]]*\]\],[^\n]*\s*\['team-daily-reports\.html', 'New daily reports', \['management'\]\]/.test(TABS));
   ok('  the director\'s menu has the new ones as Daily reports; the search finds the old (A445)', /\['Team', 'users', \[\['team-daily-reports\.html', 'Daily reports'\]/.test(NAV) && /\['all-daily-reports\.html', 'Old daily reports'\]/.test(NAV));
 
   sec('7 · the site rules');

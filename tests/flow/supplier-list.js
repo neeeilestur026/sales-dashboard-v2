@@ -238,7 +238,7 @@ async function boot(o) {
   }
   const H = read('supplier-list.html'), JS = read('js/supplier-list.js'), M = read('js/supplier-list-model.js'), CSS = read('css/supplier-list.css');
   ok('guarded by requireSupplierListAccess, its own navbar entry', /requireSupplierListAccess\(\)/.test(JS) && /renderNavbar\('supplier-list'\)/.test(JS));
-  eq('scripts in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','), 'theme.js,api.js,auth.js,ledger-nav.js,flow-api.js,client-rollup.js,supplier-list-model.js,supplier-list.js');
+  eq('scripts in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','), 'theme.js,api.js,auth.js,hx-tabs.js,ledger-nav.js,flow-api.js,client-rollup.js,supplier-list-model.js,supplier-list.js');
   ok('its own stylesheet, before ledger.css and apple.css (last)', /css\/supplier-list\.css">\s*<link rel="stylesheet" href="css\/ledger\.css">\s*<link rel="stylesheet" href="css\/apple\.css">\s*<\/head>/.test(H));
   const GS = fs.readFileSync(path.join(__dirname, '../../apps-script/FlowAPI.gs'), 'utf8');
   const HANDLERS = Object.keys(eval('({' + GS.match(/var HANDLERS = \{([\s\S]*?)\n\};/)[1].replace(/\/\/.*$/mg, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/:\s*\w+/g, ': 1') + '})'));

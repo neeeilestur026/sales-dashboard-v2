@@ -1,6 +1,6 @@
 /* hx-tabs.js — A432 (20 Dec 2026, review 4.6): pages that do one job sit together as tabs.
  *
- * The side menu keeps ONE entry per job (accounting, admin, management, and the director since A445); the pages it joins stay separate pages
+ * The side menu keeps ONE entry per job (accounting, admin, management, and the director since A445; admin's regrouped by A450); the pages it joins stay separate pages
  * underneath, so every old link and bookmark keeps opening exactly what it opened before. A strip at the top of each
  * page names the others: "Sales orders | Management view", "Payables | By month", the reports, the daily reports.
  *
@@ -10,24 +10,42 @@
  * hxTabsHome() tells the side menu which entry to light up on a page that has no entry of its own. */
 const HX_TABS = [
   { key: 'so', label: 'Sales orders', tabs: [
-    ['flow-sales-orders.html', 'Sales orders', ['admin', 'accounting', 'management']],
-    ['management-sales-orders.html', 'Management view', ['accounting', 'management']]
+    ['flow-sales-orders.html', 'Sales orders', ['admin', 'accounting', 'management'], { admin: 'Orders' }],
+    ['management-sales-orders.html', 'Management view', ['accounting', 'management']],
+    ['flow-lifecycle.html', 'Progress', ['admin']]
   ] },
   { key: 'pr', label: 'Payment requests', tabs: [
     ['flow-payment-requests.html', 'For purchase orders', ['admin', 'accounting', 'management', 'director']],
     ['payment-requests.html', 'From sales', ['admin', 'accounting']],
-    ['flow-other-payables.html', 'Other payables', ['director']]
+    ['flow-other-payables.html', 'Other payables', ['admin', 'director']]
   ] },
-  /* A445 — the director's: one quotation page of three views, and what is owed with the bills and the payments behind it */
+  /* A450 — admin's: a request and its tracker, a supplier and its bank details, the logins, the guide */
+  { key: 'requests', label: 'Purchase requests', tabs: [
+    ['flow-pricing-request.html', 'Requests', ['admin']],
+    ['purchase-request-tracker.html', 'Tracker', ['admin']]
+  ] },
+  { key: 'suppliers', label: 'Suppliers', tabs: [
+    ['supplier-list.html', 'Suppliers', ['admin']],
+    ['flow-suppliers.html', 'Bank details', ['admin']]
+  ] },
+  { key: 'users', label: 'Users', tabs: [
+    ['admin-users.html', 'Users', ['admin']],
+    ['admin-login-log.html', 'Login log', ['admin']]
+  ] },
+  { key: 'guide', label: 'Process guide', tabs: [
+    ['flow-guide.html', 'Guide', ['admin']],
+    ['flow-home.html', 'Overview', ['admin']]
+  ] },
+  /* A445 — the director's (A450: and admin's): one quotation page of three views, and what is owed with the bills and the payments behind it */
   { key: 'quotes', label: 'Quotations', tabs: [
-    ['flow-quotations.html', 'List', ['director']],
-    ['quotation-board.html', 'Board', ['director']],
-    ['quotation-status.html', 'Status', ['director']]
+    ['flow-quotations.html', 'List', ['admin', 'director']],
+    ['quotation-board.html', 'Board', ['admin', 'director']],
+    ['quotation-status.html', 'Status', ['admin', 'director']]
   ] },
   { key: 'ar', label: 'AR aging', tabs: [
-    ['flow-ar-aging.html', 'Owed to us', ['director']],
+    ['flow-ar-aging.html', 'Owed to us', ['admin', 'director']],
     ['flow-invoices.html', 'Invoices', ['director']],
-    ['flow-collections.html', 'Collections', ['director']]
+    ['flow-collections.html', 'Collections', ['admin', 'director']]
   ] },
   { key: 'ap', label: 'Payables', tabs: [
     ['flow-ap-aging.html', 'Payables', ['admin', 'accounting', 'management']],
@@ -45,10 +63,9 @@ const HX_TABS = [
     ['item-book.html', 'Item book', ['admin', 'accounting', 'management']]
   ] },
   { key: 'daily', label: 'Daily reports', tabs: [
-    ['my-daily-report.html', 'New daily report', ['admin', 'accounting']],
+    ['my-daily-report.html', 'New daily report', ['accounting']],
     ['accounting-daily-report.html', 'My daily report', ['accounting']],
-    ['admin-daily-report.html', 'My daily report', ['admin']],
-    ['all-daily-reports.html', 'All daily reports', ['admin', 'accounting', 'management']],
+    ['all-daily-reports.html', 'All daily reports', ['accounting', 'management']],   // A450 — admin's two old pages: the search
     ['team-daily-reports.html', 'New daily reports', ['management']]
   ] }
 ];
@@ -63,7 +80,7 @@ function hxTabsFor(page, role) {
   page = String(page || '').toLowerCase();
   for (const g of HX_TABS) {
     if (!g.tabs.some(t => t[0] === page)) continue;
-    const shown = g.tabs.filter(t => t[2].indexOf(role) >= 0);
+    const shown = g.tabs.filter(t => t[2].indexOf(role) >= 0).map(t => (t[3] && t[3][role] ? [t[0], t[3][role], t[2]] : t));   // t[3]: the tab's name for one role
     if (!shown.some(t => t[0] === page) || shown.length < 2) return null;
     return { key: g.key, label: g.label, tabs: shown };
   }

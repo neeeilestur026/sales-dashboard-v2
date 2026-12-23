@@ -174,7 +174,8 @@ function renderUsersTable() {
       '<td class="hx-w-act" style="white-space:nowrap;">' +
         '<button class="btn btn-sm btn-secondary" onclick="editUser(' + u.rowIndex + ')" style="margin-right:0.3rem;" title="Edit">Edit</button>' +
         '<button class="btn btn-sm btn-secondary" onclick="resetPassword(' + u.rowIndex + ',' + userArg + ')" style="margin-right:0.3rem;" title="Reset Password">Reset PW</button>' +
-        (u.role !== 'admin' ? '<button class="btn btn-sm" style="background:rgba(239,68,68,0.12);color:#ef4444;border:1px solid rgba(239,68,68,0.3);" onclick="deleteUser(' + u.rowIndex + ',' + userArg + ')" title="Delete">Delete</button>' : '') +
+        (u.role !== 'admin' ? '<button type="button" class="btn btn-sm btn-secondary" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More for ' + esc(u.username) + '">More</button>' +
+          '<button type="button" data-more-item data-danger onclick="deleteUser(' + u.rowIndex + ',' + userArg + ')">Delete</button>' : '') +
       '</td>' +
       '</tr>';
   });

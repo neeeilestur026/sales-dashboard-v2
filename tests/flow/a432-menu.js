@@ -45,16 +45,16 @@ sec('1 · the menus of accounting, admin and management (review 4.5)');
 {
   const names = role => C.__N[role].map(s => s[0]);
   eq('accounting reads Sell, Buy, Stock, Collect, then Books, Team, Setup', names('accounting'), ['Home', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup']);
-  eq('admin the same, then System (A434: the Calendar after Home)', names('admin'), ['Home', 'Calendar', 'Clients for today', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup', 'System']);
+  eq('admin has its own groups since A450 (tests/flow/a450-admin-menu.js)', names('admin'), ['Home', 'Calendar', 'Clients for today', 'Sell', 'Buy', 'Stock', 'Clients', 'Money', 'Team', 'Setup']);
   eq('management keeps Approvals first (its main job), then the same order', names('management'), ['Home', 'Calendar', 'Clients for today', 'Approvals', 'Sell', 'Buy', 'Stock', 'Collect', 'Books', 'Team', 'Setup']);
   const sect = (role, name) => (C.__N[role].find(s => s[0] === name) || [])[2] || [];
   eq('  accounting Buy follows the work: PO, payment request, its slip, AP, payment, other payables', sect('accounting', 'Buy').map(x => x[0]),
      ['flow-purchase-orders.html', 'flow-payment-requests.html', 'accounting-billing.html', 'flow-ap-aging.html', 'flow-payments.html', 'flow-other-payables.html']);
   eq('  accounting Collect: invoice, AR, collection, collection details', sect('accounting', 'Collect').map(x => x[0]), ['flow-invoices.html', 'flow-ar-aging.html', 'flow-collections.html', 'collection-details.html']);
-  ['admin', 'accounting', 'management'].forEach(r => eq('  ' + r + ' Books: Reports, General ledger, Expenses, Payroll', sect(r, 'Books').map(x => x[1]), ['Reports', 'General ledger', 'Expenses', 'Payroll']));
+  ['accounting', 'management'].forEach(r => eq('  ' + r + ' Books: Reports, General ledger, Expenses, Payroll', sect(r, 'Books').map(x => x[1]), ['Reports', 'General ledger', 'Expenses', 'Payroll']));
   ok('  Billing is "Payment slips and vouchers", in the menu and on its page', /\['accounting-billing\.html', 'Payment slips and vouchers'\]/.test(NAV) &&
      /<title>Payment slips and vouchers — Accounting<\/title>/.test(read('accounting-billing.html')) && /<h1>Payment slips and vouchers<\/h1>/.test(read('accounting-billing.html')));
-  ok('  Month check and Order recording sit in Setup (they are not collection steps)', ['admin', 'accounting', 'management'].every(r =>
+  ok('  Month check and Order recording sit in Setup (they are not collection steps)', ['accounting', 'management'].every(r =>
      sect(r, 'Setup').some(x => x[0] === 'month-check.html') && sect(r, 'Setup').some(x => x[0] === 'order-recording.html') && !sect(r, 'Collect').some(x => x[0] === 'month-check.html')));
   ok('  each page is in a menu once', ['admin', 'accounting', 'management'].every(r => { const p = pagesOf(r); return p.length === new Set(p).size; }));
   ok('Books (the switched-off engine) is in no menu, either look', !/'books\.html'/.test(NAV) && !/href="books\.html"/.test(AUTH));
@@ -70,19 +70,19 @@ sec('2 · pages of one job as tabs (review 4.6, js/hx-tabs.js)');
     management: ['flow-sales-orders.html', 'management-sales-orders.html', 'flow-payment-requests.html', 'flow-ap-aging.html', 'ap-aging-monthly.html', 'flow-accounting.html', 'accounting-summary.html', 'balance-sheet.html', 'flow-inventory.html', 'item-book.html', 'all-daily-reports.html', 'team-daily-reports.html']
   };
   const all = [].concat(...vm.runInContext("HX_TABS", C).map(g => g.tabs.map(t => t[0])));
-  ok('eight groups (A445: the director\'s two), ' + all.length + ' pages, each in one group', vm.runInContext("HX_TABS", C).length === 8 && all.length === new Set(all).size && all.length === 25);
+  ok('twelve groups (A445: the director\'s two; A450: admin\'s four), ' + all.length + ' pages, each in one group', vm.runInContext("HX_TABS", C).length === 12 && all.length === new Set(all).size && all.length === 33);
   const shut = [], notOld = [], unreachable = [];
-  ['admin', 'accounting', 'management'].forEach(r => vm.runInContext("HX_TABS", C).forEach(g => g.tabs.forEach(t => {
+  ['accounting', 'management'].forEach(r => vm.runInContext("HX_TABS", C).forEach(g => g.tabs.forEach(t => {
     if (t[2].indexOf(r) < 0) return;
     if (!guardAdmits(t[0], r)) shut.push(r + ': ' + t[0]);
-    if (OLD[r].indexOf(t[0]) < 0 && !(r === 'admin' && t[0] === 'profit-by-month.html')) notOld.push(r + ': ' + t[0]);
+    if (OLD[r].indexOf(t[0]) < 0) notOld.push(r + ': ' + t[0]);
     const strip = vm.runInContext('hxTabsFor(' + JSON.stringify(t[0]) + ',' + JSON.stringify(r) + ')', C);
     if (strip && !strip.tabs.some(x => pagesOf(r).indexOf(x[0]) >= 0)) unreachable.push(r + ': ' + t[0]);
   })));
   eq('every tab a role sees is a page its guard lets in', shut, []);
-  eq('  and was in that role\'s menu before (nobody is shown a new page; Profit by month was a section of admin\'s home until A449)', notOld, []);
+  eq('  and was in that role\'s menu before (nobody is shown a new page; admin\'s tabs are A450\'s)', notOld, []);
   eq('  and its strip holds a page that IS in the menu (one click away)', unreachable, []);
-  ok('  every page a role had before is still in its menu or its tabs', ['admin', 'accounting', 'management'].every(r => OLD[r].every(p => pagesOf(r).indexOf(p) >= 0 ||
+  ok('  every page a role had before is still in its menu or its tabs', ['accounting', 'management'].every(r => OLD[r].every(p => pagesOf(r).indexOf(p) >= 0 ||
      !!vm.runInContext('hxTabsFor(' + JSON.stringify(p) + ',' + JSON.stringify(r) + ')', C))));
   ok('no strip for sales or HR, and none with one tab left', ['sales', 'hr'].every(r => all.every(p => vm.runInContext('hxTabsFor(' + JSON.stringify(p) + ',' + JSON.stringify(r) + ')', C) === null)) &&
      vm.runInContext("hxTabsFor('payment-requests.html','management')", C) === null);
@@ -92,7 +92,7 @@ sec('2 · pages of one job as tabs (review 4.6, js/hx-tabs.js)');
   eq('  the side menu lights up the group\'s entry on a page with none of its own', vm.runInContext("hxTabsHome('ap-aging-monthly.html','accounting',['flow-ap-aging.html'])", C), 'flow-ap-aging.html');
   ok('  ledger-nav.js asks it (both looks)', (NAV.match(/here = _lgHere\(role\)/g) || []).length === 2 && /hxTabsHome\(here, role, menu\)/.test(NAV));
   const missing = all.filter(p => !/<script src="js\/auth\.js"><\/script>\s*<script src="js\/hx-tabs\.js"><\/script>[^\n]*\s*<script src="js\/ledger-nav\.js"><\/script>/.test(read(p)));
-  eq('the 25 pages load it between auth.js and ledger-nav.js', missing, []);
+  eq('the 33 pages load it between auth.js and ledger-nav.js', missing, []);
   ok('  the strip is drawn first in the page\'s main area, not printed, and answers the press', /main\.insertAdjacentHTML\('afterbegin', html\)/.test(TABS) && /@media print\{\.hx-tabs\{display:none\}\}/.test(TABS) &&
      /a\.hx-tab:active\{transform:scale\(\.97\)\}/.test(TABS) && /prefers-reduced-motion: reduce/.test(TABS));
   ok('  it escapes through api.js', /const esc = hxEsc;/.test(TABS));

@@ -248,7 +248,7 @@ const hrefs = (html) => [...new Set((html.match(/href="([a-z0-9-]+\.html)"/g) ||
    admitted by its page's own require* guard (checked below), so no role is offered a page it could
    not open before. */
 const HOME_EXTRA = {
-  admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html', 'hr-dtr.html', 'order-recording.html'],   // A422 — daily time records · A432 order recording (review 4.5 Setup)
+  admin: [],   // A450 — both looks list the same pages
   director: ['flow-ar-aging.html', 'flow-purchase-orders.html', 'hr-dtr.html', 'salary-notices.html'],   // A440 — salary notices · A443 — what clients owe
   accounting: ['accounting-billing.html', 'order-recording.html'],
   management: ['management-sales-orders.html', 'hr-dtr.html', 'order-recording.html'],
@@ -289,7 +289,8 @@ function guardAdmits(page, role) {
     /* A432 — a page joined to another as a tab (js/hx-tabs.js) leaves the menu: it counts as kept when its strip, for this
        role, holds a page that IS in the menu (one click away, and that entry lights up on it — checked below). */
     const viaTab = (h) => { const g = vm.runInContext('hxTabsFor(' + JSON.stringify(h) + ', ' + JSON.stringify(role) + ')', r.ctx); return !!(g && g.tabs.some(t => pages.includes(t[0]))); };
-    classic.forEach(h => { if (!pages.includes(h) && !viaTab(h)) missing.push(role + ': ' + h); });
+    const more = vm.runInContext('ledgerMore(' + JSON.stringify(role) + ').map(p => p.href)', r.ctx);   // A450 — admin's classic "More": the search finds them in the new look
+    classic.forEach(h => { if (!pages.includes(h) && !viaTab(h) && !more.includes(h)) missing.push(role + ': ' + h); });
     classic.filter(h => !pages.includes(h) && viaTab(h)).forEach(h => {
       const html = navbar(AUTH, role, { on: true, page: h }).html, n = (html.match(/aria-current="page"/g) || []).length;
       if (n < 1 || n > 2) current.push(role + ' (tab): ' + h + ' marked ' + n);

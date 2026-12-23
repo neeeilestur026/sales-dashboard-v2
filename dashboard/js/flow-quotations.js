@@ -46,6 +46,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Only admin/accounting can open the rest of the flow — show the sub-nav to them.
   if (qSession.role === 'admin' || qSession.role === 'accounting') renderFlowNav('flow-quotations.html');
   /* A385 — the send-date estimate (it lived on the worklist card): for admin and the director, beside Refresh */
+  const im = document.getElementById('qImportLink'); if (im && qAdmin) im.style.display = '';   // A450 — the import page is admin's alone
   const bf = document.getElementById('qBackfillBtn');
   if (bf && (qSession.role === 'admin' || qSession.role === 'director')) bf.style.display = '';
 

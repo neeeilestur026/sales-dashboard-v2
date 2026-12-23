@@ -885,9 +885,9 @@ function renderFlowNav(active) {
   const el = document.getElementById('flowNav');
   if (!el) return;
   /* A443 — the director's Apple look has no strip: his menu lists the work, and the search finds the rest (ledger-nav.js
-     LEDGER_MORE). The Classic look has no search, so it keeps the strip. */
+     LEDGER_MORE). A450 — admin's too. The Classic look has no search, so it keeps the strip. */
   try {
-    if (document.documentElement.getAttribute('data-look') === 'apple' && typeof ledgerMore === 'function' && JSON.parse(localStorage.getItem('session') || '{}').role === 'director') { el.innerHTML = ''; el.hidden = true; return; }
+    if (document.documentElement.getAttribute('data-look') === 'apple' && typeof ledgerMore === 'function' && ['director', 'admin'].indexOf(JSON.parse(localStorage.getItem('session') || '{}').role) >= 0) { el.innerHTML = ''; el.hidden = true; return; }
   } catch (e) { /* no session: the strip below */ }
   /* A209 — this strip is ROLE-BLIND and injected on 20 other flow pages, so an unmarked Commissions
      pill here would look live to every role no matter what the role navbars say. Easiest leak to

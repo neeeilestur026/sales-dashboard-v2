@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Flow — Purchase Requests</title>
+  <title>Purchase requests</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/flow.css">
   <style>
@@ -97,7 +97,7 @@
   <header class="navbar" id="navbar"></header>
   <main class="main-content">
     <div class="page-header">
-      <h1>Purchase Requests</h1>
+      <h1>Purchase requests</h1>
       <p id="roleBlurb">A connected pricing request: Sales requests items → Admin sources suppliers → Management prices → Admin verifies → back to Sales to quote.</p>
     </div>
 
@@ -227,8 +227,9 @@
         <h3 style="font-size:0.95rem;font-weight:600;" id="listTitle">My Requests</h3>
         <div style="display:flex;gap:0.6rem;align-items:center;">
           <span class="seg" id="filterSeg"></span>
-          <button class="btn btn-sm btn-secondary" id="resyncBtn" style="display:none;" onclick="resyncNumbering()" title="After deleting PR rows in the sheet, click to resume numbering from the current highest PR.">Resync numbering</button>
+          <button class="btn btn-sm btn-secondary" id="resyncBtn" data-tool="Resync numbering" style="display:none;" onclick="resyncNumbering()" title="After deleting PR rows in the sheet, click to resume numbering from the current highest PR.">Resync numbering</button>
           <button class="btn btn-sm btn-secondary" onclick="loadRequests()">Refresh</button>
+          <button type="button" class="btn btn-sm btn-secondary hx-tools" data-tools aria-haspopup="menu" aria-expanded="false">Tools</button>
         </div>
       </div>
       <div id="listContainer" style="margin-top:0.75rem;"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>
@@ -283,7 +284,9 @@
 
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/hx-tabs.js"></script>
   <script src="js/ledger-nav.js"></script>
+  <script src="js/hx-tools.js"></script>
   <script src="js/flow-api.js"></script>
   <script src="js/flow-docs.js"></script>
   <script src="js/flow-pricing-engine.js"></script>

@@ -42,18 +42,20 @@ const LEDGER_NAV = {
      Sell, Buy, Stock, Collect — then Books, Team and Setup. Pages that do one job are ONE entry; the others are its tabs
      (js/hx-tabs.js): payment requests from sales, monthly AP aging, the reports, the item book, the daily reports.
      Books (the switched-off engine) left every menu: the General ledger is the official one. */
+  /* A450 (Neil, 23 Dec 2026) — admin's by what the page is for: 34 links, one per job. The pages that do one job are ONE entry and
+     the others its tabs; a client's history and collection details are in the Client hub's card. What left the menu is in
+     LEDGER_MORE below. The classic menu in auth.js has the same groups (tests/flow/a450-admin-menu.js compares them). */
   admin: [
     ['Home', 'home', 'admin.html'],
-    ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
-    ['Clients for today', 'clip', 'clients-today.html'],   // A438 — who each rep reaches out to today
-    ['Sell', 'cart', [['website-requests.html', 'Website requests'], ['flow-pricing-request.html', 'Purchase requests'], ['purchase-request-tracker.html', 'PR tracker'], ['product-finder.html', 'Product finder'], ['flow-quotations.html', 'Quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-sales-orders.html', 'Sales orders'], ['flow-lifecycle.html', 'SO lifecycle']]],
-    ['Buy', 'card', [['supplier-list.html', 'Supplier list'], ['flow-purchase-orders.html', 'Purchase orders'], ['flow-payment-requests.html', 'Payment requests'], ['flow-ap-aging.html', 'AP aging'], ['flow-payments.html', 'Payment register'], ['flow-other-payables.html', 'Other payables']]],   // A374 — the supplier list first
-    ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-inventory.html', 'Inventory and items'], ['flow-shipments.html', 'Shipments'], ['scan.html', 'Scanner']]],
-    ['Collect', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-collections.html', 'Collections'], ['collection-details.html', 'Collection details']]],
-    ['Books', 'book', [['flow-accounting.html', 'Reports'], ['flow-ledger.html', 'General ledger'], ['flow-expenses.html', 'Expenses'], ['payroll-books.html', 'Payroll']]],
-    ['Team', 'chart', [['my-daily-report.html', 'Daily reports'], ['admin-summary.html', 'Summary'], ['admin-team.html', 'Team'], ['admin-reports.html', 'Daily sales reports'], ['hr-dtr.html', 'Daily time records'], ['team-performance.html', 'Team performance'], ['admin-targets.html', 'Sales targets'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen'], ['bulletin.html', 'Bulletin board']]],   // A390
-    ['Setup', 'sliders', [['flow-clients.html', 'Clients'], ['client-hub.html', 'Client hub'], ['flow-suppliers.html', 'Suppliers'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording'], ['admin-import-quotation.html', 'Import quotation'], ['flow-home.html', 'Process overview'], ['flow-guide.html', 'Process guide']]],
-    ['System', 'tool', [['admin-users.html', 'User management'], ['admin-login-log.html', 'Login log']]]
+    ['Calendar', 'cal', 'calendar.html'],
+    ['Clients for today', 'clip', 'clients-today.html'],
+    ['Sell', 'cart', [['flow-pricing-request.html', 'Purchase requests'], ['flow-quotations.html', 'Quotations'], ['flow-sales-orders.html', 'Sales orders'], ['website-requests.html', 'Website requests'], ['product-finder.html', 'Product finder']]],
+    ['Buy', 'card', [['flow-purchase-orders.html', 'Purchase orders'], ['supplier-list.html', 'Supplier list'], ['flow-payment-requests.html', 'Payment requests']]],
+    ['Stock', 'box', [['flow-receiving.html', 'Receiving'], ['flow-shipments.html', 'Shipments'], ['flow-inventory.html', 'Inventory and items']]],
+    ['Clients', 'bag', [['client-hub.html', 'Client hub'], ['flow-clients.html', 'Client tax and terms']]],
+    ['Money', 'inbox', [['flow-invoices.html', 'Invoices'], ['flow-ar-aging.html', 'AR aging'], ['flow-ap-aging.html', 'AP aging'], ['flow-expenses.html', 'Expenses'], ['flow-payments.html', 'Payment register'], ['flow-accounting.html', 'Reports'], ['flow-ledger.html', 'General ledger'], ['payroll-books.html', 'Payroll'], ['month-check.html', 'Month check']]],
+    ['Team', 'users', [['my-daily-report.html', 'Daily reports'], ['hr-dtr.html', 'Daily time records'], ['team-performance.html', 'Team performance'], ['bulletin.html', 'Bulletin board'], ['marketing-home.html', 'Marketing'], ['leadgen-home.html', 'Lead gen']]],
+    ['Setup', 'sliders', [['admin-users.html', 'Users'], ['order-recording.html', 'Order recording'], ['flow-guide.html', 'Process guide']]]
   ],
   /* A445 (Neil, 23 Dec 2026) — his menu by what the page is for: 34 links, one per job. Pages that do one job are ONE entry and
      the others are its tabs (js/hx-tabs.js); a client's history and collection details are in the Client hub's card. What left
@@ -144,6 +146,12 @@ const LEDGER_ME = {
    were reachable only from the "More pages" strip, which also held ten links his login refused; those pages now open for
    him view only (auth.js requireFlowOperations), and the strip is gone from his Apple look (flow-api.js renderFlowNav). */
 const LEDGER_MORE = {
+  /* A450 — admin's: the tabs, the pages that left the menu, and the older ones ("old" says a newer page took over) */
+  admin: [['purchase-request-tracker.html', 'Purchase request tracker'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['admin-import-quotation.html', 'Import quotation'], ['flow-lifecycle.html', 'Sales order progress'],
+    ['flow-suppliers.html', 'Supplier bank details'], ['payment-requests.html', 'Payment requests from sales'], ['flow-other-payables.html', 'Other payables'], ['flow-collections.html', 'Collections'], ['ap-aging-monthly.html', 'AP aging by month'], ['item-book.html', 'Item book'],
+    ['accounting-summary.html', 'Profit and expenses'], ['balance-sheet.html', 'Balance sheet'], ['profit-by-month.html', 'Profit by month'], ['admin-login-log.html', 'Login log'], ['flow-home.html', 'Process overview'],
+    ['scan.html', 'Scanner'], ['older-shipments.html', 'Older shipments'], ['client-tracker.html', 'Client tracker'], ['collection-details.html', 'Collection details'], ['flow-travel.html', 'Travel allowance'], ['flow-commissions.html', 'Commissions'],
+    ['admin-daily-report.html', 'My daily report (old)'], ['all-daily-reports.html', 'All daily reports (old)'], ['admin-summary.html', 'Summary (old)'], ['admin-team.html', 'Team (old)'], ['admin-reports.html', 'Daily sales reports (old)'], ['admin-targets.html', 'Sales targets (old)']],
   director: [['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['flow-other-payables.html', 'Other payables'],
     ['client-tracker.html', 'Client tracker'], ['collection-details.html', 'Collection details'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'],
     ['all-daily-reports.html', 'Old daily reports'], ['balance-sheet.html', 'Balance sheet'], ['collect.html', 'Collect'], ['scan.html', 'Scanner'],   // A445 — left the menu; still one search away
@@ -152,6 +160,15 @@ const LEDGER_MORE = {
     ['flow-expenses.html', 'Expense entries'], ['flow-suppliers.html', 'Supplier bank details'], ['flow-clients.html', 'Client tax and terms'], ['flow-commissions.html', 'Commission requests'],
     ['flow-guide.html', 'Process guide'], ['flow-home.html', 'Process overview']]
 };
+/* A450 — pages the other roles' menus call something else: for admin the page and the browser tab say admin's own word. */
+const LEDGER_NAMES = { admin: { 'payroll-books.html': 'Payroll', 'my-daily-report.html': 'Daily reports', 'flow-inventory.html': 'Inventory and items', 'flow-clients.html': 'Client tax and terms',
+  'flow-suppliers.html': 'Supplier bank details', 'flow-lifecycle.html': 'Sales order progress' } };
+function ledgerPageName(role) {
+  const name = (LEDGER_NAMES[role] || {})[(location.pathname.split('/').pop() || '').toLowerCase()];
+  if (!name || typeof document === 'undefined' || !document.querySelector) return;
+  document.title = name;
+  const h1 = document.querySelector('main h1'); if (h1) h1.textContent = name;
+}
 function ledgerMore(role) { return (LEDGER_MORE[role] || []).map(([href, label]) => ({ href, label, group: 'More' })); }
 
 const LEDGER_ROLE_NAMES = { admin: 'Admin', director: 'Director', accounting: 'Accounting', management: 'Management', sales: 'Sales', marketing: 'Marketing', leadgen: 'Lead generation', hr: 'HR' };
@@ -297,11 +314,12 @@ const _AP_CHEV = '<svg class="a-chev" viewBox="0 0 12 12" aria-hidden="true"><pa
 function _apIcon(name) { return _lgIcon(name).replace('<svg ', '<svg class="a-i" '); }
 
 function appleNavbar(nav, session, initials) {
+  ledgerPageName(session.role);
   const role = session.role, secs = LEDGER_NAV[role], here = _lgHere(role);
   const pages = ledgerPages(role).concat(ledgerMore(role)), cur = pages.find(p => p.href === here) || null;   // A443 — the search-only pages too
   window.hxSkinPages = pages;
   const home = (secs[0] && typeof secs[0][2] === 'string') ? secs[0][2] : 'index.html';
-  const openKey = 'hx_ap_open_' + role + (role === 'director' ? '_2' : '');   // A445 — the open groups are remembered by position, and his moved
+  const openKey = 'hx_ap_open_' + role + (role === 'director' || role === 'admin' ? '_2' : '');   // A445, A450 — the open groups are remembered by position, and theirs moved
   let saved = null;
   try { const v = JSON.parse(localStorage.getItem(openKey) || 'null'); saved = Array.isArray(v) ? v : null; } catch (e) { saved = null; }
   const side = secs.map(([label, icon, t], i) => {

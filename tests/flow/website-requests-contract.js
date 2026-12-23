@@ -69,7 +69,7 @@ ROLES.forEach(role => {
 {
   const a = authCtx('admin');
   a.c.renderNavbar('website-requests');
-  ok('the admin\'s Process Flow menu lights up on the page', /nav-dropdown-btn active[\s\S]{0,400}Process Flow/.test(a.html()));
+  ok('the admin\'s Sell menu lights up on the page (A450)', /nav-dropdown-btn active[\s\S]{0,400}Sell/.test(a.html()));
   const d = authCtx('director');
   d.c.renderNavbar('website-requests');
   ok('the director\'s Sales menu lights up on the page', /nav-dropdown-btn active[\s\S]{0,400}Sales/.test(d.html()));
