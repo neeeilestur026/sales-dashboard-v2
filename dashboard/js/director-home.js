@@ -479,7 +479,7 @@ function renderEETable() {
       <td>${esc(e.dateHired || '—')}</td>
       <td>${esc(e.username || '—')}</td>
       <td>${esc(e.status)}</td>
-      <td>
+      <td class="ee-act">
         <button class="btn-sm" onclick="openEEModal(${i})">Edit</button>
         <button class="btn-sm" onclick="openRateHistory(${i})" title="Salary change history">Salary</button>
         <button class="btn-sm" onclick="openIncentiveHistory(${i})" title="Every incentive ever given">Incentives</button>

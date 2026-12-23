@@ -104,7 +104,7 @@ body.dh.dh-load .dh-facts > div:nth-child(5) dd { animation-delay: .20s; }
 body.dh.dh-load .dh-facts > div:nth-child(6) dd { animation-delay: .25s; }
 
 /* ── 4 · Team ────────────────────────────────────────────────────────────────────────────────── */
-body.dh .dh-team { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; }
+body.dh .dh-team { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; }   /* A443 — the two lists sit side by side only where both fit; they overlapped each other */
 body.dh .dh-team-col { border: 1px solid var(--dh-hair-2); border-radius: var(--dh-r-md); background: var(--dh-glass-solid); padding: 14px 16px; min-width: 0; }
 body.dh .dh-team-col h3 { margin: 0 0 10px; font: 700 13px/1.3 var(--dh-text); color: var(--dh-ink); }
 /* #qtwPanel (quotation-team-worklist.js injects #qtwCss with .qtw-* at (0,1,0)) */
@@ -118,6 +118,7 @@ body.dh #qtwPanel .qtw-rephead .who { font: 700 13px/1.3 var(--dh-text); color: 
 body.dh #qtwPanel .qtw-rephead .val { font: 800 13px/1.3 var(--dh-display); color: var(--dh-ink); font-variant-numeric: tabular-nums; }
 body.dh #qtwPanel .qtw-chip { background: var(--dh-navy-soft); color: var(--dh-navy-text); font: 700 10.5px/1.5 var(--dh-text); padding: 1px 8px; border-radius: var(--dh-r-pill); }
 body.dh #qtwPanel .qtw-item { font-size: 12.5px; padding: 3px 0 3px 6px; color: var(--dh-ink-2); border-radius: 6px; }
+body.dh #qtwPanel .qtw-item .why { flex: 0 1 auto; min-width: 0; }   /* A443 — the reason wraps before the amount leaves the card */
 body.dh #qtwPanel .qtw-item:hover { background: var(--dh-inset); }
 body.dh #qtwPanel .qtw-item .step { color: var(--dh-navy-text); }
 body.dh #qtwPanel .qtw-item .no { font-size: 11.5px; }
@@ -230,7 +231,7 @@ body.dh .dh-tick { animation: dhGlow .5s var(--dh-ease); }
 @media (max-width: 899px) {
   body.dh .dh-pulse { grid-template-columns: 1fr; }
   body.dh .dh-chart, body.dh .dh-ded { grid-column: auto; }
-  body.dh .dh-team { grid-template-columns: 1fr; }
+  body.dh .dh-team { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   body.dh .dh-seg { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
@@ -240,6 +241,32 @@ body.dh .dh-tick { animation: dhGlow .5s var(--dh-ease); }
   body.dh .dh-savebar .employer-field { flex-basis: 100%; margin-right: 0; }
   body.dh .dh-chart-host { height: 180px; }
   body.dh #dirApprovals .da-act { white-space: normal; }
+}
+
+/* A443 — the approvals where the table does not fit (a phone, a small window): each one is a short card with who and how
+   much first and its buttons on the screen; they were off to the right. */
+body.dh #dirApprovals { container-type: inline-size; }
+@container (max-width: 859px) {
+  body.dh #dirApprovals#dirApprovals .da-wrap .flow-table, body.dh #dirApprovals#dirApprovals .da-wrap .flow-table tbody { display: block; }
+  body.dh #dirApprovals#dirApprovals .da-wrap .flow-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: center; padding: 11px 12px; border-top: 1px solid var(--dh-hair-2); }
+  body.dh #dirApprovals#dirApprovals .da-wrap .flow-table tbody tr:first-child { border-top: 0; }
+  body.dh #dirApprovals#dirApprovals .da-wrap .flow-table tbody tr > td { display: block; min-width: 0 !important; padding: 0 !important; border: 0; white-space: normal !important; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-who { grid-area: 1 / 1; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-amt { grid-area: 1 / 2; text-align: right; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-no { grid-area: 2 / 1; font-size: 12.5px; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-age { grid-area: 2 / 2; text-align: right; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-type { grid-area: 3 / 1; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-act { grid-area: 3 / 2; display: flex; gap: 8px; justify-content: flex-end; }
+  body.dh #dirApprovals#dirApprovals .da-wrap tr:has(.da-sub) > td.da-amt { grid-area: 4 / 1 / 5 / -1; text-align: left; }
+}
+@container (max-width: 519px) {   /* a phone: the buttons take their own line, wide enough for a thumb */
+  body.dh #dirApprovals#dirApprovals .da-wrap .flow-table tbody tr { gap: 4px 12px; padding: 13px 12px; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-act { grid-area: 5 / 1 / 6 / -1; margin-top: 6px; }
+  body.dh #dirApprovals#dirApprovals .da-wrap td.da-act .btn { flex: 1 1 0; justify-content: center; min-height: 40px; margin: 0; }
+}
+/* the Employees list: its buttons stay on the right while the columns scroll under them */
+@media (min-width: 700px) {
+  body.dh #eeTable td.ee-act, body.dh #eeTable th:last-child { position: sticky; right: 0; z-index: 2; background: var(--l-panel, var(--dh-glass-solid)); box-shadow: -1px 0 0 var(--dh-hair-2); }
 }
 
 /* ── 8 · reduced motion ──────────────────────────────────────────────────────────────────────── */

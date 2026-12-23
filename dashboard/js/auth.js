@@ -187,7 +187,7 @@ function requireAccountingOrAdmin() {
  * call hands management a live write. The precedent is flow-inventory.js:12, where the guard admits
  * and the page decides.
  *
- * Director is deliberately NOT here. That is a separate permissions decision, not a detail of this one.
+ * A443 — the director too (Neil, 23 Dec 2026): these pages open for him view only, exactly as they do for management.
  */
 function requireFlowOperations() {
   const session = getSession();
@@ -195,7 +195,7 @@ function requireFlowOperations() {
     window.location.href = 'index.html';
     return null;
   }
-  if (!['admin', 'accounting', 'management'].includes(session.role)) {
+  if (!['admin', 'accounting', 'management', 'director'].includes(session.role)) {
     window.location.href = _homeForRole(session.role);
     return null;
   }
@@ -204,7 +204,7 @@ function requireFlowOperations() {
 
 /** True when this session may only look. Kept beside the guard so the two are read together. */
 function isFlowViewerRole(session) {
-  return !!session && session.role === 'management';
+  return !!session && (session.role === 'management' || session.role === 'director');   // A443
 }
 
 /* ── A280 · WHO SEES EVERYONE'S RECORDS, AND WHO SEES ONLY THEIR OWN ─────────────────────────

@@ -8,7 +8,7 @@
  * brand colours. Every selector hangs off body.dh. */
 
 /* ── the analytics pair and the ranking tables ───────────────────────────────────────────────── */
-body.dh .dx-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+body.dh .dx-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }   /* A443 — minmax(0): an amount never pushes its card over the next one */
 body.dh .dx-panel { border: 1px solid var(--dh-hair-2); border-radius: var(--dh-r-md); background: var(--dh-glass-solid); padding: 14px 16px; min-width: 0; }
 body.dh .dx-panel h3 { margin: 0 0 8px; font: 700 13px/1.3 var(--dh-text); color: var(--dh-ink); }
 body.dh .dx-rank { width: 100%; border-collapse: collapse; font: 400 12.5px/1.4 var(--dh-text); }
@@ -87,8 +87,8 @@ body.dh .dr-empty { padding: 18px; text-align: center; color: var(--dh-ink-3); f
 body.dh .dr-empty.dh-error { color: var(--dh-red); background: transparent; border: 0; }
 
 /* ── responsive ──────────────────────────────────────────────────────────────────────────────── */
-@media (max-width: 899px) {
-  body.dh .dx-two { grid-template-columns: 1fr; }
+@media (max-width: 1239px) {   /* A443 — beside the side menu and the rail, two tables need this much; below it they stack */
+  body.dh .dx-two { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   body.dh .dx-inner { padding-left: 16px; }

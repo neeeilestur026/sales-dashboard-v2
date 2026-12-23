@@ -58,12 +58,11 @@ async function cpLoad() {
   body.innerHTML = '<div class="loading-overlay"><div class="spinner"></div><span>Loading...</span></div>';
   try {
     const sel = document.getElementById('cpPeriod');
-    /* A211 — the rollout gate on the backend reads actorRole, and a GET does not carry one. Not a
-       security check: this read is unsecured, and what it returns is already director/management
-       territory. Sending it stops the page refusing itself. */
+    /* A211 — the rollout gate on the backend reads actorRole. A443 — since A432 this is a signed read: it goes through
+       postFlow (/flow/secure), which also stamps the role the server knows. fetchFlow (/flow/read) refuses it. */
     const wanted = { actorRole: String(cpSession.role || '') };
     if (sel && sel.value) wanted.payoutPeriod = sel.value;
-    const res = await fetchFlow('getCommissionPayoutReport', wanted, { fresh: true });
+    const res = await postFlow('getCommissionPayoutReport', wanted);
     if (!res || !res.success) throw new Error((res && res.message) || 'Could not load the report.');
     cpReport = res;
     cpFillPeriods(res);
@@ -119,15 +118,15 @@ function cpRender(res) {
 
   let html = '';
   if (payable.length) {
-    html += `<table class="cp"><thead><tr>
+    html += `<div class="hx-stick-x"><table class="cp hx-stick"><thead><tr>
       <th>Salesperson</th><th class="num">Claims</th><th class="num">Net of taxes</th>
       <th class="num">Commission</th><th class="num">Adjustments</th>
-      <th class="num">Enter as Incentive</th><th class="cp-noprint"></th></tr></thead><tbody>`;
+      <th class="num">Enter as Incentive</th><th class="cp-noprint hx-l-act"></th></tr></thead><tbody>`;
     html += payable.map(cpPersonRow).join('');
     html += `</tbody><tfoot><tr>
       <td colspan="5">Total to add to this cutoff</td>
-      <td class="num">${flowMoney(res.totalPayable, 'PHP')}</td><td class="cp-noprint"></td>
-    </tr></tfoot></table>`;
+      <td class="num">${flowMoney(res.totalPayable, 'PHP')}</td><td class="cp-noprint hx-l-act"></td>
+    </tr></tfoot></table></div>`;
     if (cpCanRelease()) {
       html += `<div class="cp-noprint" style="margin-top:14px;">
         <button class="btn btn-primary btn-sm" onclick="cpReleaseAll()">Mark all as entered into payroll</button>
@@ -178,7 +177,7 @@ function cpPersonRow(g) {
     <td class="num">${flowMoney(claims.reduce((s, r) => s + flowNum(r.amount) - flowNum(r.commissionEwt), 0), 'PHP')}</td>
     <td class="num">${g.adjustments ? flowMoney(g.adjustments, 'PHP') : '—'}</td>
     <td class="num cp-key">${flowMoney(g.payable, 'PHP')}</td>
-    <td class="num cp-noprint">${cpCanRelease()
+    <td class="num cp-noprint hx-l-act">${cpCanRelease()
       ? `<button class="btn btn-sm" onclick="cpRelease(${nameArg})">Mark entered</button>` : ''}</td>
   </tr>`;
 }
@@ -223,7 +222,7 @@ async function cpAudit() {
   const card = document.getElementById('cpAuditCard');
   const el = document.getElementById('cpAudit');
   try {
-    const res = await fetchFlow('auditCommissionIntegrity', { actorRole: String(cpSession.role || '') }, { fresh: true });
+    const res = await postFlow('auditCommissionIntegrity', { actorRole: String(cpSession.role || '') });
     if (!res || !res.success) return;
     if (res.clean) {
       card.style.display = '';

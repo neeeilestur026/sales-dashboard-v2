@@ -66,7 +66,7 @@ async function crLoad() {
   const el = document.getElementById('crList');
   el.innerHTML = '<div class="cp-empty">Loading…</div>';
   try {
-    const res = await fetchFlow('getCommissionRates', { actorRole: String(crSession.role || '') }, { fresh: true });
+    const res = await postFlow('getCommissionRates', { actorRole: String(crSession.role || '') });
     if (!res || !res.success) throw new Error((res && res.message) || 'Could not load the rates.');
     crRates = res.data || [];
     document.getElementById('crNone').style.display = crRates.length ? 'none' : '';
@@ -89,8 +89,8 @@ function crRender(res) {
     if (!r.effectiveFrom && !r.effectiveTo) return 'always';
     return (r.effectiveFrom || 'any time') + ' → ' + (r.effectiveTo || 'ongoing');
   };
-  el.innerHTML = `<table class="cr"><thead><tr>
-      <th>Name</th><th>Applies to</th><th>Claim size</th><th class="num">Rate</th><th>In force</th><th></th>
+  el.innerHTML = `<div class="hx-stick-x"><table class="cr hx-stick"><thead><tr>
+      <th>Name</th><th>Applies to</th><th>Claim size</th><th class="num">Rate</th><th>In force</th><th class="hx-l-act"></th>
     </tr></thead><tbody>` +
     crRates.map(r => `<tr>
       <td><b>${flowEsc(r.rateKey)}</b>${r.notes ? `<div style="font:400 11.5px var(--hx-text);color:var(--hx-ink-3);margin-top:3px;">${flowEsc(r.notes)}</div>` : ''}</td>
@@ -98,11 +98,11 @@ function crRender(res) {
       <td>${flowEsc(band(r))}</td>
       <td class="num"><b>${flowNum(r.rate)}%</b></td>
       <td>${flowEsc(when(r))}</td>
-      <td style="white-space:nowrap;">
+      <td class="hx-l-act">
         <button class="link-btn" onclick="crEdit('${flowEsc(r.rateKey)}')">Edit</button>
         <button class="link-btn del-btn" onclick="crDelete('${flowEsc(r.rateKey)}')">Delete</button></td>
     </tr>`).join('') +
-    `</tbody></table>
+    `</tbody></table></div>
     <p style="font:400 11.5px var(--hx-text);color:var(--hx-ink-3);margin-top:10px;">
       Brackets are combined in <b>${flowEsc(res.tierMode)}</b> mode${res.tierMode === 'flat'
         ? ' — the whole claim is charged at the matching bracket’s rate.'

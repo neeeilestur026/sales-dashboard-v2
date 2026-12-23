@@ -376,4 +376,46 @@ html[data-skin="ledger"][data-look="apple"][data-motion="off"] .a-side { transit
   html[data-skin="ledger"][data-look="apple"] body.ac #inbox .fa-extra .fa-row::before { content: ""; position: absolute; top: 0; left: 58px; right: 0; height: 1px; background: var(--a-sep-2); }
   html[data-skin="ledger"][data-look="apple"] body.ac #inbox .fa-extra { margin-top: 0; }
   html[data-skin="ledger"][data-look="apple"] body.ac .ac-more > summary, html[data-skin="ledger"][data-look="apple"] body.ac .ac-more-link a { color: var(--l-accent); font-family: var(--l-sans); }
+
+  /* A443 — wide tables. On a wide screen the buttons stay in view on the right (and the record's number on the left) while the
+     middle scrolls; the faded edge is the panel's own colour, so it only shows where a cell really slides under it. Below
+     1200 px each row is a short card: the number and the amount first, the rest under them, then its buttons, so nobody
+     approves an amount that is off the screen. For the director's lists (html[data-role], set by theme.js); the two
+     commission tables (.hx-stick) keep the sticky buttons at every width. */
+  html[data-skin="ledger"][data-look="apple"][data-role="director"] a[href^="migrate-"] { display: none; }   /* the old one-time imports: accounting's and admin's pages, which sent him back to Home */
+  html[data-skin="ledger"][data-look="apple"] .hx-stick-x, html[data-skin="ledger"][data-look="apple"] .apm-grp-body { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  html[data-skin="ledger"][data-look="apple"] table.cp td, html[data-skin="ledger"][data-look="apple"] table.cr td { white-space: normal; }
+  html[data-skin="ledger"][data-look="apple"] .cp-bar select { max-width: 100%; }
+  html[data-skin="ledger"][data-look="apple"] .ct-note td, html[data-skin="ledger"][data-look="apple"] .ct-note td.num { white-space: normal; overflow-wrap: anywhere; }   /* the quoted dates wrap; they pushed the page sideways */
+  html[data-skin="ledger"][data-look="apple"] .ex-group-head { flex-wrap: wrap; row-gap: 2px; }
+  html[data-skin="ledger"][data-look="apple"] .hx-stick .hx-l-act { position: sticky; right: 0; z-index: 2; overflow: visible; background: var(--l-panel); white-space: nowrap; }
+  html[data-skin="ledger"][data-look="apple"] .hx-stick td.hx-l-act::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 18px; pointer-events: none; background: linear-gradient(to left, var(--l-panel), transparent); }
+  @media (min-width: 1200px) {
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .hx-l-act { position: sticky; right: 0; z-index: 2; overflow: visible; background: var(--l-panel); white-space: nowrap; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table td.hx-l-act::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 18px; pointer-events: none; background: linear-gradient(to left, var(--l-panel), transparent); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td:first-child:not([colspan]), html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > th:first-child { position: sticky; left: 0; z-index: 2; background: var(--l-panel); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table thead .hx-l-act, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table thead tr > th:first-child { z-index: 3; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr:hover > td.hx-l-act, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr:hover > td:first-child:not([colspan]) { background: linear-gradient(var(--a-fill-2), var(--a-fill-2)), var(--l-panel); }
+  }
+  @media (min-width: 1200px) and (max-width: 1399px) { html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table th, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table td { padding-left: 9px; padding-right: 9px; } }   /* one more column fits beside the side menu */
+  @media (max-width: 1199px) {
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tfoot { display: block; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; padding: 11px 4px; border-bottom: 1px solid var(--a-sep-2); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td { order: 2; display: block; width: auto; max-width: 100%; padding: 0; border: 0; white-space: normal; overflow: visible; font-size: 13px; color: var(--l-ink-2); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td:first-child { order: 0; flex: 1 1 calc(100% - 190px); min-width: 0; font-size: 14.5px; font-weight: 600; color: var(--l-ink); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.num { order: 1; margin-left: auto; font-size: 14.5px; font-weight: 600; color: var(--l-ink); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }   /* the first line ends after the amount */
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.num ~ td.num { order: 2; margin-left: 0; font-size: 13px; font-weight: 500; color: var(--l-ink-2); }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td:empty { display: none; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr > td[colspan], html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tfoot tr > td[colspan] { order: 0; flex: 1 1 calc(100% - 190px); padding: 6px 0 2px; border: 0; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr.l-grp > th { position: static; flex: 1 1 100%; min-width: 0; padding: 8px 0 0; border: 0; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .l-grp-h { flex-wrap: wrap; row-gap: 2px; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.hx-l-act { order: 3; margin-left: auto; }
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr:hover > td { background: none; }
+  }
+  @media (max-width: 640px) {
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.hx-l-nophone { display: block; }   /* a card has room for it */
+    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .hx-l-main, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .hx-l-more { height: 40px; }
+  }
 }

@@ -415,3 +415,7 @@ a.so-link:focus-visible { outline: 2px solid var(--hx-cyan); outline-offset: 2px
   .flow-table.o2c-stack td[data-l]::before { content: attr(data-l); color: var(--hx-ink-3); font-weight: 500; text-align: left; }
   .flow-table.o2c-stack td:empty { display: none; }
 }
+
+/* A443 — a button a page hides stays hidden: .btn's own display was winning over the hidden attribute, so a view-only
+   page still showed "New client" and "Record a collection". */
+.btn[hidden] { display: none !important; }

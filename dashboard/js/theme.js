@@ -82,6 +82,7 @@
       h.setAttribute('data-skin', 'ledger');
       h.setAttribute('data-look', 'apple');
       h.setAttribute('data-page', (location.pathname.split('/').pop() || 'index').replace(/\.html$/, ''));
+      h.setAttribute('data-role', role() || '');   // A443 — css/apple.css "wide tables": only the director's, for now
       if (still) h.setAttribute('data-motion', 'off');
       else { var vt = document.createElement('style'); vt.textContent = '@view-transition{navigation:auto}'; hd.appendChild(vt); }
       var js = document.createElement('script'); js.src = 'js/ledger.js'; hd.appendChild(js);

@@ -64,7 +64,7 @@ const LEDGER_NAV = {
     ['Client hub', 'users', 'client-hub.html'],   // A396 — every client's details and accreditation
     ['Quotes', 'file', [['website-requests.html', 'Website requests'], ['flow-quotations.html', 'All quotations'], ['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['client-tracker.html', 'Client tracker'], ['flow-purchase-orders.html', 'Purchase orders'], ['product-finder.html', 'Product finder']]],
     ['Payables', 'card', [['supplier-list.html', 'Supplier list'], ['flow-payment-requests.html', 'Payment requests'], ['flow-other-payables.html', 'Other payables'], ['flow-payments.html', 'Payment register'], ['director-expenses.html', 'Expenses'], ['flow-travel.html', 'Travel allowance'], ['commission-payout-report.html', 'Commissions for payroll'], ['commission-rates.html', 'Commission rates']]],
-    ['Reports', 'chart', [['director-sales-orders.html', 'Sales orders'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet'], ['payroll-books.html', 'Payroll in the books'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording']]],   // A426
+    ['Reports', 'chart', [['director-sales-orders.html', 'Sales orders'], ['accounting-summary.html', 'Accounting summary'], ['balance-sheet.html', 'Balance sheet'], ['payroll-books.html', 'Payroll in the books'], ['flow-ar-aging.html', 'AR aging'], ['ap-aging-monthly.html', 'Monthly AP aging'], ['month-check.html', 'Month check'], ['order-recording.html', 'Order recording']]],   // A426 · A443 AR aging: what clients owe was in no menu
     ['Team', 'users', [['all-daily-reports.html', 'Daily reports'], ['team-daily-reports.html', 'New daily reports'], ['hr-dtr.html', 'Daily time records'], ['salary-notices.html', 'Salary notices'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'], ['team-performance.html', 'Team performance'], ['sales-plan.html', 'Sales plan'], ['bulletin.html', 'Bulletin board']]],   // A366 · A369 · A390 · A391 · A393 · A403 · A407 the weekly itineraries are the older ones
     ['Tools', 'tool', [['director-emails.html', 'Email'], ['pf-admin.html', 'Product finder data'], ['scan.html', 'Scanner'], ['item-book.html', 'Items'], ['collect.html', 'Collect'], ['collection-details.html', 'Collection details']]]
   ],
@@ -138,6 +138,17 @@ const LEDGER_ME = {
   hr: [['leave-request.html', 'Request leave'], ['my-payslips.html', 'My payslips'], ['change-password.html', 'Change password']]
 };
 
+/* A443 — pages a role may open that are not in its menu: the search finds them, and nothing else lists them. The director's
+   were reachable only from the "More pages" strip, which also held ten links his login refused; those pages now open for
+   him view only (auth.js requireFlowOperations), and the strip is gone from his Apple look (flow-api.js renderFlowNav). */
+const LEDGER_MORE = {
+  director: [['flow-invoices.html', 'Invoices'], ['flow-collections.html', 'Collections'], ['flow-ap-aging.html', 'AP aging'], ['flow-receiving.html', 'Receiving'], ['flow-shipments.html', 'Shipments'],
+    ['flow-inventory.html', 'Inventory'], ['flow-ledger.html', 'General ledger'], ['flow-sales-orders.html', 'Sales order entries'], ['flow-lifecycle.html', 'SO lifecycle'], ['flow-accounting.html', 'Report by sales order'],
+    ['flow-expenses.html', 'Expense entries'], ['flow-suppliers.html', 'Supplier bank details'], ['flow-clients.html', 'Client tax and terms'], ['flow-commissions.html', 'Commission requests'],
+    ['flow-guide.html', 'Process guide'], ['flow-home.html', 'Process overview']]
+};
+function ledgerMore(role) { return (LEDGER_MORE[role] || []).map(([href, label]) => ({ href, label, group: 'More' })); }
+
 const LEDGER_ROLE_NAMES = { admin: 'Admin', director: 'Director', accounting: 'Accounting', management: 'Management', sales: 'Sales', marketing: 'Marketing', leadgen: 'Lead generation', hr: 'HR' };
 
 function _lgIcon(name) {
@@ -176,7 +187,7 @@ function ledgerNavbar(nav, session, initials) {
   const _de = document.documentElement;
   if (_de && typeof _de.getAttribute === 'function' && _de.getAttribute('data-look') === 'apple') return appleNavbar(nav, session, initials);   // A344
   const role = session.role, secs = LEDGER_NAV[role], here = _lgHere(role);
-  const pages = ledgerPages(role), cur = pages.find(p => p.href === here) || null;
+  const pages = ledgerPages(role).concat(ledgerMore(role)), cur = pages.find(p => p.href === here) || null;   // A443 — the search-only pages too
   window.hxSkinPages = pages;
   const home = (secs[0] && typeof secs[0][2] === 'string') ? secs[0][2] : 'index.html';
   const isCur = (t) => typeof t === 'string' ? t === here : t.some(([h]) => h === here);
@@ -282,7 +293,7 @@ function _apIcon(name) { return _lgIcon(name).replace('<svg ', '<svg class="a-i"
 
 function appleNavbar(nav, session, initials) {
   const role = session.role, secs = LEDGER_NAV[role], here = _lgHere(role);
-  const pages = ledgerPages(role), cur = pages.find(p => p.href === here) || null;
+  const pages = ledgerPages(role).concat(ledgerMore(role)), cur = pages.find(p => p.href === here) || null;   // A443 — the search-only pages too
   window.hxSkinPages = pages;
   const home = (secs[0] && typeof secs[0][2] === 'string') ? secs[0][2] : 'index.html';
   const openKey = 'hx_ap_open_' + role;
