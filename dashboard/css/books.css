@@ -86,4 +86,9 @@ body.bk .bk-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 6px
 /* .flow-msg is display:none in flow.css until a page shows it; these pages show it by clearing [hidden] */
 body.bk .flow-msg:not([hidden]) { display: block; }
 body.bk [hidden] { display: none !important; }
+/* A451 — a cutoff as a card (apple.css, .hx-wide): the net pay is the amount beside its name, not the head count */
+@media (max-width: 1199px) {
+  body.bk #payTable .hx-wide tr > td[data-h="Net pay"] { order: 1; margin-left: auto; }
+  body.bk #payTable .hx-wide tr > td[data-h="Employees"] { order: 2; margin-left: 0; font-size: 13px; }
+}
 @media (max-width: 640px) { body.bk .bk-main { padding: 80px 12px 40px; } body.bk .bk-facts { gap: 8px 16px; } }

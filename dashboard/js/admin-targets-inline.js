@@ -26,12 +26,13 @@ async function loadTargets() {
     // Get team summary to find all agents, and get existing targets
     const [teamResult, targetResult] = await Promise.all([
       apiGetTeamSummary(),
-      apiGetTargets(month)
+      apiGetTargets(month),
+      oldNames()
     ]);
 
     if (!teamResult.success) throw new Error('Failed to load agents');
 
-    allAgents = teamResult.data || [];
+    allAgents = oldShown(teamResult.data, a => a.name);   // A451 — without the names left out of the lists
     const targets = {};
     if (targetResult.success && targetResult.data) {
       targetResult.data.forEach(t => {

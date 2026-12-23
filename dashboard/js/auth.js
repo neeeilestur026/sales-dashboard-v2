@@ -336,14 +336,14 @@ function requireNewDailyReportAccess() {
   return session;
 }
 
-/* A366 — every person's new daily report, read only (team-daily-reports.html): management and the director; A397 HR too. */
+/* A366 — every person's new daily report, read only (team-daily-reports.html): management and the director; A397 HR too; A451 admin too. */
 function requireTeamReportsAccess() {
   const session = getSession();
   if (!session) {
     window.location.href = 'index.html';
     return null;
   }
-  if (!['management', 'director', 'hr'].includes(session.role)) {
+  if (!['management', 'director', 'hr', 'admin'].includes(session.role)) {   // A451 — admin too, once FlowAPI 216 is live (js/team-daily-reports.js says so before)
     window.location.href = _homeForRole(session.role);
     return null;
   }
@@ -1371,12 +1371,17 @@ async function flowComputeActions(session) {
   /* A447 — the director's lines come from one small read (flowDirectorDay, shared with his Home). Where it is not there, and
      for every other role, each line reads its list as before. */
   const day = isDir && typeof flowDirectorDay === 'function' ? flowDirectorDay('needs,chase') : null;
-  const mine = (key, read) => (day ? day.then(d => (d.needs && Array.isArray(d.needs[key]) ? { success: true, data: d.needs[key] } : read())) : read());
+  /* A451 — admin's too (flowAdminDay, FlowAPI 216): what waits, and the orders by the step they are at */
+  const work = isAdmin && typeof flowAdminDay === 'function' ? flowAdminDay('web,work') : null, orders = work ? flowAdminDay('orders') : null;
+  const mine = (key, read) => {
+    const small = day ? day.then(d => d.needs) : work ? work.then(d => d.work) : null;
+    return small ? small.then(d => (d && Array.isArray(d[key]) ? { success: true, data: d[key] } : read())) : read();
+  };
 
   // Low stock — oversight roles (existing behaviour). Real stocks only; "low" = 0 < balance < 10.
   // A444 — not the director's: nobody waits on him for it (it is on Items).
   if (isAdmin || isAcct || isMgmt) {
-    jobs.push(fetchFlow('getInventory').then(r => {
+    jobs.push(mine('stock', () => fetchFlow('getInventory')).then(r => {
       const S = flowStockShort((r && r.data) || []), low = S.low.length, out = isAdmin ? S.out.length : 0;   // A451 — admin restocks: the items at zero count too
       if (low || out) add('inventory', 'urgent', (low ? low + ' item(s) running low on stock' : '') + (out ? (low ? ', ' : '') + out + ' out of stock' : ''), 'flow-inventory.html');
     }).catch(() => {}));
@@ -1387,7 +1392,7 @@ async function flowComputeActions(session) {
   // them here. Management also picks up any legacy 'Pending Director' row.
   if (isAdmin || isMgmt) {
     const stages = isAdmin ? ['Pending Admin'] : ['Pending Management', 'Pending Director'];
-    jobs.push(fetchFlow('getQuotations').then(r => {
+    jobs.push(mine('quotes', () => fetchFlow('getQuotations')).then(r => {
       const n = ((r && r.data) || []).filter(q => stages.indexOf(q.status) !== -1).length;
       if (n) add('report', 'warn', n + ' quotation(s) awaiting your approval', 'flow-quotations.html');
     }).catch(() => {}));
@@ -1475,7 +1480,7 @@ async function flowComputeActions(session) {
      admin previously got nudged only about sourcing, so a request it had verified and returned sat
      unquoted with nothing anywhere pointing at it. One fetch covers all three. */
   if (isAdmin) {
-    jobs.push(fetchFlow('getPricingRequests').then(r => {
+    jobs.push(mine('prices', () => fetchFlow('getPricingRequests')).then(r => {
       const Q = flowPriceQueue((r && r.data) || []);
       const src = Q.source.length;
       if (src) add('report', 'info', src + ' pricing request(s) waiting to be sourced', 'flow-pricing-request.html');
@@ -1575,18 +1580,18 @@ async function flowComputeActions(session) {
   }
   // Accounting: payables past due + receivables past due.
   if (isAcct || isAdmin) {
-    jobs.push(fetchFlow('getAPAging').then(r => {
+    jobs.push(mine('ap', () => fetchFlow('getAPAging')).then(r => {
       const due = flowLateRows((r && r.data) || []), n = due.length;
       if (n) add('urgent', 'urgent', n + ' payable(s) past due', 'flow-ap-aging.html?late=1', due.reduce((t, a) => t + Math.max(0, (+a.amountPHP || 0) - (+a.paidPHP || 0)), 0), 'Pay');
     }).catch(() => {}));
-    jobs.push(fetchFlow('getARAging').then(r => {
+    jobs.push(mine('ar', () => fetchFlow('getARAging')).then(r => {
       const due = flowLateRows((r && r.data) || []), n = due.length;
       if (n) add('urgent', 'urgent', n + ' receivable(s) past due — collect', 'flow-ar-aging.html?late=1', due.reduce((t, a) => t + Math.max(0, +a.outstanding || 0), 0), 'Collect');
     }).catch(() => {}));
     /* A323 — money the director collected on his phone, waiting for accounting or admin to say they
        have it. A secured read; it simply fails (and adds nothing) until FlowAPI 164 is pasted. */
-    if (typeof postFlow === 'function') jobs.push(postFlow('getFieldCollectionNotices', {}).then(r => {
-      const it = (r && r.success && r.items) || [];
+    if (typeof postFlow === 'function') jobs.push(mine('field', () => postFlow('getFieldCollectionNotices', {})).then(r => {
+      const it = (r && r.success && (r.items || r.data)) || [];
       if (!it.length) return;
       const who = Array.from(new Set(it.map(x => String(x.by || '').split(' ')[0]).filter(Boolean)));
       const by = who.length === 1 ? (typeof hxEsc === 'function' ? hxEsc(who[0]) : '') : 'the field';
@@ -1596,7 +1601,7 @@ async function flowComputeActions(session) {
   }
   /* A338 — requests from hiescorp.com waiting in the inbox. COUNTS ONLY: a visitor's name or company
      never reaches this innerHTML. A secured read; it adds nothing until FlowAPI 172 is pasted. */
-  if ((isAdmin || isDir) && typeof postFlow === 'function') jobs.push(postFlow('getWebRequests', { countOnly: true }).then(r => {
+  if ((isAdmin || isDir) && typeof postFlow === 'function') jobs.push((work ? work.then(d => d.web && Array.isArray(d.web.web) ? { success: true, count: d.web.web.length, health: { stale: d.web.webStale } } : postFlow('getWebRequests', { countOnly: true })) : postFlow('getWebRequests', { countOnly: true })).then(r => {
     if (!r || !r.success) return;
     const n = +r.count || 0;
     if (n && isAdmin) add('report', 'warn', n + ' website request' + (n === 1 ? '' : 's') + ' to answer', 'website-requests.html');
@@ -1604,12 +1609,14 @@ async function flowComputeActions(session) {
   }).catch(() => {}));
   // Admin/Accounting procurement follow-ups: sales orders with no PO, POs not yet received.
   if (isAdmin || isAcct) {
-    jobs.push(Promise.all([
+    const lists = () => Promise.all([
       fetchFlow('getSalesOrders').catch(() => ({ data: [] })),
       fetchFlow('getPurchaseOrders').catch(() => ({ data: [] })),
       fetchFlow('getReceiving').catch(() => ({ data: [] })),
       fetchFlow('getInvoices').catch(() => ({ data: [] })),
-    ]).then(([so, po, rc, iv]) => {
+    ]);
+    const whole = (o) => o && ['sos', 'pos', 'recs', 'invs'].every(k => Array.isArray(o[k]));
+    jobs.push((orders ? orders.then(d => (whole(d.orders) ? [{ data: d.orders.sos }, { data: d.orders.pos }, { data: d.orders.recs }, { data: d.orders.invs }] : lists())) : lists()).then(([so, po, rc, iv]) => {
       /* A171 — these once counted by nothing at all: on live data "96 sales orders with no purchase order yet", of which 93
          were already Delivered, 92% over 60 days old and NONE actionable. An order that is delivered or closed will never
          need a PO, and one nobody has touched in two months is history, not a task (flowOrderSteps). */

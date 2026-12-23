@@ -31,10 +31,10 @@ async function loadReports() {
   });
 
   try {
-    const result = await apiGetDailyReports(dateVal);
+    const [result] = await Promise.all([apiGetDailyReports(dateVal), oldNames()]);
     if (!result.success) throw new Error(result.message || 'Failed to load reports');
 
-    const data = result.data || [];
+    const data = oldShown(result.data, r => r.agentName);   // A451 — without the names left out of the lists
     lastReportData = data;
     if (data.length === 0) {
       container.innerHTML = `<div class="no-results"><p>No sales agents found.</p></div>`;

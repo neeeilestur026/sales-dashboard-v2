@@ -75,7 +75,7 @@ const of = (r, key) => r.clients.find(x => x.key === key);
 sec('1 · the version, and who may read it');
 {
   const { c, store } = world();
-  ok('getVersion = 215', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 215);
+  ok('getVersion = 216', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 216);
   [NEIL, LARRY].forEach(a => ok(a.actorRole + ' reads it', sales(c, a).success));
   [ANA, HR, KIM, who('accounting', 'X', 'acc1')].forEach(a => ok(a.actorRole + ' is refused', !sales(c, a).success && /director, management/.test(sales(c, a).message)));
   ok('the read is secured', !call(c, 'getClientHubSales', Object.assign({ flowSecret: '' }, NEIL)).success);

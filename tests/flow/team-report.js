@@ -331,7 +331,7 @@ async function boot(roleKey, o) {
      own.run('__mailReads[0].user') === 'acct2');
   const ob = own.run('_trBodyHtml(TR_UI.accounting)');
   ok('  my log with the role\'s line types, and the words for their own report', ['data-new="Collection call"', 'data-new="Bank reconciliation"'].every(s => ob.includes(s)) && !/data-new="Call"/.test(ob) &&
-     /Your new daily report\. Only you and the director see it, and your old daily report still works as before\./.test(ob));
+     /Your new daily report\. The director, management, HR and admin can read it; only you can change it\. Your old daily report still works as before\./.test(ob));
   own.run(`TR_UI.accounting.state.lines.push(trNewLine('accounting', { type: 'Other task', what: 'Filed the 2307s' }, 'Rojan Leo Francisco', '2026-10-22T02:00:00.000Z'));`);
   ok('  their own lines can be edited and voided', /data-edit=/.test(own.run('_trLogRows(TR_UI.accounting)')));
   await own.run('_trSave(TR_UI.accounting)');

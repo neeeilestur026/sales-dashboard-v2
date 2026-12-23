@@ -191,7 +191,8 @@ const EXCEPTIONS = {
     getClientReview:               'A432 — a secured READ (the client master review)',
     previewClientMerge:            'A432 — a secured READ (what a merge would do; nothing is written)',
     getReviewLists:                'A432 — a secured READ (the Month check review lists)',
-    getDirectorDay:                'A447 — a secured READ (the director\'s home in small reads; the carry-over getClientDay may write takes its own lock)'
+    getDirectorDay:                'A447 — a secured READ (the director\'s home in small reads; the carry-over getClientDay may write takes its own lock)',
+    getAdminDay:                   'A451 — a secured READ (admin\'s home in small reads; the same carry-over)'
   }
 };
 

@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 215;   // A447 — faster reads: getDirectorDay, answers kept until a save changes them (A327 takes 216+). History: see CHANGELOG.
+var FLOW_VERSION = 216;   // A451 — admin: the team's daily reports to read, and Home in small reads (A327 takes 217+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -996,6 +996,7 @@ var _SECURED = {
   getVisitPlans: 1, saveVisitPlan: 1, submitVisitPlans: 1, decideVisitPlans: 1, cancelVisitPlan: 1, markVisitPlanDone: 1,   // A369 — client visits
   getCalendar: 1,   // A434 — the calendar (the read is secured: every rep's visits and the client contacts named)
   getDirectorDay: 1,   // A447 — the director's home (payments, orders, commissions, the team's day)
+  getAdminDay: 1,   // A451 — admin's home (payments, orders, what is owed, the team's day)
   getClientDay: 1, checkClientDay: 1, saveClientDay: 1, logClientDay: 1, undoClientDay: 1,   // A438 — clients for today (reads secured: clients, contacts and quotations by rep)
   getSupplierBook: 1, saveSupplierBookSupplier: 1, mergeSupplierBookSupplier: 1, archiveSupplierBookSupplier: 1, importSupplierBookHistory: 1, importSupplierBookList: 1,   // A374 — the supplier list (contacts and buy prices, so its read is secured too)
   updateAPAging: 1, updateARAging: 1, updateCommissionRequest: 1, updateExpense: 1, updateInventoryItem: 1, updatePRSourcing: 1,
@@ -1331,19 +1332,81 @@ var _DD_PARTS = {
  *  bell of every page he opens, for the director only.
  *  → { today, parts: { needs: { success, … }, … } }: a part that could not be made says so and the others stand. */
 function getDirectorDay(p) {
-  p = p || {};
   if (_ibRole(p) !== 'director') return { success: false, message: 'This page is the director\'s.' };
+  return _dayParts('getDirectorDay', p, _DD_PARTS, { sales: 1 });   // sales: the plan itself is kept
+}
+/** The parts asked for, each kept until a save changes it (never: made every time). One that fails says so, the others stand. */
+function _dayParts(action, p, parts, never) {
   if (!String(p.actorName || '').trim()) return { success: false, message: 'Sign in again — there is no name to read this under.' };
   var today = _lgDay(_now()), who = { actorRole: p.actorRole, actorName: p.actorName, actorUsername: p.actorUsername }, out = { success: true, today: today, parts: {} };
   if (p.fresh) who.fresh = p.fresh;
-  String(p.parts || 'needs,money,sales,team,chase').split(',').forEach(function (k) {
+  String(p.parts || Object.keys(parts).join(',')).split(',').forEach(function (k) {
     k = k.trim();
-    if (!Object.prototype.hasOwnProperty.call(_DD_PARTS, k)) return;
-    var make = function () { return Object.assign({ success: true }, _DD_PARTS[k](who, today)); };
-    try { out.parts[k] = k === 'sales' ? make() : _cachedRead(_rvKey('getDirectorDay', p, true, k), p, make); }   // sales: the plan itself is kept
+    if (!Object.prototype.hasOwnProperty.call(parts, k)) return;
+    var make = function () { return Object.assign({ success: true }, parts[k](who, today)); };
+    try { out.parts[k] = never[k] ? make() : _cachedRead(_rvKey(action, p, true, k), p, make); }
     catch (e) { out.parts[k] = { success: false, message: String(e && e.message || e) }; }
   });
   return out;
+}
+
+/* ── A451 · admin's home ──────────────────────────────────────────────────────────────────────────────────────────────
+ * The same for admin's Home and the bell of every page admin opens: the rows js/admin-day-model.js works from, made by the
+ * functions of the lists' own pages, with only the fields it reads. Nothing is decided here, and no bank account is in it. */
+var _AD_PARTS = {
+  web: function (who) {   // read every time: whether the website still reaches the portal is not in a tab
+    var r = getWebRequests(who);
+    return { web: _ddRows(r, ['ref', 'name', 'company', 'subject', 'itemCount', 'receivedAt', 'status'], function (x) { return x.status === 'New'; }), webStale: !!(r && r.health && r.health.stale) };
+  },
+  work: function (who) {
+    var owed = function (x) { return String(x.status || '').trim().toLowerCase() !== 'paid'; }, ap = getAPAging(), st = getInventory().data;
+    var asks = { 'Pending Admin': 1, 'Pending Accounting': 1, 'Approved': 1 }, mine = { 'Requested': 1, 'Sourcing': 1, 'Mgmt Priced': 1, 'Returned to Sales': 1, 'Partly Quoted': 1 };
+    var some = function (tab, on) { return _fugCols(tab, ['Status']).some(function (r) { return on[String(r['Status'])]; }); };   // the long lists only when one waits
+    var prices = !some('PricingRequests', mine) ? [] : _ddRows(getPricingRequests({}), ['prNo', 'status', 'archived', 'salesperson', 'requestedBy', 'customer', 'date', 'lastUpdate', 'items'],
+      function (x) { return !x.archived && mine[String(x.status)]; });
+    (prices || []).forEach(function (x) { x.items = (x.items || []).map(function () { return 1; }); });   // how many, not what
+    var typed = st.some(function (i) { return i.type === 'Stock' || i.type === 'Catalog'; });   // flowStockItems: real stock only, once the items have a type
+    return {
+      prices: prices,
+      quotes: !some('Quotations', { 'Pending Admin': 1 }) ? [] : _ddRows(getQuotations({}), ['quotationNo', 'date', 'customer', 'status', 'total', 'discountPct', 'createdBy', 'salesperson', 'createdAt'],
+        function (x) { return String(x.status) === 'Pending Admin'; }),
+      prs: _ddRows(getPaymentRequests({}), ['prNo', 'type', 'poNo', 'supplier', 'payee', 'currency', 'amount', 'amountPHPEst', 'purpose', 'paymentMethod', 'paymentPortion', 'status', 'createdBy',
+        'createdAt', 'updatedAt', 'acctApprovedAt', 'dirApprovedAt'], function (x) { return asks[String(x.status)]; }),
+      ar: _ddRows(getARAging({}), ['arNo', 'invNo', 'soNo', 'customer', 'status', 'outstanding', 'dueDate'], owed),
+      ap: _ddRows(ap, ['apNo', 'poNo', 'supplier', 'status', 'amountPHP', 'paidPHP', 'dueDate'], owed), apO2c: !!(ap && ap.o2c),
+      stock: st.filter(function (i) { return i.balance < 10 && (!typed || i.type === 'Stock'); }).map(function (i) { return _ddPick(i, ['itemId', 'itemNo', 'description', 'balance', 'type']); }),
+      field: _ddRows({ data: getFieldCollectionNotices(who).items }, ['batchNo', 'customer', 'by', 'at', 'received', 'amount'])
+    };
+  },
+  orders: function () {
+    return {
+      sos: _ddRows(getSalesOrders(), ['soNo', 'date', 'customer', 'status', 'total']),
+      pos: _ddRows(getPurchaseOrders(), ['poNo', 'soNo', 'date', 'supplier', 'currency', 'total', 'status', 'approvedAt']),
+      recs: _rows('MaterialsReceiving').map(function (m) { return { poNo: m['PO No'], soNo: m['SO No'] || '' }; }),
+      invs: _ddRows(getInvoices({}), ['invNo', 'soNo', 'date', 'totalSales', 'totalCOGS']),
+      ships: _ddRows(getShipments({ bare: true }), ['shipmentId', 'soNo', 'poNo', 'customer', 'principal', 'item', 'eta', 'status'])
+    };
+  },
+  /* with the orders, what this year's net profit is worked out from (js/accounting-profit.js) */
+  profit: function (who, today) {
+    return {
+      exps: _fugCols('Expenses', ['Date', 'Amount']).filter(function (r) { return _dateStr(r['Date']).slice(0, 4) === today.slice(0, 4); }).map(function (r) { return { date: r['Date'], amount: _num(r['Amount']) }; }),
+      costs: _fugCols('SOCostDetails', ['SO No', 'Sales', 'Total COGS']).map(function (r) { return { soNo: String(r['SO No']), sales: _num(r['Sales']), totalCOGS: _num(r['Total COGS']) }; })
+    };
+  },
+  team: function (who, today) { return _DD_PARTS.team(who, today); },
+  activity: function (who, today) {   // the newest rows are at the foot of the log
+    var sh = _tabRead('ActivityLog'), last = sh ? sh.getLastRow() : 0, n = Math.min(last - 1, 400), H = SCHEMA.ActivityLog;
+    var rows = n < 1 ? [] : sh.getRange(last - n + 1, 1, n, H.length).getValues().map(function (v) { var o = {}; H.forEach(function (h, i) { o[h] = v[i]; }); return o; });
+    return { rows: _onDays(rows, 'Date', today, today).sort(function (a, b) { return new Date(b['Timestamp']) - new Date(a['Timestamp']); }).slice(0, 60)
+      .map(function (r) { return { timestamp: r['Timestamp'], user: r['User'], action: r['Action'], module: r['Module'], refNo: r['Ref No'] }; }) };
+  }
+};
+/** getAdminDay({parts: 'web' | 'work' | 'orders' | 'profit' | 'team' | 'activity', several with commas}) — for admin only.
+ *  → { today, parts: { work: { success, … }, … } }: a part that could not be made says so and the others stand. */
+function getAdminDay(p) {
+  if (_ibRole(p) !== 'admin') return { success: false, message: 'This page is admin\'s.' };
+  return _dayParts('getAdminDay', p, _AD_PARTS, { web: 1, activity: 1 });
 }
 /* ═══ end A447 ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
@@ -11081,8 +11144,9 @@ function _shipTimeline(s, kind) {
   });
 }
 
-function getShipments() {
-  _ROWS_MEMO = {};                      // A270 — one read per sheet for the whole call, not per row
+function getShipments(p) {
+  var bare = !!p && p.bare === true, memo = _ROWS_MEMO;   // A451 — bare (admin's Home): where it is and when it comes, without its stages; the read memo goes on
+  _ROWS_MEMO = memo || {};              // A270 — one read per sheet for the whole call, not per row
   try {
   var o2cOn = _o2cOn(), o2cMaps = null, o2cLines = o2cOn ? _o2cRowsIf('ShipmentLines') : [], o2cMeta = {};
   if (o2cOn) _o2cRowsIf('ShipmentMeta').forEach(function (m) { o2cMeta[String(m['Shipment ID'])] = m; });
@@ -11098,6 +11162,7 @@ function getShipments() {
       s.lines = o2cLines.filter(function (l) { return String(l['Shipment ID']) === String(s.shipmentId); })
         .map(function (l) { return { itemId: String(l['Item ID'] || ''), itemName: String(l['Item Name'] || ''), qty: _num(l['Qty']) }; });
     } else if (o2cOn) s.orderWay = 'legacy';
+    if (bare) return s;
     s.supplierKind = _soSupplierKind(s.soNo);            // 'intl' | 'local' | '' (unclassified)
     var tl = _shipTimeline(s, s.supplierKind);
     // A220: progress counts only the stages this order actually has. A local order is 13 steps, not
@@ -11109,7 +11174,7 @@ function getShipments() {
     delete s.stages;
     return s;
   }) };
-  } finally { _ROWS_MEMO = null; }      // never leave it open — writes must see their own appends
+  } finally { _ROWS_MEMO = memo; }      // never leave it open — writes must see their own appends
 }
 
 function getShipmentTimeline(p) {
@@ -20052,7 +20117,8 @@ function _powReadsAll(p) { var r = String((p && p.actorRole) || '').trim().toLow
 /* A397 — Neil, 10 Nov 2026: "in the hr dashboard can you show or display also the new team daily report". HR reads every
    person's new daily report too, like management: read only (HR has no report of its own, so saves stay refused). Kept
    apart from _powReadsAll, which the follow-up guide also uses for its oversight. */
-function _powReadsEvery(p) { return _powReadsAll(p) || String((p && p.actorRole) || '').trim().toLowerCase() === 'hr'; }
+/* A451 — Neil, 23 Dec 2026: admin may read them too, read only. Admin's own report is still the only one admin saves (_powKindDenied). */
+function _powReadsEvery(p) { return _powReadsAll(p) || ['hr', 'admin'].indexOf(String((p && p.actorRole) || '').trim().toLowerCase()) >= 0; }
 function _powKindDenied(p, kind) {
   if (_powIsDirector(p)) return '';
   var own = _powOwnKind(p);
@@ -20166,6 +20232,7 @@ function getProofReports(p) {
   var mine = all ? '' : _powKindDenied(p, kind);
   if (mine) return { success: false, message: mine };
   var who = all ? String(p.user || '').trim() : String(p.actorName || '').trim();
+  if (all && !every && !who && _powOwnKind(p) && !_powIsDirector(p)) who = String(p.actorName || '').trim();   // A451 — admin's own page names nobody: it is admin's own report, never another's
   if (!all && !who) return { success: false, message: 'Sign in again — there is no name to read the report under.' };
   /* A447 — a person or some days: their rows are found by the short columns, and only their reports are read (each holds up to
      tens of thousands of characters, and every read of one day read them all) */
@@ -20672,7 +20739,7 @@ function getVisitPlans(p) {
   p = p || {};
   var role = _vpRole(p), who = _vpWho(p);
   // A397 — HR reads them too (read only), so a rep's daily report shows HR the visits it planned, as it shows management
-  if (['sales', 'director', 'accounting', 'management', 'hr'].indexOf(role) < 0) return { success: false, message: 'Client visits are for sales, the director, accounting, management and HR.' };
+  if (['sales', 'director', 'accounting', 'management', 'hr', 'admin'].indexOf(role) < 0) return { success: false, message: 'Client visits are for sales, the director, accounting, management, HR and admin.' };   // A451 — admin reads them with the reports
   if (!who) return { success: false, message: 'Sign in again — there is no name to read the visits under.' };
   var from = _cbDate(p.from), to = _cbDate(p.to);
   var rows = _vpRows().filter(function (r) {
@@ -28435,6 +28502,7 @@ var HANDLERS = {
   cancelVisitPlan: cancelVisitPlan, markVisitPlanDone: markVisitPlanDone,   // A369
   getCalendar: getCalendar,   // A434
   getDirectorDay: getDirectorDay,   // A447
+  getAdminDay: getAdminDay,   // A451
   getClientDay: getClientDay, checkClientDay: checkClientDay, saveClientDay: saveClientDay, logClientDay: logClientDay, undoClientDay: undoClientDay,   // A438
   getSupplierBook: getSupplierBook, saveSupplierBookSupplier: saveSupplierBookSupplier, mergeSupplierBookSupplier: mergeSupplierBookSupplier,   // A374
   archiveSupplierBookSupplier: archiveSupplierBookSupplier, importSupplierBookHistory: importSupplierBookHistory, importSupplierBookList: importSupplierBookList,
@@ -28612,6 +28680,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A451 ADMIN'S DAY (216; A327 takes 217 or later). Neil, 23 Dec 2026: the admin dashboard, release 4. Admin reads every person's new daily report and its planned visits (getProofReports, getVisitPlans), read only: saving, submitting and approving for someone else stay refused. getAdminDay (secured, admin only) gives admin's Home and bell their rows in small reads instead of about fifteen lists, with no bank account in them; getDirectorDay goes through the same loop and answers as before. getShipments takes bare (no stages) for it. No tab, column, setting or figure changes.
 A447 FASTER READS (215; A327 takes 216 or later). Neil, 23 Dec 2026: the director dashboard, release 5. getDirectorDay (secured, director only) gives his home its four blocks in small reads instead of about sixteen lists. getSalesPlan, getClientBook, getClientHub and getClientHubSales keep their answer in the script cache until a save writes a tab it was made from (at most ten minutes, a new day or a new version starts afresh). _lgDay works the day out by arithmetic, _fugCols reads neighbouring runs of columns in one trip, the team's plan goes through the quotations once, and getProofReports reads the long texts of the days asked only. No tab, column, setting or figure changes.
 A439 CLIENTS FOR TODAY LINKED (214; A327 takes 215 or later). Neil, 22 Dec 2026: linked with the calendar (a visit or presentation planned on either is on both; ClientDay gets Visit Plan No), a visit marked done is a line in the daily report.
 A438 CLIENTS FOR TODAY (213; A327 takes 214 or later). Neil, 22 Dec 2026: each sales rep plans the clients to reach out to, 10 a day, with a purpose and an outcome; open quotations are suggested first; a client with no answer or no update is on the next day's list too, until it has an update; a rep sees their own, HR, admin, management and the director see everyone's. New tabs ClientDay and ClientDayLog. New secured actions getClientDay (fast), checkClientDay (finishes what was recorded elsewhere, suggests, fills an unplanned day; takes the lock only to write), saveClientDay, logClientDay, undoClientDay. An update adds its line to the day's ProofReports row (new line type Message) and the ticked quotations' follow-up; _powWrite keeps those lines when an older open page saves. _fugGuide can hand back its touches and checkpoints; its own answer is unchanged. FlowSettings clientsToday, clientsTodayRoles, clientsTodayPerDay 10, clientsTodayStart 2027-01-04. Nothing is ever deleted.

@@ -63,10 +63,10 @@ const HX_TABS = [
     ['item-book.html', 'Item book', ['admin', 'accounting', 'management']]
   ] },
   { key: 'daily', label: 'Daily reports', tabs: [
-    ['my-daily-report.html', 'New daily report', ['accounting']],
+    ['my-daily-report.html', 'New daily report', ['accounting', 'admin'], { admin: 'My report' }],
     ['accounting-daily-report.html', 'My daily report', ['accounting']],
     ['all-daily-reports.html', 'All daily reports', ['accounting', 'management']],   // A450 — admin's two old pages: the search
-    ['team-daily-reports.html', 'New daily reports', ['management']]
+    ['team-daily-reports.html', 'New daily reports', ['management', 'admin'], { admin: 'Team' }]   // A451 — admin reads them from FlowAPI 216 (HX_TABS_FROM)
   ] }
 ];
 
@@ -74,6 +74,14 @@ function _hxTabsRole() {
   try { const s = JSON.parse(localStorage.getItem('session') || 'null'); return s && typeof s.role === 'string' ? s.role : ''; } catch (e) { return ''; }
 }
 function _hxTabsHere() { return ((location.pathname || '').split('/').pop() || '').toLowerCase(); }
+
+/* A451 — a tab that needs a newer FlowAPI is not drawn until that version answered once; then this browser remembers it. */
+const HX_TABS_FROM = { admin: { 'team-daily-reports.html': 216 } };
+function _hxTabsWaits(tab, role) {
+  const n = (HX_TABS_FROM[role] || {})[tab];
+  if (!n) return 0;
+  try { return Number(localStorage.getItem('hx_flow_seen') || 0) >= n ? 0 : n; } catch (e) { return n; }
+}
 
 /** The tabs of the page's group that this role sees, or null when the page has no strip for this role. */
 function hxTabsFor(page, role) {
@@ -97,7 +105,8 @@ function hxTabsHome(page, role, menu) {
 
 function hxTabsHtml(page, role) {
   const g = hxTabsFor(page, role);
-  if (!g) return '';
+  if (g) g.tabs = g.tabs.filter(t => t[0] === page || !_hxTabsWaits(t[0], role));
+  if (!g || g.tabs.length < 2) return '';
   const esc = hxEsc;   // api.js, loaded before auth.js on every page
   return '<nav class="hx-tabs no-print" aria-label="' + esc(g.label) + '">' + g.tabs.map(t =>
     '<a class="hx-tab" href="' + t[0] + '"' + (t[0] === page ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '</a>').join('') + '</nav>';
@@ -122,7 +131,17 @@ const HX_TABS_CSS = [
 
 function hxTabsMount() {
   if (document.querySelector('.hx-tabs')) return;
-  const html = hxTabsHtml(_hxTabsHere(), _hxTabsRole());
+  const role = _hxTabsRole(), html = hxTabsHtml(_hxTabsHere(), role), g = hxTabsFor(_hxTabsHere(), role);
+  const waits = g ? Math.max(0, ...g.tabs.map(t => _hxTabsWaits(t[0], role))) : 0;   // A451
+  if (waits && !hxTabsMount.asked && typeof flowVersionAtLeast === 'function') {
+    hxTabsMount.asked = true;
+    flowVersionAtLeast(waits).then(yes => {
+      if (!yes) return;
+      try { localStorage.setItem('hx_flow_seen', String(waits)); } catch (e) { return; }
+      const was = document.querySelector('nav.hx-tabs'); if (was) was.remove();
+      hxTabsMount();
+    }).catch(() => {});
+  }
   const main = document.querySelector('main.main-content') || document.querySelector('main');
   if (!html || !main) return;
   if (!document.getElementById('hxTabsCss')) {

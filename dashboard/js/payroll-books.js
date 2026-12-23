@@ -51,7 +51,7 @@
       $('payMeta').textContent = rows.length ? (unpaid ? unpaid + ' not marked paid' : 'All marked paid') : '';
       if (!rows.length) { $('payTable').innerHTML = '<div class="hx-empty">No approved cutoffs yet. They appear here once management approves them.</div>'; return; }
       const opts = P.banks.map(a => `<option value="${esc(a.code)}"${/AUB/i.test(a.code) ? ' selected' : ''}>${esc(a.name || a.code)}</option>`).join('');
-      $('payTable').innerHTML = `<table class="bk-table"><thead><tr><th>Period</th><th>Cutoff</th><th class="num">Employees</th><th class="num">Net pay</th><th>Approved</th><th>Paid</th></tr></thead><tbody>` +
+      $('payTable').innerHTML = `<table class="bk-table hx-wide"><thead><tr><th>Period</th><th>Cutoff</th><th class="num">Employees</th><th class="num">Net pay</th><th>Approved</th><th class="hx-w-act">Paid</th></tr></thead><tbody>` +
         rows.map(r => {
           const t = r.totals || {};
           let paid;
@@ -63,8 +63,8 @@
                    `<select class="pb-bank" aria-label="Paid from">${opts}</select>` +
                    `<button type="button" class="btn btn-sm btn-primary primary pb-mark" data-period="${esc(r.period)}">Mark paid</button></span>`;
           } else paid = '<span class="bk-dim">Not marked paid</span>';
-          return `<tr><td>${esc(r.period)}</td><td>${esc(r.cutoffLabel)}</td><td class="num">${esc(t.employeeCount || 0)}</td><td class="num">${money(t.netPay)}</td>` +
-                 `<td>${esc(String(r.decidedAt || '').slice(0, 10))}${r.approvedBy ? ' <span class="bk-dim">' + esc(r.approvedBy) + '</span>' : ''}</td><td>${paid}</td></tr>`;
+          return `<tr><td>${esc(r.period)}</td><td>${esc(r.cutoffLabel)}</td><td class="num" data-h="Employees">${esc(t.employeeCount || 0)}</td><td class="num" data-h="Net pay">${money(t.netPay)}</td>` +
+                 `<td data-h="Approved">${esc(String(r.decidedAt || '').slice(0, 10))}${r.approvedBy ? ' <span class="bk-dim">' + esc(r.approvedBy) + '</span>' : ''}</td><td class="hx-w-act">${paid}</td></tr>`;
         }).join('') + '</tbody></table>';
       if (P.canPay && !P.banks.length) msg('payMsg', 'No bank accounts could be loaded, so nothing can be marked paid. Add them on the Banks page.', false);
     } catch (e) { $('payTable').innerHTML = `<div class="hx-empty">${esc(e.message)}</div>`; }

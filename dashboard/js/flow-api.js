@@ -267,6 +267,7 @@ const FLOW_SECURED_ACTIONS = [
   'getBulletin', 'getBulletinFile', 'saveBulletin', 'archiveBulletin', 'ackBulletin', 'previewBulletinMemos', 'importBulletinMemos',   // A390
   'getShutdowns', 'saveShutdown', 'archiveShutdown',   // A391 — the shutdown calendar
   'getDirectorDay',   // A447 — the director's home in small reads
+  'getAdminDay',   // A451 — admin's home in small reads
   'getClientDay', 'checkClientDay', 'saveClientDay', 'logClientDay', 'undoClientDay',   // A438 — clients for today
   'getCalendar',   // A434 — the calendar
   'getFollowUpGuide', 'setFollowUpPlan',   // A393 — the follow-up guide
@@ -703,29 +704,39 @@ async function flowHiddenSave(names) {
   return _flowHiddenKeep(list);
 }
 
-/* A447 — the director's day in small reads (getDirectorDay, FlowAPI 215). Home and the bell of every page he opens share
-   them: a part asked for twice within 45 seconds is read once, and any save drops them all (_flowCacheClear). A part is
-   null when it could not be read or an older FlowAPI does not have it; the callers then read the whole lists as before. */
+/* A447 — the director's day in small reads (getDirectorDay, FlowAPI 215); A451 — and admin's (getAdminDay, 216). Home and the
+   bell of every page they open share them: a part asked for twice within 45 seconds is read once, and any save drops them all
+   (_flowCacheClear). A part is null when it could not be read or an older FlowAPI does not have it; the callers then read the
+   whole lists as before, and the next pages do not ask that FlowAPI again for ten minutes. */
 const _flowDay = {};
-let _flowDayOld = false;
-function flowDirectorDay(parts, o) {
-  const list = String(parts).split(','), fresh = !!(o && o.fresh), now = Date.now(), none = {};
+const _flowDayOld = {};
+function _flowDayIsOld(action) {
+  if (_flowDayOld[action]) return true;
+  try { return Date.now() - Number(sessionStorage.getItem('hx_dayold:' + action) || 0) < 600000; } catch (e) { return false; }
+}
+function _flowDayRead(action, parts, o) {
+  const list = String(parts).split(','), fresh = !!(o && o.fresh), now = Date.now(), none = {}, id = (k) => action + ':' + k;
   list.forEach(k => { none[k] = null; });
-  if (_flowDayOld) return Promise.resolve(none);
-  const ask = list.filter(k => fresh || !_flowDay[k] || now - _flowDay[k].at > 45000);
+  if (_flowDayIsOld(action)) return Promise.resolve(none);
+  const ask = list.filter(k => fresh || !_flowDay[id(k)] || now - _flowDay[id(k)].at > 45000);
   if (ask.length) {
-    const p = postFlow('getDirectorDay', Object.assign({ parts: ask.join(',') }, fresh ? { fresh: true } : {})).then(r => {
-      if (r && /unknown action|not a secured action/i.test(String(r.message || ''))) _flowDayOld = true;
+    const p = postFlow(action, Object.assign({ parts: ask.join(',') }, fresh ? { fresh: true } : {})).then(r => {
+      if (r && /unknown action|not a secured action/i.test(String(r.message || ''))) {
+        _flowDayOld[action] = true;
+        try { sessionStorage.setItem('hx_dayold:' + action, String(Date.now())); } catch (e) {}
+      }
       return (r && r.success && r.parts) || null;
     }).catch(() => null);
     ask.forEach(k => {
       const one = { at: now, p: p.then(x => (x && x[k] && x[k].success ? x[k] : null)) };
-      _flowDay[k] = one;
-      one.p.then(v => { if (!v && _flowDay[k] === one) delete _flowDay[k]; });   // a read that failed is asked again
+      _flowDay[id(k)] = one;
+      one.p.then(v => { if (!v && _flowDay[id(k)] === one) delete _flowDay[id(k)]; });   // a read that failed is asked again
     });
   }
-  return Promise.all(list.map(k => _flowDay[k].p)).then(v => { const out = {}; list.forEach((k, i) => { out[k] = v[i]; }); return out; });
+  return Promise.all(list.map(k => _flowDay[id(k)].p)).then(v => { const out = {}; list.forEach((k, i) => { out[k] = v[i]; }); return out; });
 }
+function flowDirectorDay(parts, o) { return _flowDayRead('getDirectorDay', parts, o); }
+function flowAdminDay(parts, o) { return _flowDayRead('getAdminDay', parts, o); }
 
 /* A424 — a version read that failed is not remembered: the next ask reads again. It was kept for the page's life, so one
    dropped read hid every version-gated feature (the quotation builder's Client Book picker) until a reload. */

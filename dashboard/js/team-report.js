@@ -282,7 +282,7 @@ function _trBodyHtml(S) {
   if (S.failed.length) notes.push('<div class="dh-banner warn">Could not read: ' + _trE(S.failed.join(', ')) + '. The numbers that need them may be short — reload the page.</div>');
   if (!S.person) notes.push('<div class="dh-banner warn">There is no ' + _trE(S.cfg.noun.toLowerCase()) + ' login in the roster, so there are no records to count yet.</div>');
   return notes.join('') +
-    '<p class="sr-trial">' + (S.own ? 'Your new daily report. Only you and the director see it, and your old daily report still works as before. Nothing here changes a real record.'
+    '<p class="sr-trial">' + (S.own ? 'Your new daily report. The director, management, HR and admin can read it; only you can change it. Your old daily report still works as before. Nothing here changes a real record.'
       : 'Read only — ' + _trE(S.person || 'nobody') + '\'s own report: their records, the lines they typed, their sent mail and whether they submitted at 4:30.') + '</p>' +
     '<section class="sr-block"><h3>' + (S.day === S.today ? 'Today\'s' : _trE(srDayLong(S.day)) + ' —') + ' numbers</h3>' +
       '<p class="sr-rowlab ok">The portal fills these — ' + _trE(S.person || 'no one') + '\'s records</p><div class="sr-tiles" data-tiles="portal"></div>' +
