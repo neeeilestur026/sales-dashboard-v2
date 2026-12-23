@@ -194,7 +194,7 @@ function salesReply(role) { return call(world(), 'getClientHubSales', { actorRol
   }
   const H = read('client-hub.html'), JS = read('js/client-hub.js'), MJ = read('js/client-hub-model.js'), CSS = read('css/client-hub.css');
   ok('guarded by requireClientHubAccess, its own navbar entry', /requireClientHubAccess\(\)/.test(JS) && /renderNavbar\('client-hub'\)/.test(JS));
-  eq('scripts in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','), 'theme.js,api.js,auth.js,ledger-nav.js,flow-api.js,client-hub-model.js,client-hub.js');
+  eq('scripts in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','), 'theme.js,api.js,auth.js,ledger-nav.js,flow-api.js,client-hub-model.js,client-rollup.js,client-hub-history.js,client-hub.js');
   ok('its own stylesheet, before ledger.css and apple.css (last)', /css\/client-hub\.css">\s*<link rel="stylesheet" href="css\/ledger\.css">\s*<link rel="stylesheet" href="css\/apple\.css">\s*<\/head>/.test(H));
   const GS = fs.readFileSync(GSP, 'utf8');
   const HANDLERS = Object.keys(eval('({' + GS.match(/var HANDLERS = \{([\s\S]*?)\n\};/)[1].replace(/\/\/.*$/mg, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/:\s*\w+/g, ': 1') + '})'));

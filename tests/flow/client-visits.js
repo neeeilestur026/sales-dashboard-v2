@@ -294,15 +294,16 @@ function fakeForm(date, stops, no) {
     ok('the guard admits sales, the director, accounting and management', /\['sales', 'director', 'accounting', 'management'\]\.includes\(session\.role\)/.test(g));
     const ctx = {}; vm.createContext(ctx); vm.runInContext(L + '\nthis.__N = LEDGER_NAV;', ctx);
     const has = (role) => JSON.stringify(ctx.__N[role]).indexOf('client-visits.html') >= 0;
-    eq('the new navigation: the director, accounting and management (A434: a rep plans on the Calendar)', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(has), ['director', 'accounting', 'management']);
+    eq('the new navigation: accounting and management (A434: a rep plans on the Calendar; A445: so does the director, and the search finds the page)', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(has), ['accounting', 'management']);
+    ok('  the director\'s search finds both pages', /\['client-visits\.html', 'Client visits'\], \['management-itinerary\.html', 'Older itineraries'\]/.test(L.slice(L.indexOf('const LEDGER_MORE'))));
     const field = ctx.__N.sales.filter(s => s[0] === 'Field')[0][2];
     eq('  a rep\'s Field: no Client visits (A434: the Calendar) and no weekly itinerary (A407)', field.map(x => x[0]), ['flow-travel.html', 'flow-commissions.html', 'sales-emails.html']);
     const older = (role) => ctx.__N[role].filter(s => s[0] === 'Team')[0][2].map(x => x.join(':')).filter(x => /client-visits|management-itinerary/.test(x));
-    ok('  the director and management: Client visits, then the weekly itineraries as "Older itineraries" (A407), in both looks',
-       ['director', 'management'].every(r => JSON.stringify(older(r)) === JSON.stringify(['client-visits.html:Client visits', 'management-itinerary.html:Older itineraries'])) &&
-       (A.match(/Client Visits<\/a>   <!-- A369 -->\s*<a href="management-itinerary\.html" class="\$\{activePage === 'management-itinerary' \? 'active' : ''\}">Older Itineraries<\/a>/g) || []).length === 2 && !/Weekly Itineraries</.test(A));
+    ok('  management: Client visits, then the weekly itineraries as "Older itineraries" (A407), in both looks',
+       ['management'].every(r => JSON.stringify(older(r)) === JSON.stringify(['client-visits.html:Client visits', 'management-itinerary.html:Older itineraries'])) &&
+       (A.match(/Client Visits<\/a>   <!-- A369 -->\s*<a href="management-itinerary\.html" class="\$\{activePage === 'management-itinerary' \? 'active' : ''\}">Older Itineraries<\/a>/g) || []).length === 1 && !/Weekly Itineraries</.test(A));
     ok('  accounting: under Team, before the travel allowance (A432 regroup)', JSON.stringify(ctx.__N.accounting.filter(s => s[0] === 'Team')[0][2]).indexOf('["client-visits.html","Client visits"],["flow-travel.html","Travel allowance"]') >= 0);
-    ok('the classic navbar carries it for the three roles (A434: not sales)', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 3);
+    ok('the classic navbar carries it for the two roles (A434: not sales; A445: not the director)', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 2);
     const bell = A.slice(A.indexOf('A369 — client visits, the new itinerary: the director sees'), A.indexOf('A209 — for a role commissions'));
     ok('the bell: a rep is no longer told about a weekly itinerary sent back (A407)', !/weekly-itinerary\.html/.test(A) && !/getWeeklyItineraries', \{ user: session\.name \}/.test(A));
     ok('the bell: the director\'s waiting visits, a rep\'s visits sent back, only from 186, by a private read',

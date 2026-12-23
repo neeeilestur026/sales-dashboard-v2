@@ -149,7 +149,7 @@ const count = (h, re) => (h.match(re) || []).length;
   sec('7 · the menus, the guard, the forward');
   const auth = read('js/auth.js'), nav = read('js/ledger-nav.js');
   ok('the guard admits the five roles', /const FLOW_CLIENTS_TODAY_ROLES = \['sales', 'hr', 'admin', 'management', 'director'\];/.test(auth));
-  ok('both menus link it under the Calendar for the same five', count(auth, /href="clients-today\.html"/g) === 5 && count(nav, /\['Calendar', 'cal', 'calendar\.html'\],[^\n]*\n\s*\['Clients for today', 'clip', 'clients-today\.html'\]/g) === 5, [count(auth, /href="clients-today\.html"/g), count(nav, /clients-today\.html/g)]);
+  ok('both menus link it under the Calendar for the same five', count(auth, /href="clients-today\.html"|one\(\['clients-today', 'Clients for today'\]/g) === 5 && count(nav, /\['Calendar', 'cal', 'calendar\.html'\],[^\n]*\n\s*\['Clients for today', 'clip', 'clients-today\.html'\]/g) === 5, [count(auth, /href="clients-today\.html"/g), count(nav, /clients-today\.html/g)]);
   ok('the old guide\'s page only sends people on, and nothing links it', /js\/page-moved\.js" data-to="clients-today\.html"/.test(read('follow-up-guide.html')) && !/follow-up-guide\.html/.test(auth + nav));
 
   sec('8 · the daily report');

@@ -23,7 +23,12 @@ const CH = { me: '', role: '', may: { edit: false, collection: false }, ok: true
              sales: null, sq: { quietDays: 30, salesDays: 180, tier: false }, sOk: true, sMsg: '', sStale: false, skey: '', lens: 'accred', lensBuilt: false };
 const CH_TABS = [['overview', 'Overview'], ['contacts', 'Contacts'], ['billing', 'Billing & collection'], ['accred', 'Accreditation']];
 /** The client's tabs: Sales after Overview for the director and management (A404). */
-function chTabList() { return CH.may.sales ? [CH_TABS[0], ['sales', 'Sales']].concat(CH_TABS.slice(1)) : CH_TABS; }
+function chTabList() {
+  const t = CH.may.sales ? [CH_TABS[0], ['sales', 'Sales']].concat(CH_TABS.slice(1)) : CH_TABS;
+  return chHasHistory() ? t.slice(0, 2).concat([['history', 'History']], t.slice(2)) : t;
+}
+/** A445 — the director's card holds the client's history (the Client tracker left his menu); js/client-hub-history.js draws it. */
+function chHasHistory() { return CH.role === 'director' && typeof chhHtml === 'function'; }
 
 function _chE(s) { return typeof flowEsc === 'function' ? flowEsc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _chId(id) { return document.getElementById(id); }
@@ -359,17 +364,19 @@ function chDetail(key, back) {
     '<p class="ch-sub">' + tags + (owners ? '<span>' + _chE(owners) + '</span>' : '') + '</p></div>' +
     '<button type="button" class="btn btn-secondary ch-close" data-close>Close</button></div>' + chTabsHtml() + '</header>';
   const panel = (k, html) => '<div class="ch-panel" role="tabpanel" id="chPanel-' + k + '" aria-labelledby="chTab-' + k + '"' + (CH.tab === k ? '' : ' hidden') + '>' + html + '</div>';
-  const box = chShow(head + '<div class="ch-body">' + panel('overview', chOverviewHtml(c)) + (CH.may.sales ? panel('sales', chSalesHtml(c)) : '') + panel('contacts', chPeopleHtml(c)) +
+  const box = chShow(head + '<div class="ch-body">' + panel('overview', chOverviewHtml(c)) + (CH.may.sales ? panel('sales', chSalesHtml(c)) : '') + (chHasHistory() ? panel('history', chhHtml(c)) : '') + panel('contacts', chPeopleHtml(c)) +
     panel('billing', chBillingHtml(c)) + panel('accred', chAccredHtml(c)) + '</div>', back);
   chMarkOpen();
   chPlaceThumb(box.querySelector('.ch-tabs'), true);
   chWire(box, c);
+  if (CH.tab === 'history' && chHasHistory()) chhOpen();
 }
 function chSetTab(box, k, focus) {
   CH.tab = k;
   box.querySelectorAll('.ch-tab').forEach(b => { const on = b.getAttribute('data-tab') === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus && b.focus) b.focus(); });
   box.querySelectorAll('.ch-panel').forEach(p => { p.hidden = p.id !== 'chPanel-' + k; });
   chPlaceThumb(box.querySelector('.ch-tabs'), false);
+  if (k === 'history' && chHasHistory()) chhOpen();
 }
 
 /* ── wiring: tabs, dates, files ─────────────────────────────────────────────────────────────────── */
@@ -409,6 +416,8 @@ function chWire(box, c) {
     else if (t.hasAttribute('data-archive')) chArchive(t.getAttribute('data-archive'), false);
     else if (t.hasAttribute('data-reuse')) chReuse(t, c);
     else if (t.hasAttribute('data-tier')) chSetTier(c, t.getAttribute('data-tier'));   // A404
+    else if (t.hasAttribute('data-hist-all')) { CHH.more[c.key] = true; chhDraw(); }   // A445
+    else if (t.hasAttribute('data-hist-again')) { CHH.state = ''; chhOpen(); }
   });
   box.addEventListener('change', (e) => { const inp = e.target; if (inp && inp.hasAttribute && inp.hasAttribute('data-upload')) chUpload(inp, c); });
 }

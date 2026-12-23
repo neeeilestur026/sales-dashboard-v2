@@ -71,7 +71,7 @@
     admin: [['Sell'], ['Buy'], ['Stock']],   // A432 — the regrouped menus (review 4.5); the tab keeps the word people know
     accounting: [['Collect'], ['Buy', 'Pay'], ['Books']],
     management: [['Approvals'], ['Sell'], ['Collect', 'Money']],
-    director: [['Quotes'], ['Payables'], ['Team']],
+    director: [['Sales'], ['Money'], ['Team']],   // A445
     leadgen: [['Report'], ['Quotes']],
     hr: [['People'], ['Work']],
     marketing: [['Report']]
@@ -370,7 +370,7 @@
     return true;
   }
   function buildFab() {
-    var acts = actionsFor(role, pages);
+    var acts = actionsFor(role, findable);   // A445 — the director's Collect left the menu and stays under +
     if (!acts.length) return;
     var one = acts.length === 1 ? acts[0] : null;
     fab = document.createElement(one ? 'a' : 'button');

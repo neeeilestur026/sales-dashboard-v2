@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const s = typeof requireTeamReportsAccess === 'function' ? requireTeamReportsAccess() : null;
   if (!s) return;
   if (typeof renderNavbar === 'function') renderNavbar('team-daily-reports');
+  if (String(s.role).toLowerCase() === 'director') { document.title = 'Daily reports'; const h1 = document.querySelector('.tdr-titles h1'); if (h1) h1.textContent = 'Daily reports'; }   // A445 — his menu's name for it
   TDR.me = s;
   TDR.today = TDR.day = flowToday();
   const ready = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(185).catch(() => false) : false;

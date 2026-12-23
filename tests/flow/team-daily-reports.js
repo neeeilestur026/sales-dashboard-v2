@@ -248,7 +248,7 @@ async function card(role, version, hhmm, failRead) {
   sec('6 · the navbars');
   const AUTH = read('js/auth.js'), NAV = read('js/ledger-nav.js');
   ok('the classic navbar: management\'s "New Daily Reports" right after its Daily Reports', /Daily Reports\s*<\/a>\s*<a href="team-daily-reports\.html" class="\$\{activePage === 'team-daily-reports' \? 'active' : ''\}">/.test(AUTH));
-  ok('  the director\'s in the Team menu, which lights up for it', />Daily Reports<\/a>\s*<a href="team-daily-reports\.html"[^>]*>New Daily Reports<\/a>/.test(AUTH) && /dirTeamActive = \['all-daily-reports', 'team-daily-reports',/.test(AUTH));
+  ok('  the director\'s in the Team menu, as his Daily reports (A445)', /grp\('Team'[^\n]*\[\['team-daily-reports', 'Daily reports'\]/.test(AUTH));
   const navFor = (role) => { const c = {}; vm.createContext(c); vm.runInContext(NAV + ';this.__l = LEDGER_NAV;', c); return JSON.stringify(c.__l[role] || []); };
   eq('the Apple sidebar links it for management, the director and (A397) HR, and nobody else', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(r => /team-daily-reports\.html/.test(navFor(r))),
      ['director', 'hr']);
@@ -256,7 +256,7 @@ async function card(role, version, hhmm, failRead) {
   const TABS = read('js/hx-tabs.js');
   ok('  management: a tab of its Daily reports, beside the old ones', /\['all-daily-reports\.html', 'Daily reports'\]/.test(NAV.slice(NAV.indexOf('  management: ['))) &&
      /\['all-daily-reports\.html', 'All daily reports', \[[^\]]*'management'[^\]]*\]\],\s*\['team-daily-reports\.html', 'New daily reports', \['management'\]\]/.test(TABS));
-  ok('  the director\'s menu still has both, side by side', /\['all-daily-reports\.html', 'Daily reports'\], \['team-daily-reports\.html', 'New daily reports'\]/.test(NAV));
+  ok('  the director\'s menu has the new ones as Daily reports; the search finds the old (A445)', /\['Team', 'users', \[\['team-daily-reports\.html', 'Daily reports'\]/.test(NAV) && /\['all-daily-reports\.html', 'Old daily reports'\]/.test(NAV));
 
   sec('7 · the site rules');
   const SRC = read('js/team-daily-reports.js') + read('js/team-daily-reports-model.js') + read('js/team-daily-reports-card.js');

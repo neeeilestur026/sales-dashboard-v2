@@ -72,7 +72,7 @@ ROLES.forEach(role => {
   ok('the admin\'s Process Flow menu lights up on the page', /nav-dropdown-btn active[\s\S]{0,400}Process Flow/.test(a.html()));
   const d = authCtx('director');
   d.c.renderNavbar('website-requests');
-  ok('the director\'s Quotations menu lights up on the page', /nav-dropdown-btn active[\s\S]{0,400}Quotations/.test(d.html()));
+  ok('the director\'s Sales menu lights up on the page', /nav-dropdown-btn active[\s\S]{0,400}Sales/.test(d.html()));
   const verb = vm.runInContext("(LEDGER_VERBS.find(v => v[0].test('3 website requests to answer')) || [])[1]", a.c);
   eq('the Ledger verb for the line', verb, 'Answer');
   const PRJ = read('js/flow-pricing-request.js');

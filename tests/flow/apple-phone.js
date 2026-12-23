@@ -70,7 +70,7 @@ sec('1 · the tabs reach every page');
   ok('the shell exposes its decisions (hxPhone)', !!P && typeof P.tabsFor === 'function' && typeof P.restFor === 'function' && typeof P.actionsFor === 'function');
   eq('roles with a tab bar', Object.keys(P.TABS).sort(), ROLES.slice().sort());
   const want = { sales: 'Home|Quotes|Clients|Report', admin: 'Home|Sell|Buy|Stock', accounting: 'Home|Collect|Pay|Books', management: 'Home|Approvals|Sell|Money',
-    director: 'Home|Quotes|Payables|Team', leadgen: 'Home|Report|Quotes', hr: 'Home|People|Work', marketing: 'Home|Report' };   // Neil's sets, 27 Oct (management: Money)
+    director: 'Home|Sales|Money|Team', leadgen: 'Home|Report|Quotes', hr: 'Home|People|Work', marketing: 'Home|Report' };   // Neil's sets, 27 Oct (management: Money)
   ROLES.forEach(r => {
     const tabs = P.tabsFor(r);
     eq(r + ': the bar reads', tabs.map(t => t.label).join('|'), want[r]);
@@ -91,7 +91,7 @@ sec('1 · the tabs reach every page');
 sec('2 · the + button');
 {
   ROLES.forEach(r => {
-    const acts = P.actionsFor(r, navCtx.ledgerPages(r));
+    const acts = P.actionsFor(r, navCtx.ledgerPages(r).concat(navCtx.ledgerMore(r)));   // A445 — the director's Collect is under + and in the search
     ok(r + ': ' + acts.length + ' create action(s), every one on a page the role has', acts.length >= 1 && acts.length === P.CREATE[r].length, P.CREATE[r].map(a => a[0]));
     ok(r + ': each action is labelled and has an icon the nav draws', acts.every(a => a[1] && !!navCtx.LEDGER_ICONS[a[2]]), acts.map(a => a[2]));
   });
