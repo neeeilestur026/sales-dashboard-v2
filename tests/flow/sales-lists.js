@@ -250,9 +250,9 @@ async function prPage(session, settings) {
        ['director-client-book.html', 'director-client-book.html', 'flow-clients.html', 'flow-clients.html', 'flow-clients.html', 'index.html', 'index.html']);
   }
   ok('"Needs you" counts no archived request, and only requests with priced lines left as ready', /filter\(p => !p\.archived && p\.status === 'For Mgmt Pricing'\)/.test(AUTH) &&
-     /filter\(p => !p\.archived\);   \/\/ A385/.test(AUTH) && /flowPrRemaining\(p\)\.ready\.length/.test(AUTH));
-  ok('the PR tracker, the admin home and the admin report hide them too', /filter\(p => !p\.archived\)/.test(read('js/purchase-request-tracker.js')) &&
-     (read('js/admin.js').match(/!p\.archived/g) || []).length === 2 && /got\.prs\.filter\(p => !p\.archived\)/.test(read('js/team-report.js')));
+     /flowPriceQueue\(/.test(AUTH) && /filter\(p => p && !p\.archived\)/.test(read('js/flow-api.js')) && /flowPrRemaining\(p\)\.ready\.length/.test(AUTH));
+  ok('the PR tracker, the admin home (by the same rule as the bell) and the admin report hide them too', /filter\(p => !p\.archived\)/.test(read('js/purchase-request-tracker.js')) &&
+     /flowPriceQueue\(got\[0\]\)/.test(read('js/admin-day-model.js')) && /got\.prs\.filter\(p => !p\.archived\)/.test(read('js/team-report.js')));
 
   sec('7 · the site rules');
   const NEW = read('js/sales-lists-model.js') + read('js/sales-lists.js'), CSS = read('css/sales-lists.css');

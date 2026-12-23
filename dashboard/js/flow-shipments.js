@@ -31,6 +31,9 @@ document.addEventListener('DOMContentLoaded', () => {
   flowSetViewerOnly(shViewer);
   renderNavbar('flow-shipments');
   if (typeof renderFlowNav === 'function') renderFlowNav('flow-shipments.html');
+  if (shSession.role === 'admin') { const o = document.getElementById('shOlder'); if (o) o.hidden = false; }   // A449 — the older list was on admin's home
+  const q = typeof hxUrlFlag === 'function' ? hxUrlFlag('q') : '';   // A449 — a shipment opened from admin's Home
+  if (q) document.getElementById('shSearch').value = q.slice(0, 60);
   document.getElementById('shSearch').addEventListener('input', () => { if (typeof hxPageReset === 'function') hxPageReset('shipments'); renderShipments(); });
   document.getElementById('shStatus').addEventListener('change', () => { if (typeof hxPageReset === 'function') hxPageReset('shipments'); renderShipments(); });
   loadShipments();

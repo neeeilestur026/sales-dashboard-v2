@@ -104,7 +104,7 @@ function hxClearCaches() {
 /* ── A447 — the last copy of a slow page ─────────────────────────────────────────────────────────
    Drawn at once while the page reads again, always with the time it was read. Kept per person on this computer, for at
    most a week, and gone at sign-out. It is only something to look at: every save and approval still reads first. */
-const HX_COPIES = ['hx_dd1:', 'hx_sp1:', 'hx_ch1:', 'hx_chs1:'];
+const HX_COPIES = ['hx_dd1:', 'hx_ad1:', 'hx_sp1:', 'hx_ch1:', 'hx_chs1:'];
 function hxCopyRead(key) {
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); return c && c.at && Date.now() - c.at < 7 * 86400000 && Date.now() >= c.at - 60000 ? c : null; } catch (e) { return null; }
 }

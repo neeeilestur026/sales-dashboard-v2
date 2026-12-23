@@ -29,7 +29,7 @@
     if (!s || !s.role || typeof apiGetMySalaryNotices !== 'function') return;
     var page = location.pathname.split('/').pop() || 'index.html';
     if (page !== (HOMES[s.role] || 'dashboard.html')) return;
-    var h = HOST[page === 'director-home.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'], col = document.querySelector(h[0]);
+    var h = HOST[page === 'director-home.html' || page === 'admin.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : 'hx'], col = document.querySelector(h[0]);
     if (!col || document.getElementById('hxSalary')) return;
     var sec = document.createElement('section');
     sec.id = 'hxSalary'; sec.className = h[2] + ' dtrc'; sec.setAttribute('aria-labelledby', 'snCardH'); sec.hidden = true;

@@ -53,6 +53,7 @@
       if (mark && r.items && r.items.length) {
         say(r.items.slice().reverse());   // oldest first, so the newest ends up at the bottom of the stack
         if (typeof flowRefreshActions === 'function') flowRefreshActions('flowActionCenter');
+        if (typeof adReload === 'function') adReload();   // A449 — admin's Home draws its own Needs you
       }
       since = r.serverNow || since;
       if (since) writeMark(since);

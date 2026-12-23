@@ -327,10 +327,10 @@ const incRow = (period, amt, cat, extra) => Object.assign({ incentiveId: 'INC-' 
   ok('hidden, quietly, on an old backend', sec.style.display === 'none');
   sec = await card(async () => { throw new Error('network'); });
   ok('hidden on a failed read', sec.style.display === 'none');
-  const AH = fs.readFileSync(D + 'accounting-home.html', 'utf8'), AD = fs.readFileSync(D + 'admin.html', 'utf8');
-  ok('on the admin home, right after "Needs you"', /id="inbox">[\s\S]*?<\/section>\s*<!-- A417[^>]*-->\s*<section class="hx-glass" id="incRecordCard" style="display:none;"><\/section>/.test(AD));
+  const AH = fs.readFileSync(D + 'accounting-home.html', 'utf8'), AM = fs.readFileSync(D + 'js/admin-day-model.js', 'utf8');
+  ok('on the admin home, a kind inside "Needs you" (A449): to record, each to its filled-in form, and a voided one still in Expenses', /title: 'Incentives to record in Expenses'/.test(AM) && /_adUrl\('flow-expenses\.html', 'incentive', _ddS\(r\.incentiveId\)\)/.test(AM) && /title: 'Expenses of voided incentives'/.test(AM));
   ok('on the accounting home, lines inside "Needs you" (A432)', /<section class="hx-glass" id="inbox">[\s\S]*?<div class="fa-list fa-rich fa-extra" id="incRecordCard" data-line="1" style="display:none;"><\/div>[\s\S]*?<\/section>/.test(AH));
-  ok('  both load the script and its sheet', [AH, AD].every(h => /<script src="js\/incentive-record-card\.js"><\/script>/.test(h) && /<link rel="stylesheet" href="css\/incentive-record-card\.css">/.test(h)));
+  ok('  it loads the script and its sheet', /<script src="js\/incentive-record-card\.js"><\/script>/.test(AH) && /<link rel="stylesheet" href="css\/incentive-record-card\.css">/.test(AH));
   sec = await card({ success: true, data: [
     { incentiveId: 'INC-NOVB', period: '2026-11-B', employee: 'Blones, Kimberlyn', amount: 8394.28, category: 'Commission', status: 'Active', expNo: '' },
     { incentiveId: 'INC-UNDO', period: '2026-11-B', employee: 'Lucena, Gerald', amount: 1000, category: 'Referral', status: 'Voided', expNo: 'EXP-0502' }] }, true);

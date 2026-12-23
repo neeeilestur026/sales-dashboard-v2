@@ -1,299 +1,19 @@
-/* ═══════════════════════════════════════════════
-   admin.js — Admin home hub logic
-   ═══════════════════════════════════════════════ */
+/* older-shipments.js — A449 (23 Dec 2026) · the older shipment list (older-shipments.html).
+ *
+ * These are the shipments recorded before the Shipments page existed: separate records, kept in the portal's first
+ * spreadsheet. The list, its edit window, payment, history, timeline and documents were the Shipments tab of admin's home;
+ * they moved here as they were (js/admin.js until A448), with the same ids and the same Code.gs actions. */
 
-
-document.addEventListener('DOMContentLoaded', async () => {
-  const session = requireAdmin();
-  if (!session) return;
-
+document.addEventListener('DOMContentLoaded', () => {
+  if (!requireAdmin()) return;
   clearApiCache();
-
-  // Render navbar and greeting
-  renderNavbar('admin-home');
-  document.getElementById('greeting').innerHTML = getGreeting(session.name);
-
-  // Load recent activity feed from the Process Flow movement log (today)
-  try {
-    const today = flowToday();   // Manila-local (toISOString is UTC → shows yesterday before 8 AM PH)
-    const res = await fetchFlow('getActivityLog', { date: today });
-    const entries = (res && res.data) || [];
-    const feedEl = document.getElementById('activityFeed');
-    const icon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
-    if (!entries.length) {
-      feedEl.innerHTML = '<div class="ad-empty">No flow activity today.</div>';
-    } else {
-      feedEl.innerHTML = entries.slice(0, 20).map(e => {
-        const t = (() => { const d = new Date(e.timestamp); return isNaN(d) ? '' : d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }); })();
-        const who = e.user ? `<strong>${esc(e.user)}</strong> ` : '';
-        return `<div class="feedrow">
-          <span class="fi">${icon}</span>
-          <div class="ft">${who}${esc(e.action)} <strong>${esc(e.module)}</strong>${e.refNo ? ' · ' + esc(e.refNo) : ''}</div>
-          <span class="fw">${t}</span>
-        </div>`;
-      }).join('');
-    }
-  } catch (err) {
-    const feedEl = document.getElementById('activityFeed');
-    if (feedEl) feedEl.innerHTML = '<div class="ad-empty">Could not load activity.</div>';
-  }
-
-  // Load task overview (non-blocking — runs after activity feed)
-  loadTaskOverview();
-
-  // Load inventory snapshot (non-blocking)
-  loadInventorySnapshot();
+  renderNavbar('older-shipments');
+  if (typeof renderFlowNav === 'function') renderFlowNav('flow-shipments.html');
+  _loadSmPanel();
 });
 
-// ---------------------------------------------------------------------------
-// Task Overview
-// ---------------------------------------------------------------------------
-
-// Tab state
-const _taskLoaded = {};
-
-// Process-flow task tabs (Shipments retained from the production subsystem).
-const _TASK_TABS = ['qt','so','po','ap','rc','iv','pr','sm'];
-
-function switchTaskTab(tab) {
-  _TASK_TABS.forEach(t => {
-    const btn   = document.getElementById('tabTask' + t.charAt(0).toUpperCase() + t.slice(1));
-    const panel = document.getElementById('taskPanel' + t.charAt(0).toUpperCase() + t.slice(1));
-    if (btn)   btn.classList.toggle('active', t === tab);
-    if (panel) panel.style.display = t === tab ? '' : 'none';
-  });
-  if (!_taskLoaded[tab]) {
-    _taskLoaded[tab] = true;
-    _loadTaskPanel(tab);
-  }
-}
-
-// Open the shared documents modal for a flow record.
-function _docsBtn(module, ref) {
-  return `<button class="link-btn" onclick='openDocsModal("${module}","${esc(ref)}")'>Docs</button>`;
-}
-function _pdfCell(link) {
-  return link ? `<a href="${esc(link)}" target="_blank" class="link-btn">View</a>` : '<span class="hx-dim">—</span>';
-}
-function _isOpenStatus(s) { return !/(closed|paid|delivered|done|quoted|cancel|complete)/i.test(String(s || '')); }
-
-// Per-tab loaders read the new Process Flow (FlowAPI) backend. Each row gets a
-// Docs button (shared modal) so documents are tracked against the record.
-async function _loadTaskPanel(tab) {
-  if (tab === 'sm') { await _loadSmPanel(); return; }  // Shipments — retained production subsystem
-  const wrapId = { qt: 'qtTableWrap', so: 'soTableWrap', po: 'poTableWrap', ap: 'apTableWrap',
-                   rc: 'rcTableWrap', iv: 'ivTableWrap', pr: 'prTableWrap' }[tab];
-  if (!wrapId) return;
-  const wrap = document.getElementById(wrapId);
-  try {
-    if (tab === 'qt') {
-      const r = await fetchFlow('getQuotations');
-      const rows = ((r && r.data) || []).slice(0, 50);
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No quotations yet.') : _tableHtml(
-        ['Quotation', 'Date', 'Customer', 'Status', 'Total', 'Items', 'PDF', ''],
-        rows.map(q => [
-          `<span class="ref">${esc(q.quotationNo)}</span>`, esc(flowDate(q.date)), esc(q.customer),
-          // A182: the NET value — q.total is the pre-discount line sum, so a discounted quotation read high here.
-          _badge(q.status), `<span class="amt">${flowMoney(flowQuotationNet(q), 'PHP')}</span>${flowQuotationDiscountTag(q)}`, String((q.items || []).length),
-          _pdfCell(q.pdfLink), _docsBtn('Quotation', q.quotationNo),
-        ]));
-    } else if (tab === 'so') {
-      const r = await fetchFlow('getSalesOrders');
-      const rows = ((r && r.data) || []).slice(0, 50);
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No sales orders yet.') : _tableHtml(
-        ['SO No', 'Quotation', 'Date', 'Customer', 'Status', 'Total', 'Items', ''],
-        rows.map(s => [
-          `<span class="ref">${esc(s.soNo)}</span>`, esc(s.quotationNo), esc(flowDate(s.date)), esc(s.customer),
-          _badge(s.status), `<span class="amt">${flowMoney(s.total, 'PHP')}</span>`, String((s.items || []).length),
-          _docsBtn('Sales Order', s.soNo),
-        ]));
-    } else if (tab === 'po') {
-      const r = await fetchFlow('getPurchaseOrders');
-      const rows = ((r && r.data) || []).slice(0, 50);
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No purchase orders yet.') : _tableHtml(
-        ['PO No', 'SO', 'Date', 'Supplier', 'Cur', 'Total (FC)', 'Status', 'PDF', ''],
-        rows.map(p => [
-          `<span class="ref">${esc(p.poNo)}</span>`, esc(p.soNo), esc(flowDate(p.date)), esc(p.supplier),
-          esc(p.currency), `<span class="amt">${flowMoney(p.total, p.currency)}</span>`, _badge(p.status),
-          _pdfCell(p.pdfLink), _docsBtn('Purchase Order', p.poNo),
-        ]));
-    } else if (tab === 'ap') {
-      const r = await fetchFlow('getAPAging');
-      const rows = ((r && r.data) || []).slice(0, 50);
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No payables yet.') : _tableHtml(
-        ['AP No', 'PO', 'Supplier', 'Amount (PHP)', 'Paid', 'Outstanding', 'Status', 'Due', ''],
-        rows.map(a => {
-          const out = (flowNum(a.amountPHP) - flowNum(a.paidPHP));
-          return [
-            `<span class="ref">${esc(a.apNo)}</span>`, esc(a.poNo), esc(a.supplier),
-            `<span class="amt">${flowMoney(a.amountPHP, 'PHP')}</span>`,
-            `<span class="amt">${flowMoney(a.paidPHP, 'PHP')}</span>`,
-            `<span class="amt">${flowMoney(out, 'PHP')}</span>`, _badge(a.status), esc(flowDate(a.dueDate)),
-            _docsBtn('AP Aging', a.apNo),
-          ];
-        }));
-    } else if (tab === 'rc') {
-      const r = await fetchFlow('getReceiving');
-      const rows = ((r && r.data) || []).slice(0, 50);
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No receiving records yet.') : _tableHtml(
-        ['MR No', 'PO', 'Date', 'Supplier', 'Shipping (PHP)', 'Items', ''],
-        rows.map(m => [
-          `<span class="ref">${esc(m.mrNo)}</span>`, esc(m.poNo), esc(flowDate(m.date)), esc(m.supplier),
-          `<span class="amt">${flowMoney(m.totalShipping, 'PHP')}</span>`, String((m.items || []).length),
-          _docsBtn('Receiving', m.mrNo),
-        ]));
-    } else if (tab === 'iv') {
-      const r = await fetchFlow('getInvoices');
-      const rows = ((r && r.data) || []).slice(0, 50);
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No invoices yet.') : _tableHtml(
-        ['INV No', 'SO', 'Date', 'Customer', 'Sales', 'COGS', 'Gross Profit', ''],
-        rows.map(v => [
-          `<span class="ref">${esc(v.invNo)}</span>`, esc(v.soNo), esc(flowDate(v.date)), esc(v.customer),
-          `<span class="amt">${flowMoney(v.totalSales, 'PHP')}</span>`,
-          `<span class="amt">${flowMoney(v.totalCOGS, 'PHP')}</span>`,
-          `<span class="amt">${flowMoney(flowNum(v.totalSales) - flowNum(v.totalCOGS), 'PHP')}</span>`,
-          _docsBtn('Invoice', v.invNo),
-        ]));
-    } else if (tab === 'pr') {
-      // A191: noStore — admin renders six safe columns from this, but the payload also carries
-      // commission %, margin % and the cost breakdown, which must not linger in their storage.
-      const r = await fetchFlow('getPricingRequests', {}, { noStore: true });
-      const rows = ((r && r.data) || []).filter(p => !p.archived).slice(0, 50);   // A385 — archived requests are out of the queues
-      wrap.innerHTML = rows.length === 0 ? _emptyMsg('No purchase requests yet.') : _tableHtml(
-        ['PR No', 'Date', 'Requested By', 'Customer', 'Status', 'Items', ''],
-        rows.map(p => [
-          `<span class="ref">${esc(p.prNo)}</span>`, esc(flowDate(p.date)), esc(p.requestedBy), esc(p.customer),
-          _badge(p.status), String((p.items || []).length), _docsBtn('Pricing Request', p.prNo),
-        ]));
-    }
-  } catch (err) {
-    if (wrap) wrap.innerHTML = _emptyMsg('Failed to load data: ' + esc(err && err.message || err));
-  }
-}
-
-function _setText(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; }
-
-async function loadTaskOverview() {
-  // 4 comp KPI cards + per-tab count badges, computed from the Process Flow backend.
-  try {
-    const [qt, so, po, ap, rc, iv, pr] = await Promise.allSettled([
-      fetchFlow('getQuotations'), fetchFlow('getSalesOrders'), fetchFlow('getPurchaseOrders'),
-      fetchFlow('getAPAging'), fetchFlow('getReceiving'), fetchFlow('getInvoices'),
-      fetchFlow('getPricingRequests', {}, { noStore: true }),   // A191 — counted only, never cached
-    ]);
-    const data = (r) => (r.status === 'fulfilled' && r.value && r.value.data) ? r.value.data : [];
-    const qRows = data(qt), sRows = data(so), pRows = data(po), aRows = data(ap),
-          rRows = data(rc), vRows = data(iv), prRows = data(pr).filter(p => !p.archived);   // A385
-
-    // Tab count badges (.ct)
-    _setText('tcQt', qRows.length);
-    _setText('tcSo', sRows.length);
-    _setText('tcPo', pRows.length);
-    _setText('tcAp', aRows.filter(a => (a.status || '').toLowerCase() !== 'paid').length);
-    _setText('tcRc', rRows.length);
-    _setText('tcIv', vRows.length);
-    _setText('tcPr', prRows.length);
-
-    // 4 KPI cards — this-month volume + pending approvals
-    const ym = String(flowToday()).slice(0, 7);
-    const inMonth = (d) => String(flowDate(d) || '').slice(0, 7) === ym;
-    _setText('kpiQt', qRows.filter(q => inMonth(q.date)).length);
-    _setText('kpiPr', prRows.filter(p => inMonth(p.date)).length);
-    _setText('kpiPo', pRows.filter(p => inMonth(p.date)).length);
-    _setText('kpiPoOpen', pRows.filter(p => _isOpenStatus(p.status)).length);
-    const pendingQ  = qRows.filter(q => String(q.status) === 'Pending Admin').length;
-    const pendingPr = prRows.filter(p => ['Requested', 'Sourcing'].includes(String(p.status))).length;
-  } catch (err) {
-    console.error('loadTaskOverview (flow) stats error:', err);
-  }
-
-  // Load the default (first) tab — Quotations
-  _taskLoaded['qt'] = true;
-  _loadTaskPanel('qt');
-
-  // Shipments tab count (production subsystem, retained) — non-blocking
-  apiGetShipments().then(r => {
-    if (r && r.success && r.data) _setText('tcSm', r.data.length);
-  }).catch(() => {});
-}
-
-// ── Helpers ──────────────────────────────────────────────
-
 function esc(s) { return hxEsc(s); }
-
-function fmtPHP(val) {
-  const n = parseFloat(val);
-  if (isNaN(n)) return '—';
-  return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function _badge(status) {
-  const s = String(status || '').toLowerCase().trim();
-  let cls = 'sbadge-default';
-  if (s.includes('pending') || s.includes('open') || s.includes('unpaid') || s.includes('requested')) cls = 'sbadge-pending';
-  else if (s.includes('partial') || s.includes('sourcing') || s.includes('await') || s.includes('mgmt') || s.includes('verif')) cls = 'sbadge-awaiting';
-  else if (s.includes('approv') || s.includes('quoted') || s.includes('returned')) cls = 'sbadge-approved';
-  else if (s.includes('reject') || s.includes('cancel')) cls = 'sbadge-rejected';
-  else if (s.includes('sent'))   cls = 'sbadge-sent';
-  else if (s.includes('paid') || s.includes('closed') || s.includes('issued') || s.includes('received')) cls = 'sbadge-paid';
-  else if (s.includes('deliver')) cls = 'sbadge-delivered';
-  return `<span class="sbadge ${cls}">${esc(status)}</span>`;
-}
-
-function _tableHtml(headers, rows) {
-  const ths = headers.map(h => `<th>${h}</th>`).join('');
-  const trs = rows.map(cols => `<tr>${cols.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
-  return `<table class="task-tbl"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
-}
-
-function _emptyMsg(msg) {
-  return `<div class="ad-empty">${msg}</div>`;
-}
-
-// ---------------------------------------------------------------------------
-// Inventory Snapshot
-// ---------------------------------------------------------------------------
-
-async function loadInventorySnapshot() {
-  const wrap = document.getElementById('invSnapshotWrap');
-  try {
-    // Inventory + POs: flag items that already have a purchase order ("ordered already").
-    const [r, po] = await Promise.all([
-      fetchFlow('getInventory'),
-      fetchFlow('getPurchaseOrders').catch(() => ({ data: [] }))
-    ]);
-    const everything = (r && r.data) || [];
-    // The home snapshot shows REAL inventory only (Type 'Stock' — migrated stocks / received /
-    // PO-processed items); quotation Catalog items live on the Inventory page's own section.
-    const all = flowStockItems(everything);
-    const typed = all.length !== everything.length || everything.some(it => it.type === 'Stock' || it.type === 'Catalog');
-    const orderedSet = new Set();
-    ((po && po.data) || []).forEach(p => (p.items || []).forEach(it => {
-      if (it && it.itemNo != null && String(it.itemNo).trim() !== '') orderedSet.add(String(it.itemNo).toLowerCase());
-    }));
-    const isOrdered = it => orderedSet.has(String(it.itemNo).toLowerCase());
-    if (all.length === 0) {
-      wrap.innerHTML = _emptyMsg('No stock items found.');
-      return;
-    }
-    const orderedN = all.filter(isOrdered).length;
-    const rows = all.slice(0, 30);
-    wrap.innerHTML =
-      `<div class="ad-inv-meta">${typed ? `${all.length} stock item(s) · ${everything.length - all.length} catalog hidden` : `${orderedN} ordered · ${all.length - orderedN} not ordered`}</div>` +
-      _tableHtml(
-        ['Item No', 'Description', 'Balance', 'Landed/Unit', 'Ordered?'],
-        rows.map(item => [
-          `<span class="ref">${esc(item.itemNo || '—')}</span>`,
-          esc(item.description || '—'),
-          `<span class="amt">${flowNum(item.balance).toLocaleString()}</span>`,
-          `<span class="amt">${flowMoney(item.landedCost, item.currency)}</span>`,
-          isOrdered(item) ? '<span class="hx-pos">PO</span>' : '<span class="hx-dim">—</span>',
-        ])
-      );
-  } catch (err) {
-    if (wrap) wrap.innerHTML = _emptyMsg('Failed to load inventory.');
-  }
-}
+function _emptyMsg(msg) { return `<div class="os-empty">${msg}</div>`; }
 
 // ---------------------------------------------------------------------------
 // Shipment Monitoring
@@ -304,22 +24,25 @@ let _smAllRows = [];
 async function _loadSmPanel() {
   const wrap = document.getElementById('smTableWrap');
   if (!wrap) return;
-  wrap.innerHTML = '<div class="ad-loading"><div class="spinner"></div></div>';
+  wrap.innerHTML = '<div class="os-loading"><div class="spinner"></div></div>';
   try {
     const r = await apiGetShipments();
-    _smAllRows = (r.success && r.data) ? r.data : [];
-    _renderSmTable(_smAllRows);
+    if (!r || !r.success) throw new Error((r && r.message) || 'No answer');
+    _smAllRows = r.data || [];
+    smDraw();
   } catch (err) {
-    wrap.innerHTML = _emptyMsg('Failed to load shipments.');
+    wrap.innerHTML = _emptyMsg('The older shipments could not be read just now. <button type="button" class="link-btn" onclick="_loadSmPanel()">Try again</button>');
   }
 }
 
 function applySmFilter() {
+  hxPageReset('oldshipments');   // another status starts at its first page
+  smDraw();
+}
+/** The rows of the chosen status, 25 a page (the pager calls this too). On Home the list stopped at 50. */
+function smDraw() {
   const status = (document.getElementById('smStatusFilter') || {}).value || '';
-  const filtered = status
-    ? _smAllRows.filter(s => (s.status || '') === status)
-    : _smAllRows;
-  _renderSmTable(filtered);
+  _renderSmTable(status ? _smAllRows.filter(s => (s.status || '') === status) : _smAllRows);
 }
 
 function _smBadge(status) { return hxSmBadge(status); }
@@ -356,29 +79,29 @@ function _renderSmTable(rows) {
   const wrap = document.getElementById('smTableWrap');
   if (!wrap) return;
   if (!rows.length) {
-    wrap.innerHTML = _emptyMsg('No shipments found.');
+    wrap.innerHTML = _emptyMsg(_smAllRows.length ? 'No older shipment has this status.' : 'There are no older shipments.');
     return;
   }
-  const slice = rows.slice(0, 50);
-  const ths = ['Shipment ID','PO #','Client','Mode','ETD','ETA','Status','Stages','Actions'].map(h => `<th>${h}</th>`).join('');
+  const pg = hxPage('oldshipments', rows, 'smDraw'), slice = pg.rows;
+  const ths = ['Shipment ID','PO #','Client','Mode','ETD','ETA','Status','Stages'].map(h => `<th>${h}</th>`).join('') + '<th class="hx-w-act">Actions</th>';
   const trs = slice.map(s => {
     const idx = _smAllRows.indexOf(s);
     return `<tr>
       <td><span class="ref">${esc(s.shipmentId || '—')}</span></td>
-      <td><span class="ref">${esc(s.poNo || '—')}</span></td>
+      <td data-h="PO"><span class="ref">${esc(s.poNo || '—')}</span></td>
       <td>${esc(s.client || '—')}</td>
       <td>${s.mode ? `<span class="sbadge sbadge-default">${esc(s.mode)}</span>` : '<span class="hx-dim">—</span>'}</td>
-      <td>${esc(s.etd || '—')}</td>
-      <td>${esc(s.eta || '—')}</td>
+      <td data-h="ETD">${esc(s.etd || '—')}</td>
+      <td data-h="ETA">${esc(s.eta || '—')}</td>
       <td>${_smBadge(s.status || 'Pending')}</td>
       <td>${_smStageDots(s)}</td>
-      <td><span class="sm-act">
+      <td class="hx-w-act"><span class="sm-act">
         <button type="button" onclick="openSmTimeline(${JSON.stringify(idx)})">Timeline</button>
         <button type="button" onclick="openSmModal(${JSON.stringify(idx)})">Edit</button>
       </span></td>
     </tr>`;
   }).join('');
-  wrap.innerHTML = `<table class="task-tbl"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+  wrap.innerHTML = `<table class="task-tbl hx-wide"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>${pg.pager}`;
 }
 
 function _smDateVal(str) {
@@ -562,10 +285,7 @@ async function saveSmEdit() {
       msg.textContent = 'Saved!';
       setTimeout(() => {
         closeSmModal();
-        // Refresh the shipment panel
-        _taskLoaded['sm'] = false;
-        _smAllRows = [];
-        _loadSmPanel();
+        _loadSmPanel();   // the list as it is now
       }, 700);
     } else {
       msg.style.color = 'var(--hx-red)';
@@ -1158,6 +878,11 @@ let _smHistoryShipId  = null;
 const _SM_HIST_PAGE_SIZE = 50;
 
 function _smModalSwitchTab(tab) {
+  /* Shipment and Payment share the details panel, one block each */
+  const pay = tab === 'payment', show = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
+  if (tab !== 'history') { show('smShipmentBlock', !pay); show('smPaymentBlock', pay); }
+  const btnP = document.getElementById('smEditTabBtnPayment');
+  if (btnP) btnP.classList.toggle('active', pay);
   _smEditTab = tab;
   const details = document.getElementById('smEditTabDetails');
   const history = document.getElementById('smEditTabHistory');
@@ -1179,7 +904,7 @@ function _smModalSwitchTab(tab) {
     history.style.display = 'none';
     details.style.display = 'block';
     btnH.classList.remove('active');
-    btnD.classList.add('active');
+    btnD.classList.toggle('active', !pay);
   }
 }
 

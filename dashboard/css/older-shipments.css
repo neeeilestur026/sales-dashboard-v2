@@ -1,0 +1,7 @@
+/* older-shipments.css — A449 · what older-shipments.html adds to css/shipments.css (the table, the three dialogs). */
+body.os .os-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font: 500 12.5px/1.3 var(--hx-text); color: var(--hx-ink-2); }
+body.os .os-tools select { min-height: 36px; padding: 5px 10px; border: 1px solid var(--hx-hair); border-radius: 9px; background: var(--hx-card); color: var(--hx-ink); font: 500 13px/1.3 var(--hx-text); }
+body.os .os-loading { padding: 2rem; text-align: center; }
+body.os .os-loading .spinner { margin: 0 auto; }
+body.os .os-empty { padding: 1.75rem; text-align: center; color: var(--hx-ink-3); font: 400 13px/1.5 var(--hx-text); }
+@media (max-width: 768px) { body.os .os-tools select { flex: 1; min-height: 44px; font-size: 16px; } }

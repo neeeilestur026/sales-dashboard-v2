@@ -488,6 +488,62 @@ function flowStockItems(items) {
   const typed = a.some(i => i && (i.type === 'Stock' || i.type === 'Catalog'));
   return typed ? a.filter(i => i && i.type === 'Stock') : a;
 }
+/** A449 — what is short: low is 1 to 9 left, out is none left. Real stock only (flowStockItems), one rule for the bell,
+ *  admin's Home and the Inventory page. */
+function flowStockShort(items) {
+  const s = flowStockItems(items), of = (f) => s.filter(i => f(flowNum(i && i.balance)));
+  return { low: of(b => b > 0 && b < 10), out: of(b => b <= 0) };
+}
+
+/* ── A449 — who has to do what next, one rule each. The bell (auth.js flowComputeActions) counts these lists and admin's
+   Home (js/admin-day-model.js) shows them, so the two never say different numbers. Pure: the rows come in, rows go out. */
+
+/** Can someone still act on a record with this status? A delivered, closed or cancelled one has nothing left to do (A171). */
+function flowActionable(status) { return !/deliver|closed|complete|cancel|void|paid|quoted|rejected/i.test(String(status || '')); }
+/** More than `days` old. A record nobody touched for months is history, not a task (A171). */
+function flowStale(d, days, today) {
+  if (!d) return false;
+  const then = new Date(flowDate(d)), now = new Date(today || flowToday());
+  return !isNaN(then) && !isNaN(now) && (now - then) / 86400000 > days;
+}
+/** Past due only when a due date is set and is before today. */
+function flowPastDue(d, today) { const s = d ? flowDate(d) : ''; return !!s && s < (today || flowToday()); }
+/** Receivables or payables that are open and past due. */
+function flowLateRows(rows, today) { return (rows || []).filter(a => String((a && a.status) || '').toLowerCase() !== 'paid' && flowPastDue(a.dueDate, today)); }
+
+/** Where the orders wait: no purchase order yet (up to 60 days old), bought but not received (120), received but not invoiced
+ *  (120). o.admin, who raises them: an order already received or invoiced was filled from stock and needs none, and one whose
+ *  only purchase order was rejected still does. */
+function flowOrderSteps(sos, pos, recs, invs, today, o) {
+  const admin = !!(o && o.admin);
+  const hasPO = {}, received = {}, rcSO = {}, invSO = {};
+  (pos || []).forEach(p => { if (p.soNo && !(admin && p.status === 'Rejected')) hasPO[String(p.soNo)] = true; });
+  (recs || []).forEach(m => { if (m.poNo) received[String(m.poNo)] = true; if (m.soNo) rcSO[String(m.soNo)] = true; });
+  (invs || []).forEach(v => { if (v.soNo) invSO[String(v.soNo)] = true; });
+  return {
+    noPO: (sos || []).filter(s => !hasPO[String(s.soNo)] && flowActionable(s.status) && !flowStale(s.date, 60, today) && !(admin && (rcSO[String(s.soNo)] || invSO[String(s.soNo)]))),
+    notReceived: (pos || []).filter(p => (p.status === 'Approved' || p.status === 'Sent') && !received[String(p.poNo)] && !flowStale(p.date, 120, today)),
+    notInvoiced: (sos || []).filter(s => rcSO[String(s.soNo)] && !invSO[String(s.soNo)] && !flowStale(s.date, 120, today)),
+    received
+  };
+}
+
+/** Admin's part of the pricing requests: to source, priced and to check, checked and to quote. An archived one is nobody's work. */
+function flowPriceQueue(prs) {
+  const live = (prs || []).filter(p => p && !p.archived), of = (...st) => live.filter(p => st.indexOf(p.status) >= 0);
+  return { source: of('Requested', 'Sourcing'), check: of('Mgmt Priced'), quote: of('Returned to Sales', 'Partly Quoted') };
+}
+
+/** The payment requests waiting on a role: to approve at its step, and approved ones it releases itself (flowPayOwns). */
+function flowPaymentQueue(prs, role) {
+  const mine = {
+    admin: p => p.status === 'Pending Admin' || p.status === 'Pending Accounting',
+    management: p => p.status === 'Pending Management' || (p.status === 'Pending Final' && !p.mgmtApprovedBy),
+    director: p => p.status === 'Pending Director' || (p.status === 'Pending Final' && !p.dirApprovedBy)
+  }[role] || (() => false);
+  return { approve: (prs || []).filter(mine), pay: (prs || []).filter(p => p.status === 'Approved' && flowPayOwns(p.paymentMethod, role)) };
+}
+
 /** A421 — the currency a payment request's Amount is really in. A222 raises a foreign request in the supplier's
  *  currency, but older ones (live: PRF-2026-93 EUR, -94 USD, -113 AED) hold the PESO figure under the foreign code:
  *  their peso estimate equals the amount exactly, which no real exchange rate gives. Those read as pesos. */

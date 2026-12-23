@@ -38,6 +38,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   flowKeepFresh(loadPOs);                                  // A428 — read again on coming back after a minute
   poSupLoad();                                             // A428 — the supplier names to pick from
   hxDeepLink(() => flowOpenNew('supplier'));   // A378 — the phone app's + button
+  if (poCanCreate) flowOrderLink(poPickForOrder);   // A449 — "Raise PO" on admin's Home (?so=)
 });
 
 // Most recent sales order first (by date, then SO number).
@@ -152,6 +153,16 @@ function poPurposeSync() {
 function poPurposeValue() {
   const sel = (document.getElementById('poPurpose') || {}).value || '';
   return sel === 'other' ? ((document.getElementById('poPurposeOther') || {}).value || '').trim() : sel;
+}
+
+/** A449 — a purchase order for one sales order: the form opens with that order loaded. Says why when it cannot. */
+function poPickForOrder(soNo) {
+  const sel = document.getElementById('loadSO');
+  if (!poSOs.some(x => String(x.soNo) === soNo)) return 'Sales order ' + soNo + ' is not in the list here.';
+  flowOpenNew('supplier');
+  sel.value = soNo;
+  loadFromSO();
+  return '';
 }
 
 function loadFromSO() {

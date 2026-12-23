@@ -18,7 +18,7 @@
   /* where the card goes on each home: [the column, the top bar it follows, the host's own card class] */
   var HOST = { hx: ['.hx-col', '.hx-mast', 'hx-glass'], dh: ['.dh-col', '.dh-mast', 'dh-glass'], lg: ['.lg-main', '.lg-top', 'bb-solo'], sc: ['.sc-main', '.sc-top', 'bb-solo'] };
   var OFF_KEY = 'hx_bb_off', OFF_MS = 600000, MAX = 3;
-  function hostFor(page) { return page === 'director-home.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : page === 'scan.html' ? 'sc' : 'hx'; }
+  function hostFor(page) { return page === 'director-home.html' || page === 'admin.html' ? 'dh' : page === 'leadgen-home.html' ? 'lg' : page === 'scan.html' ? 'sc' : 'hx'; }
   function esc(s) { return typeof hxEsc === 'function' ? hxEsc(s) : typeof flowEsc === 'function' ? flowEsc(s) : String(s == null ? '' : s); }
   function dayLabel(iso) {
     var d = new Date(String(iso || ''));
@@ -108,7 +108,7 @@
     /* A432 — 4.2: on the accounting home the board comes after "Needs you" and the key numbers, and with nothing new it
        is one thin line (the other homes follow once Neil has seen this one). */
     var thin = page === 'accounting-home.html';
-    var own = page === 'director-home.html';   // A444 — his approvals come first, and with nothing new the board is not on his home
+    var own = hostFor(page) === 'dh';   // A444, A449 — what waits on the director or admin comes first, and with nothing new the board is not on their home
     var h = HOST[hostFor(page)], col = document.querySelector(h[0]), after = col && col.querySelector(thin ? '#keyNums' : own ? '#inbox' : h[1]);
     if (!col || document.getElementById('hxBoard')) return;
     var sec = document.createElement('section');
