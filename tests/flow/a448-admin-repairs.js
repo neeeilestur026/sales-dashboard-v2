@@ -50,8 +50,8 @@ const APPLE = read('css/apple.css');
 {
   const HOST = { 'js/flow-pricing-request.js': 'flow-table hx-wide', 'js/flow-inventory.js': 'flow-table inv-table hx-wide', 'js/flow-suppliers.js': 'flow-table hx-wide sup-table', 'js/admin-users.js': 'usr-table hx-wide', 'js/admin-targets-inline.js': 'targets-table hx-wide', 'js/flow-expenses.js': 'ex-table hx-wide' };
   Object.keys(HOST).forEach(f => { const s = read(f); ok(f + ': the table takes part and marks its buttons', s.includes('<table class="' + HOST[f] + '"') && /class="[^"]*\bhx-(w|l)-act\b/.test(s)); });
-  ok('admin has the rules the director has, from the same lines', !/\[data-role="director"\] \.hx-l-table/.test(APPLE) && (APPLE.match(/:is\(\[data-role="director"\],\[data-role="admin"\]\) :is\(\.hx-l-table,\.hx-wide\)/g) || []).length >= 30);
-  ok('  no other role is in them', !/\[data-role="(accounting|management|sales|hr|leadgen|marketing)"\]/.test(APPLE));
+  ok('admin has the rules the director has, from the same lines', !/\[data-role="director"\] \.hx-l-table/.test(APPLE) && (APPLE.match(/:is\(\[data-role="director"\],\[data-role="admin"\],\[data-role="accounting"\]\) :is\(\.hx-l-table,\.hx-wide\)/g) || []).length >= 30);
+  ok('  and accounting, for the lists it shares with admin (A451); no other role is in them', !/\[data-role="(management|sales|hr|leadgen|marketing)"\]/.test(APPLE) && !/(^|[^,(])\[data-role="accounting"\]/.test(APPLE.replace(/:is\(\[data-role="admin"\],\[data-role="accounting"\]\)/g, '')));
   ok('  on a card a bare number says what it is', /td\[data-h\]:not\(:empty\)::before \{ content: attr\(data-h\) " ";/.test(APPLE) && /data-h="On hand"/.test(read('js/flow-inventory.js')) && /data-h="Bank"/.test(read('js/flow-suppliers.js')) && /say: 'Items'/.test(read('js/flow-receiving.js')) && /c\.say \? ` data-h="\$\{c\.say\}"`/.test(read('js/hx-list.js')));
   ok('  and its buttons are big enough for a finger', /\.hx-wide td\.hx-w-act button \{ min-height: 40px; min-width: 40px; \}/.test(APPLE));
   ok('a long name or note takes a second line, so Days late and the Total never sit under the buttons', /@media \(min-width: 1200px\) \{[\s\S]{0,900}\.hx-l-table td\.hx-l-wrap \{ white-space: normal;/.test(APPLE) &&
@@ -64,7 +64,7 @@ console.log('\n3 · Expenses');
 {
   const H = read('flow-expenses.html');
   ok('the line of categories keeps its height', /\.ex-catbar \{ flex: 0 0 auto;/.test(H));
-  ok('admin\'s page scrolls instead of a box one window high', /\[data-role="admin"\]\[data-page="flow-expenses"\] \.report-sheet \{ max-height: none; \}/.test(APPLE) && /\[data-page="flow-expenses"\] :is\(\.report-body, #container, \.ex-group, \.ex-group-body\) \{ display: block; \}/.test(APPLE));
+  ok('admin\'s and accounting\'s page scrolls instead of a box one window high', /:is\(\[data-role="admin"\],\[data-role="accounting"\]\)\[data-page="flow-expenses"\] \.report-sheet \{ max-height: none; \}/.test(APPLE) && /\[data-page="flow-expenses"\] :is\(\.report-body, #container, \.ex-group, \.ex-group-body\) \{ display: block; \}/.test(APPLE));
 }
 
 console.log('\n4 · the Scanner');

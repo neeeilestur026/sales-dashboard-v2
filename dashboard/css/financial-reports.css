@@ -65,9 +65,10 @@ body.fr .fr-tile b { font: 800 18px/1.15 var(--hx-display); color: var(--hx-ink)
 body.fr .fr-tile.is-late b { color: var(--hx-red); }
 
 /* ── 7 · narrow screens ──────────────────────────────────────────────────────────────────────── */
-@media (max-width: 1199px) {
+@media (max-width: 1399px) {   /* A451 — was 1199: beside the page's side box each half was narrower than its tabs, and the last tab ran out of it */
   body.fr .fr-split { grid-template-columns: 1fr; }
 }
+@media (min-width: 761px) and (max-width: 1199px) { body.fr .fr-block > .hx-seg .hx-tab { padding-left: 8px; padding-right: 8px; } }
 @media (max-width: 760px) {
   body.fr .fr-chart { height: 220px; }
   body.fr .fr-chart-wide { height: 240px; }

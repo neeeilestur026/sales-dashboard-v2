@@ -78,7 +78,8 @@ function render() {
     `Period: ${monthLabel}${y} · Prepared ${new Date().toLocaleString('en-US')} · ${_e(asSession.name)}`;
   /* A432 — review 5.10: where the figures come from, and what the period mixes */
   const src = document.getElementById('asSrc');
-  if (src) src.innerHTML = '<b>Source</b> the portal\'s own records dated in ' + _e(monthLabel + y) + ': invoices (sales and cost of goods), the Expenses list, receiving, payables, receivables and collections. ' +
+  const only = typeof _hxTabsRole === 'function' && _hxTabsRole() === 'admin' ? '<b>Invoiced only</b> an order counts once it has an invoice. ' : '';   // A451 — admin's Profit by month, the next tab, counts every order
+  if (src) src.innerHTML = only + '<b>Source</b> the portal\'s own records dated in ' + _e(monthLabel + y) + ': invoices (sales and cost of goods), the Expenses list, receiving, payables, receivables and collections. ' +
     'Not the general ledger, which only holds what the portal posted from June 2026. Months before the portal are imported records (the sales-order cost sheets, the old expense and collection lists), so a full-year figure mixes the two.';
 
   // ── Period-filtered datasets ──

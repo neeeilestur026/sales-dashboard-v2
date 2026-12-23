@@ -21,13 +21,13 @@ async function loadSummary(range) {
   document.getElementById('chartSection').style.display = 'none';
 
   try {
-    const result = await apiGetReportSummary(range);
+    const [result] = await Promise.all([apiGetReportSummary(range), oldNames()]);
     if (!result.success) throw new Error(result.message || 'Failed');
 
     document.getElementById('rangeLabel').textContent =
       (range === 'week' ? 'Week: ' : 'Month: ') + result.startDate + ' to ' + result.endDate;
 
-    const data = result.data || [];
+    const data = oldShown(result.data, a => a.agentName);   // A451 — without the names left out of the lists
     lastData = data;
     if (data.length === 0) {
       container.innerHTML = '<div style="text-align:center;padding:2rem;color: var(--text-muted);">No agents found.</div>';

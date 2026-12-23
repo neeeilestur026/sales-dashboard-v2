@@ -60,6 +60,8 @@
 .pnl-note { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
   font:400 11.5px/1.4 var(--hx-text); color:var(--hx-ink-3); margin-top:2px;
   padding-left:.5rem; border-left:2px solid var(--hx-hair); white-space:normal; max-width:34ch; }
+/* A451 — on accounting's Home the table is wider than its card: the button that opens a month stays on the right, in view */
+body:not(.flow-screen) :is(.pnl-mrow, .pnl-grand) > td:last-child, body:not(.flow-screen) .pnl-mtable > thead th:last-child { position:sticky; right:0; background:var(--hx-glass-solid); }
 /* A449 — how many orders have no cost yet, above the figures they make too high; and on the report's own page the six
    figures always fit their tiles */
 .pnl-nocost { margin:0 0 12px; font:500 13px/1.45 var(--hx-text); color:var(--hx-warn); }

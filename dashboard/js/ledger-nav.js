@@ -151,6 +151,7 @@ const LEDGER_MORE = {
     ['flow-suppliers.html', 'Supplier bank details'], ['payment-requests.html', 'Payment requests from sales'], ['flow-other-payables.html', 'Other payables'], ['flow-collections.html', 'Collections'], ['ap-aging-monthly.html', 'AP aging by month'], ['item-book.html', 'Item book'],
     ['accounting-summary.html', 'Profit and expenses'], ['balance-sheet.html', 'Balance sheet'], ['profit-by-month.html', 'Profit by month'], ['admin-login-log.html', 'Login log'], ['flow-home.html', 'Process overview'],
     ['scan.html', 'Scanner'], ['older-shipments.html', 'Older shipments'], ['client-tracker.html', 'Client tracker'], ['collection-details.html', 'Collection details'], ['flow-travel.html', 'Travel allowance'], ['flow-commissions.html', 'Commissions'],
+    ['team-daily-reports.html', 'Daily reports of the team'],
     ['admin-daily-report.html', 'My daily report (old)'], ['all-daily-reports.html', 'All daily reports (old)'], ['admin-summary.html', 'Summary (old)'], ['admin-team.html', 'Team (old)'], ['admin-reports.html', 'Daily sales reports (old)'], ['admin-targets.html', 'Sales targets (old)']],
   director: [['quotation-board.html', 'Quotation board'], ['quotation-status.html', 'Quotation status'], ['flow-other-payables.html', 'Other payables'],
     ['client-tracker.html', 'Client tracker'], ['collection-details.html', 'Collection details'], ['client-visits.html', 'Client visits'], ['management-itinerary.html', 'Older itineraries'],

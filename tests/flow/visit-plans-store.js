@@ -47,15 +47,16 @@ function setup() {
 sec('1 · the version, the roles, and a read of nothing');
 {
   const { c, store } = setup();
-  ok('getVersion = 215', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 215);
+  ok('getVersion = 216', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 216);
   const g = call(c, 'getVisitPlans', GERALD);
   ok('a read of no visits answers empty, creates no tab, and gives the lists', g.success && g.data.length === 0 && !('VisitPlans' in store) && !('VisitPlanLog' in store) &&
      g.lists.statuses.join() === 'Draft,Pending Director,Approved,Confirmed,Done,Rejected,Cancelled' && g.lists.locations.join() === 'Plant,Head office,Other' &&
      g.lists.lastDay === (+g.today.slice(0, 4) + 1) + '-12-31' && g.lists.kinds.join() === 'Plant visit,Office visit,Online presentation' && !!g.today, g);   // A434 — to 31 Dec next year
-  ['admin', 'leadgen', ''].forEach(role => {
+  ['marketing', 'leadgen', ''].forEach(role => {
     const r = call(c, 'getVisitPlans', { actorName: 'X', actorRole: role });
-    ok('  ' + (role || 'no role') + ' is refused', !r.success && /sales, the director, accounting, management and HR/.test(r.message), r);
+    ok('  ' + (role || 'no role') + ' is refused', !r.success && /sales, the director, accounting, management, HR and admin/.test(r.message), r);
   });
+  ok('  A451: admin reads them, with the daily reports', call(c, 'getVisitPlans', { actorName: 'Ada R', actorRole: 'admin' }).success);
   ok('  A397: HR reads them (so a rep\'s daily report shows HR the visits it planned)', call(c, 'getVisitPlans', { actorName: 'Hana R', actorRole: 'hr' }).success);
   ok('  and a read with no name is refused', !call(c, 'getVisitPlans', { actorRole: 'sales' }).success);
   const sec1 = call(c, 'getVisitPlans', Object.assign({ flowSecret: '' }, GERALD));

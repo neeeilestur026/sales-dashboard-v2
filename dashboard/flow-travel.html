@@ -52,6 +52,7 @@
   #tvQueue td { font-size: .84rem; padding: .45rem .3rem; border-bottom: 1px solid var(--hx-hair); }
   #tvQueue td.num { text-align: right; font-variant-numeric: tabular-nums; }
   #tvQueue tr.on td { background: var(--hx-navy-soft); }
+  @media (max-width: 1199px) { html[data-look="apple"]:is([data-role="director"], [data-role="admin"], [data-role="accounting"]) #tvQueue td { padding: 0; border-bottom: 0; } }   /* A451: a report is a card there (apple.css, .hx-wide) */
   #tvLegs input, #tvLegs select { width: 100%; padding: .38rem .45rem; border: 1px solid var(--hx-hair);
     border-radius: 8px; font: inherit; font-size: .8rem; }
   #tvLegs td.num input { text-align: right; }
@@ -134,10 +135,10 @@
         gets filed. Approving at the last stage raises the payment request automatically.
       </p>
       <div style="overflow-x:auto;margin-top:.6rem;">
-        <table id="tvQueue">
+        <table id="tvQueue" class="hx-wide">
           <thead><tr>
             <th>Report</th><th>Who</th><th>Week</th><th style="text-align:right;">Claim</th>
-            <th>Stage</th><th></th>
+            <th>Stage</th><th class="hx-w-act"></th>
           </tr></thead>
           <tbody id="tvQueueBody"></tbody>
         </table>

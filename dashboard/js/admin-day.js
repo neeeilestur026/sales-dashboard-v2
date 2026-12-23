@@ -50,7 +50,7 @@ function adLoad(fresh) {
   AD.loadedAt = at; AD.busy = true;
   adSayWhen();
   if (fresh && typeof _flowCacheClear === 'function') _flowCacheClear();
-  return Promise.all([adLoadWork(run), adLoadTeam(run), adLoadActivity(run)].map(p => p.catch(() => null))).then(() => {
+  return Promise.all([adLoadWork(run, fresh), adLoadTeam(run, fresh), adLoadActivity(run, fresh)].map(p => p.catch(() => null))).then(() => {
     if (run !== AD.run) return;   // a later load is on its way
     AD.busy = false; AD.readAt = at; AD.from = 0;
     adKeep();
@@ -60,21 +60,34 @@ function adLoad(fresh) {
 /** Something was recorded elsewhere (js/collect-alert.js calls it): read again, quietly. */
 function adReload() { if (AD.me) adLoad(true); }
 
+/* A451 — FlowAPI 216 gives Home its blocks in small reads, shared with the bell (flowAdminDay, js/flow-api.js). A list that did
+   not come that way (an older FlowAPI, a part that failed) is read from its own page's list, as before. */
+const adAsk = (parts, fresh) => (typeof flowAdminDay === 'function' ? flowAdminDay(parts, { fresh: !!fresh }) : Promise.resolve({}));
+
 /** The lists behind Needs you, Orders on the way and Money: the same reads, shared with the bell. */
-function adLoadWork(run) {
-  const d = {};
+function adLoadWork(run, fresh) {
+  const d = {}, asks = { web: adAsk('web,work', fresh), orders: adAsk('orders', fresh), profit: adAsk('profit', fresh) };
+  asks.work = asks.web;
+  /** the list `key` of a part, else its own read */
+  const from = (part, key, whole) => asks[part].catch(() => null).then(p => {
+    if (!p || !p[part]) return whole();
+    if (key === 'web') d.webStale = !!p.web.webStale;
+    if (key === 'ap') d.apO2c = !!p.work.apO2c;
+    return Array.isArray(p[part][key]) ? p[part][key] : null;
+  });
+  const list = (part, key, action) => from(part, key, () => _adRows(fetchFlow(action)));
   const reads = {
-    web: Promise.resolve(postFlow('getWebRequests', {})).then(r => {
+    web: from('web', 'web', () => Promise.resolve(postFlow('getWebRequests', {})).then(r => {
       if (!r || !r.success) return null;
       d.webStale = !!(r.health && r.health.stale);
       return (r.data || []).filter(x => x && x.status === 'New');
-    }).catch(() => null),
-    prices: _adRows(fetchFlow('getPricingRequests')), quotes: _adRows(fetchFlow('getQuotations')), sos: _adRows(fetchFlow('getSalesOrders')), pos: _adRows(fetchFlow('getPurchaseOrders')),
-    recs: _adRows(fetchFlow('getReceiving')), invs: _adRows(fetchFlow('getInvoices')), prs: _adRows(fetchFlow('getPaymentRequests')), ar: _adRows(fetchFlow('getARAging')),
-    ap: Promise.resolve(fetchFlow('getAPAging')).then(r => { if (!r || r.success === false || !Array.isArray(r.data)) return null; d.apO2c = !!r.o2c; return r.data; }).catch(() => null),
-    stock: _adRows(fetchFlow('getInventory')), ships: _adRows(fetchFlow('getShipments')), field: _adRows(postFlow('getFieldCollectionNotices', {}), 'items'),
+    }).catch(() => null)),
+    prices: list('work', 'prices', 'getPricingRequests'), quotes: list('work', 'quotes', 'getQuotations'), prs: list('work', 'prs', 'getPaymentRequests'), ar: list('work', 'ar', 'getARAging'),
+    sos: list('orders', 'sos', 'getSalesOrders'), pos: list('orders', 'pos', 'getPurchaseOrders'), recs: list('orders', 'recs', 'getReceiving'), invs: list('orders', 'invs', 'getInvoices'),
+    ap: from('work', 'ap', () => Promise.resolve(fetchFlow('getAPAging')).then(r => { if (!r || r.success === false || !Array.isArray(r.data)) return null; d.apO2c = !!r.o2c; return r.data; }).catch(() => null)),
+    stock: list('work', 'stock', 'getInventory'), ships: list('orders', 'ships', 'getShipments'), field: from('work', 'field', () => _adRows(postFlow('getFieldCollectionNotices', {}), 'items')),
     inc: typeof apiGetIncentivesToRecord === 'function' ? _adRows(apiGetIncentivesToRecord()) : Promise.resolve([]),
-    exps: _adRows(fetchFlow('getExpenses')), costs: _adRows(fetchFlow('getSOCostDetails'))
+    exps: list('profit', 'exps', 'getExpenses'), costs: list('profit', 'costs', 'getSOCostDetails')
   };
   /* one drawing when everything is in; after two seconds each block follows what has come, so a slow read holds nothing back */
   let slow = false, soon = 0;
@@ -102,7 +115,8 @@ function adMoney() {
   AD.money = M;
 }
 
-async function adLoadTeam(run) {
+async function adLoadTeam(run, fresh) {
+  const part = adAsk('team', fresh).then(p => p && p.team).catch(() => null);
   const day = _adToday(), was = AD.team && AD.team.day === day ? AD.team : {};   // what is on the screen stays until the new comes
   const T = Object.assign({}, was, { day });
   const put = (k, v) => { if (run !== AD.run) return; T[k] = v; AD.team = T; adDrawTeam(); };
@@ -111,14 +125,14 @@ async function adLoadTeam(run) {
     const users = typeof apiGetUsers === 'function' ? await apiGetUsers().then(r => keep((r && (r.data || r.users)) || [])).catch(() => []) : [];
     return users.length || typeof apiFetchEmailUsers !== 'function' ? users : apiFetchEmailUsers().then(r => keep(r && r.success ? r.users : [])).catch(() => []);
   };
-  flowHiddenLoad().then(() => { if (AD.team && AD.team.day) adDrawTeam(); }).catch(() => {});   // A446 — the names left out of the lists
+  part.then(p => (p ? _flowHiddenKeep(flowHiddenParse(p.hiddenPeople)) : flowHiddenLoad())).then(() => { if (AD.team && AD.team.day) adDrawTeam(); }).catch(() => {});   // A446 — the names left out of the lists
   await Promise.all([
     /* who sent the daily report: read by admin from FlowAPI 216; before it the column is not there, and the roster still ties a rep to a login */
-    Promise.all([roster(), _adRows(postFlow('getProofReports', { kind: 'all', from: day, to: day }))]).then(([users, rows]) => {
+    Promise.all([roster(), part.then(p => (p ? (Array.isArray(p.reports) ? p.reports : null) : _adRows(postFlow('getProofReports', { kind: 'all', from: day, to: day }))))]).then(([users, rows]) => {
       T.reads = !!rows;
       put('reports', users.length || rows ? tdrGroups(users, rows || [], day, day, _adMin()) : null);
     }).catch(() => put('reports', null)),
-    Promise.resolve(postFlow('getClientDay', {})).then(r => {
+    part.then(p => (p ? p.clients : postFlow('getClientDay', {}))).then(r => {
       if (!r || !r.success) return put('clients', null);
       T.starts = r.start && r.today < r.start ? r.start : '';   // counting starts later: say so instead of "0 of 0"
       T.off = !ctmWorkday(r.today, r);
@@ -131,8 +145,8 @@ async function adLoadTeam(run) {
   ]);
 }
 
-function adLoadActivity(run) {
-  return _adRows(fetchFlow('getActivityLog', { date: _adToday() })).then(rows => {
+function adLoadActivity(run, fresh) {
+  return adAsk('activity', fresh).then(p => (p && p.activity ? p.activity.rows : _adRows(fetchFlow('getActivityLog', { date: _adToday() })))).then(rows => {
     if (run !== AD.run) return;
     AD.act = rows && rows.slice(0, 60).map(e => ({ at: e.timestamp, user: e.user, action: e.action, module: e.module, ref: e.refNo }));
     adDrawActivity();

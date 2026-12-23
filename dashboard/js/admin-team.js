@@ -36,12 +36,12 @@ function switchTab(tab) {
 async function loadTeamData() {
   showLoading('leaderboardContainer', 'table');
   try {
-    const result = await apiGetTeamSummary();
+    const [result] = await Promise.all([apiGetTeamSummary(), oldNames()]);
     if (result.success === false) {
       showError('leaderboardContainer', result.message || 'Failed to load team data');
       return;
     }
-    teamData = result.data || [];
+    teamData = oldShown(result.data, a => a.name);   // A451 — without the names left out of the lists
     if (teamData.length === 0) {
       showEmpty('leaderboardContainer', 'No team data', 'No agents have submitted documents yet.');
       return;
@@ -252,13 +252,13 @@ async function loadActivity(range) {
   document.getElementById('activityChartSection').style.display = 'none';
 
   try {
-    const result = await apiGetReportSummary(range);
+    const [result] = await Promise.all([apiGetReportSummary(range), oldNames()]);
     if (!result.success) throw new Error(result.message || 'Failed');
 
     document.getElementById('activityRangeLabel').textContent =
       (range === 'week' ? 'Week: ' : 'Month: ') + result.startDate + ' to ' + result.endDate;
 
-    const data = result.data || [];
+    const data = oldShown(result.data, a => a.agentName);
     activityData = data;
     if (data.length === 0) {
       container.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--text-muted);">No agents found.</div>';

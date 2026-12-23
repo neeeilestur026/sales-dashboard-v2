@@ -297,7 +297,7 @@ function tvRenderQueue() {
       <td>${flowEsc(x.weekStart)} – ${flowEsc(x.weekEnd)}</td>
       <td class="num">${flowMoney(x.totalSpent, 'PHP')}</td>
       <td><span class="tv-chip pending">${flowEsc(x.status)}</span></td>
-      <td style="text-align:right;white-space:nowrap;">
+      <td class="hx-w-act" style="text-align:right;white-space:nowrap;">
         <button class="btn btn-sm" onclick="tvOpen('${flowEsc(x.travNo)}')">${isMine ? 'Review &amp; sign' : 'Read'}</button>
       </td></tr>`;
   }).join('');

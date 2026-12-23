@@ -1,4 +1,4 @@
-/* team-daily-reports.js — A366 · team daily reports (team-daily-reports.html), for management and the director (A397: and HR).
+/* team-daily-reports.js — A366 · team daily reports (team-daily-reports.html), for management and the director (A397: and HR; A451: and admin).
  *
  * Neil, 23 Oct 2026: management opens any person's new daily report and reads it exactly as that person sees their own
  * "My daily report" — all of it, read only. Laid out like Contacts on a Mac (the Client Book, A362): the people on the
@@ -19,14 +19,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   const s = typeof requireTeamReportsAccess === 'function' ? requireTeamReportsAccess() : null;
   if (!s) return;
   if (typeof renderNavbar === 'function') renderNavbar('team-daily-reports');
-  if (String(s.role).toLowerCase() === 'director') { document.title = 'Daily reports'; const h1 = document.querySelector('.tdr-titles h1'); if (h1) h1.textContent = 'Daily reports'; }   // A445 — his menu's name for it
+  const role = String(s.role).toLowerCase(), need = role === 'admin' ? 216 : 185;   // A451 — admin reads them from 216
+  if (role === 'director' || role === 'admin') { document.title = 'Daily reports'; const h1 = document.querySelector('.tdr-titles h1'); if (h1) h1.textContent = 'Daily reports'; }   // A445 — their menu's name for it
   TDR.me = s;
   TDR.today = TDR.day = flowToday();
   const asked = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '').get('day') : '';   // A446 — Team performance opens one day's report
   if (/^\d{4}-\d{2}-\d{2}$/.test(asked || '') && asked < TDR.today && asked >= srAddDays(TDR.today, -28)) TDR.day = asked;
-  const ready = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(185).catch(() => false) : false;
+  const ready = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(need).catch(() => false) : false;
   if (!ready) {
-    _tdrId('tdrNotice').innerHTML = '<div class="dh-banner warn">The team\'s new daily reports open here with the next FlowAPI update (version 185). The old daily reports work as before meanwhile.</div>';
+    _tdrId('tdrNotice').innerHTML = '<div class="dh-banner warn">The team\'s new daily reports open here with the next FlowAPI update (version ' + need + '). The old daily reports work as before meanwhile.</div>';
     _tdrId('tdrSplit').hidden = true;
     const stepper = document.querySelector('.tdr-day');
     if (stepper) stepper.hidden = true;

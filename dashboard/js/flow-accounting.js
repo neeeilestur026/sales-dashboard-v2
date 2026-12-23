@@ -116,7 +116,8 @@ function render() {
   document.getElementById('kpiGp').textContent = flowMoney(inPeriod.reduce((s, m) => s + m.grossProfit, 0), 'PHP');
   document.getElementById('kpiAp').textContent = flowMoney(inPeriod.reduce((s, m) => s + m.apOutstanding, 0), 'PHP');
   const src = document.getElementById('accSrc');
-  if (src) src.innerHTML = '<b>Source</b> the sales orders dated in ' + flowEsc(accPeriodLabel()) + ' (' + inPeriod.length + '), with their quotations, purchase orders, payables, receiving, invoices and journal lines. ' +
+  const only = typeof _hxTabsRole === 'function' && _hxTabsRole() === 'admin' ? '<b>Invoiced only</b> an order\'s sales and profit count once it has an invoice. ' : '';   // A451 — admin's Profit by month, a tab beside it, counts every order
+  if (src) src.innerHTML = only + '<b>Source</b> the sales orders dated in ' + flowEsc(accPeriodLabel()) + ' (' + inPeriod.length + '), with their quotations, purchase orders, payables, receiving, invoices and journal lines. ' +
     'Sales and cost of goods are what the invoices of those orders say. Orders from before the portal were imported from the sales-order cost sheets.';
 
   const c = document.getElementById('container');
