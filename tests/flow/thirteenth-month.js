@@ -256,7 +256,7 @@ pdfs[0].fn({ stopPropagation() {} }); pdfs[1].fn({ stopPropagation() {} });
 ok('  its PDF is the 13th month slip; the payslip\'s is the payslip', pctx.__pdf13 && pctx.__pdf13.kind === 'thirteenth' && pctx.__pdf && pctx.__pdf.period === '2026-11-B');
 
 sec('4b · the director page and the API');
-const DHTML = fs.readFileSync(D + 'director-home.html', 'utf8'), DH = fs.readFileSync(D + 'js/director-home.js', 'utf8');
+const DHTML = fs.readFileSync(D + 'director-payroll.html', 'utf8'), DH = fs.readFileSync(D + 'js/director-home.js', 'utf8');
 const API = fs.readFileSync(D + 'js/api.js', 'utf8'), CSS = fs.readFileSync(D + 'css/director.css', 'utf8');
 ok('the tab has an Import file button, a bar and a note to rewrite', /onclick="m13Import\(\)">Import file</.test(DHTML) && /id="m13Bar"/.test(DHTML) && /id="thirteenthNote"/.test(DHTML));
 ok('the 13th month script is loaded when the tab opens, not with the page', !/src="js\/thirteenth-month\.js"/.test(DHTML) && /loadLib\('js\/thirteenth-month\.js'\)/.test(DH));

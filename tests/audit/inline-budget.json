@@ -75,19 +75,43 @@
   "styleBytes": 0,
   "scriptLines": 0
  },
+ "bulletin.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "calendar.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "change-password.html": {
   "styleBytes": 0,
   "scriptLines": 56
+ },
+ "client-hub.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
  },
  "client-tracker.html": {
   "styleBytes": 5011,
   "scriptLines": 8
  },
+ "client-visits.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "clients-today.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "clients.html": {
-  "styleBytes": 2826,
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "collect.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "collection-details.html": {
   "styleBytes": 0,
   "scriptLines": 0
  },
@@ -129,6 +153,10 @@
  },
  "director-payables.html": {
   "styleBytes": 4296,
+  "scriptLines": 0
+ },
+ "director-payroll.html": {
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "director-pricing-engine.html": {
@@ -212,7 +240,7 @@
   "scriptLines": 6
  },
  "flow-payments.html": {
-  "styleBytes": 1851,
+  "styleBytes": 1861,
   "scriptLines": 8
  },
  "flow-pricing-request.html": {
@@ -224,7 +252,7 @@
   "scriptLines": 24
  },
  "flow-quotations.html": {
-  "styleBytes": 9939,
+  "styleBytes": 7311,
   "scriptLines": 16
  },
  "flow-receiving.html": {
@@ -247,6 +275,10 @@
   "styleBytes": 6751,
   "scriptLines": 8
  },
+ "follow-up-guide.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "hr-accreditations.html": {
   "styleBytes": 2993,
   "scriptLines": 0
@@ -267,6 +299,10 @@
   "styleBytes": 3518,
   "scriptLines": 0
  },
+ "hr-dtr.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "hr-employees.html": {
   "styleBytes": 1954,
   "scriptLines": 0
@@ -284,7 +320,7 @@
   "scriptLines": 0
  },
  "hr-memos.html": {
-  "styleBytes": 4085,
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "hr-recruitment.html": {
@@ -306,6 +342,10 @@
  "index.html": {
   "styleBytes": 0,
   "scriptLines": 50
+ },
+ "item-book.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
  },
  "labels.html": {
   "styleBytes": 0,
@@ -379,12 +419,20 @@
   "styleBytes": 811,
   "scriptLines": 0
  },
+ "my-daily-report.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "my-payslips.html": {
   "styleBytes": 0,
   "scriptLines": 0
  },
  "my-reports.html": {
-  "styleBytes": 3489,
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "order-recording.html": {
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "payment-requests.html": {
@@ -396,11 +444,11 @@
   "scriptLines": 0
  },
  "pending-items.html": {
-  "styleBytes": 4277,
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "performance.html": {
-  "styleBytes": 7813,
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "pf-admin.html": {
@@ -439,8 +487,12 @@
   "styleBytes": 4069,
   "scriptLines": 8
  },
+ "quotation-status.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "quotation-summary.html": {
-  "styleBytes": 2109,
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "reconcile-2026-costs.html": {
@@ -452,7 +504,11 @@
   "scriptLines": 0
  },
  "report.html": {
-  "styleBytes": 3255,
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "salary-notices.html": {
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "sales-emails.html": {
@@ -463,12 +519,28 @@
   "styleBytes": 5603,
   "scriptLines": 0
  },
+ "sales-plan.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
  "scan.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "shutdown-calendar.html": {
+  "styleBytes": 0,
+  "scriptLines": 0
+ },
+ "supplier-list.html": {
   "styleBytes": 0,
   "scriptLines": 0
  },
  "supplier-quotation.html": {
   "styleBytes": 4884,
+  "scriptLines": 0
+ },
+ "team-daily-reports.html": {
+  "styleBytes": 0,
   "scriptLines": 0
  },
  "team-performance.html": {
@@ -484,7 +556,7 @@
   "scriptLines": 0
  },
  "weekly-itinerary.html": {
-  "styleBytes": 3074,
+  "styleBytes": 0,
   "scriptLines": 0
  }
 }

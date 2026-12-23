@@ -16,7 +16,7 @@
              border-radius: 10px; padding: 0.6rem 0.8rem; font-size: 0.8rem; margin-bottom: 0.9rem; }
 .mc-banner.bad { border-color: var(--hx-red-soft); background: var(--hx-red-soft); color: var(--hx-red); }
 
-/* The index: one line per check, the count on the right. A check with nothing is quiet. */
+/* The index: one line per check that found something, the count on the right. */
 .mc-index { list-style: none; margin: 0 0 1.2rem; padding: 0; border: 1px solid var(--hx-hair);
             border-radius: 10px; overflow: hidden; }
 .mc-index li + li { border-top: 1px solid var(--hx-hair); }
@@ -24,15 +24,24 @@
               color: var(--hx-ink); text-decoration: none; }
 .mc-index a:hover, .mc-index a:focus-visible { background: var(--hx-inset); }
 .mc-index .n { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
-.mc-index li.zero a { color: var(--hx-ink-3); }
-.mc-index li.zero .n { font-weight: 400; }
 .mc-index li.hit .n { color: var(--hx-warn); }
+
+/* A446 — the checks that found nothing: one line, opened in place. */
+.mc-clear { margin: 0 0 1.2rem; }
+.mc-clear summary { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0 0.8rem; cursor: pointer;
+                    list-style: none; font-size: 0.82rem; font-weight: 600; color: var(--hx-ok); border-radius: 10px; }
+.mc-clear summary::-webkit-details-marker { display: none; }
+.mc-clear summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.mc-clear[open] summary::after { transform: translateY(1px) rotate(225deg); }
+.mc-clear summary:focus-visible { outline: 2px solid var(--hx-cyan); outline-offset: 1px; }
+.mc-clear ul { list-style: none; margin: 0; padding: 0 0.8rem; }
+.mc-clear li { padding: 0.5rem 0; border-top: 1px solid var(--hx-hair); font-size: 0.8rem; color: var(--hx-ink-3); }
+.mc-clear li b { display: block; font-weight: 600; color: var(--hx-ink-2); }
 
 .mc-sec { margin-top: 1.6rem; scroll-margin-top: 80px; }
 .mc-sec h2 { font-size: 0.98rem; margin: 0; display: flex; align-items: baseline; gap: 0.5rem; }
 .mc-sec h2 .c { font-size: 0.78rem; font-weight: 400; color: var(--hx-ink-3); }
 .mc-why { font-size: 0.78rem; color: var(--hx-ink-3); margin: 0.2rem 0 0.6rem; max-width: 75ch; }
-.mc-none { font-size: 0.8rem; color: var(--hx-ink-3); }
 .mc-table td.when { white-space: nowrap; }
 .mc-table td.detail { white-space: normal; min-width: 28ch; max-width: 60ch; }   /* the reason is the point: it wraps */
 .mc-table td.reason { font-style: italic; }

@@ -98,7 +98,7 @@ function authCtx(role, next) {
   ok('no quotation or pricing nudges for warehouse', /if \(role === 'warehouse'\) return items;/.test(AUTH));
   ok('warehouse is own-scope in the flow', a.c.flowOwnsRecordsOnly('warehouse') === true);
 }
-[['accounting', true], ['admin', true], ['director', true], ['management', false], ['sales', false]].forEach(([role, want]) => {
+[['accounting', true], ['admin', true], ['director', false], ['management', false], ['sales', false]].forEach(([role, want]) => {
   const a = authCtx(role); a.c.renderNavbar('x');
   eq(role + ' has a Scanner link', /href="scan\.html"/.test(a.html()), want);
 });

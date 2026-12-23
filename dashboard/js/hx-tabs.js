@@ -1,6 +1,6 @@
 /* hx-tabs.js — A432 (20 Dec 2026, review 4.6): pages that do one job sit together as tabs.
  *
- * The side menu keeps ONE entry per job (accounting, admin, management); the pages it joins stay separate pages
+ * The side menu keeps ONE entry per job (accounting, admin, management, and the director since A445); the pages it joins stay separate pages
  * underneath, so every old link and bookmark keeps opening exactly what it opened before. A strip at the top of each
  * page names the others: "Sales orders | Management view", "Payables | By month", the reports, the daily reports.
  *
@@ -14,8 +14,20 @@ const HX_TABS = [
     ['management-sales-orders.html', 'Management view', ['accounting', 'management']]
   ] },
   { key: 'pr', label: 'Payment requests', tabs: [
-    ['flow-payment-requests.html', 'For purchase orders', ['admin', 'accounting', 'management']],
-    ['payment-requests.html', 'From sales', ['admin', 'accounting']]
+    ['flow-payment-requests.html', 'For purchase orders', ['admin', 'accounting', 'management', 'director']],
+    ['payment-requests.html', 'From sales', ['admin', 'accounting']],
+    ['flow-other-payables.html', 'Other payables', ['director']]
+  ] },
+  /* A445 — the director's: one quotation page of three views, and what is owed with the bills and the payments behind it */
+  { key: 'quotes', label: 'Quotations', tabs: [
+    ['flow-quotations.html', 'List', ['director']],
+    ['quotation-board.html', 'Board', ['director']],
+    ['quotation-status.html', 'Status', ['director']]
+  ] },
+  { key: 'ar', label: 'AR aging', tabs: [
+    ['flow-ar-aging.html', 'Owed to us', ['director']],
+    ['flow-invoices.html', 'Invoices', ['director']],
+    ['flow-collections.html', 'Collections', ['director']]
   ] },
   { key: 'ap', label: 'Payables', tabs: [
     ['flow-ap-aging.html', 'Payables', ['admin', 'accounting', 'management']],

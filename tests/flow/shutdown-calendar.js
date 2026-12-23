@@ -93,7 +93,7 @@ sec('3 · the old page forwards to the calendar (A434); its sheets live in js/sh
   const auth = read('js/auth.js'), nav = read('js/ledger-nav.js'), phone = read('js/apple-phone.js');
   ok('the guard admits sales, the director and management', /const FLOW_SHUTDOWN_ROLES = \['sales', 'director', 'management'\];/.test(auth));
   ok('no menu links the old page any more: the Calendar replaced it (A434)', !/href="shutdown-calendar\.html"/.test(auth) && !/shutdown-calendar\.html/.test(nav));
-  ok('  the Calendar is in both menus for the five roles', (auth.match(/<a href="calendar\.html" class="\$\{activePage === 'calendar' \? 'active' : ''\}">/g) || []).length === 5 &&
+  ok('  the Calendar is in both menus for the five roles', (auth.match(/<a href="calendar\.html" class="\$\{activePage === 'calendar' \? 'active' : ''\}">|one\(\['calendar', 'Calendar'\]/g) || []).length === 5 &&
      (nav.match(/\['Calendar', 'cal', 'calendar\.html'\]/g) || []).length === 5);
   ok('the + button offers "New shutdown" to sales, the director and management, on the calendar', (phone.match(/'calendar\.html\?new=shutdown', 'New shutdown'/g) || []).length === 3);
   ok('the bell: a count only, the rep\'s own, the others all', /postFlow\('getShutdowns', \{ countOnly: true \}\)/.test(auth) && /const n = isSales \? \(\+r\.mine \|\| 0\) : \(\+r\.count \|\| 0\);/.test(auth));

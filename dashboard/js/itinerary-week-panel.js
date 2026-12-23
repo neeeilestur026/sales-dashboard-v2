@@ -31,7 +31,7 @@ async function itineraryWeekPanel(containerId) {
       (typeof apiGetUsers === 'function'
         ? apiGetUsers().then(r => (r && r.data) || []).catch(() => []) : Promise.resolve([]))
     ]);
-    model = itineraryWeek(week, itins, visitPacks.reduce((a, b) => a.concat(b), []), roster,
+    model = itineraryWeek(week, itins, visitPacks.reduce((a, b) => a.concat(b), []), flowShown(roster),
                           { viewerRole: role });
   } catch (e) {
     el.innerHTML = '<div class="iwp-empty">Could not read the itineraries — ' + flowEsc(e.message) + '</div>';

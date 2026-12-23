@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Payroll</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/flow.css">
+  <!-- A288 — the director's shared system (tokens, both themes, glass, buttons, tables) then this page's own look. -->
+  <link rel="stylesheet" href="css/director.css">
+  <link rel="stylesheet" href="css/director-payroll.css">
+  <link rel="stylesheet" href="css/salary-notice.css">   <!-- A440 -->
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body class="dh dh-pay">
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+
+  <!-- A444 — payroll left the bottom of the director's home for its own page, full width. The panels, the dialogs and every
+       id are the ones director-home.js always used; new are the one cutoff switch and the Changes and Trends tabs. -->
+  <main class="main-content dh-main">
+    <div class="dh-col">
+      <header class="dh-mast">
+        <div>
+          <h1>Payroll</h1>
+          <p>Hours, pay and payslips, one cutoff at a time.</p>
+        </div>
+        <div class="dh-period">
+              <label for="payMonth">Month</label>
+              <select id="payMonth">
+                <option value="01">January</option><option value="02">February</option>
+                <option value="03">March</option><option value="04">April</option>
+                <option value="05">May</option><option value="06">June</option>
+                <option value="07">July</option><option value="08">August</option>
+                <option value="09">September</option><option value="10">October</option>
+                <option value="11">November</option><option value="12">December</option>
+              </select>
+              <input type="number" id="payYear" value="2026" min="2020" max="2099" aria-label="Year">
+              <button type="button" class="btn-sm primary" onclick="loadPeriod()">Load</button>
+        </div>
+      </header>
+
+      <!-- The cutoff the page is on: its figures, and the one switch -->
+      <section class="dh-glass dp-strip" id="spot" aria-label="The cutoff in view">
+        <div class="dp-top">
+          <div class="dp-cuts" role="group" aria-label="Cutoff">
+            <button type="button" class="dp-cut" aria-pressed="false" id="cutA" data-cut="A" onclick="switchPayCutoff('A')">1st cutoff<small id="cutADates">&nbsp;</small></button>
+            <button type="button" class="dp-cut" aria-pressed="false" id="cutB" data-cut="B" onclick="switchPayCutoff('B')">2nd cutoff<small id="cutBDates">&nbsp;</small></button>
+          </div>
+          <p class="dp-now"><b id="periodLabel">Choose a month and load it</b><span id="cutState"></span></p>
+        </div>
+        <div class="dp-figs">
+          <div class="dp-total">
+            <span class="l">Payroll cost, <span id="spotTag">this cutoff</span></span>
+            <div class="v" id="spotTotal">₱—</div>
+            <div class="dh-comp" aria-hidden="true"><i class="net"></i><i class="ded"></i><i class="share"></i></div>
+            <span class="sub">Gross pay plus employer share</span>
+          </div>
+          <dl class="dp-facts">
+            <div><dt>Gross pay</dt><dd id="spotGross">₱—</dd></div>
+            <div><dt>Deductions</dt><dd id="spotDed">₱—</dd></div>
+            <div><dt>Net pay</dt><dd id="kpiNet">₱—</dd></div>
+            <div><dt>Employer share</dt><dd id="kpiShare">₱—</dd></div>
+            <div><dt>Active employees</dt><dd id="kpiActive">—</dd></div>
+            <div><dt>13th month so far</dt><dd id="kpi13">₱—</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="dh-glass dh-work" id="payroll">
+          <div class="dh-toolbar">
+            <div class="dh-seg" role="group" aria-label="Payroll">
+              <span class="dh-seg-ind"></span>
+              <button type="button" class="dh-tab active" aria-pressed="true" onclick="switchPayTab('ee')" id="tabEE"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Employees</button>
+              <button type="button" class="dh-tab" aria-pressed="false" onclick="switchPayTab('hours')" id="tabHours"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>Hours</button>
+              <button type="button" class="dh-tab" aria-pressed="false" onclick="switchPayTab('pay')" id="tabPay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Pay</button>
+              <button type="button" class="dh-tab" aria-pressed="false" onclick="switchPayTab('thirteenth')" id="tabThirteenth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>13th month</button>
+              <button type="button" class="dh-tab" aria-pressed="false" onclick="switchPayTab('deductions')" id="tabDeductions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>Deductions</button>
+              <button type="button" class="dh-tab" aria-pressed="false" onclick="switchPayTab('changes')" id="tabChanges"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 2"/><path d="M3.05 11a9 9 0 1 1 .5 4"/><path d="M3 4v5h5"/></svg>Changes</button>
+              <button type="button" class="dh-tab" aria-pressed="false" onclick="switchPayTab('trends')" id="tabTrends"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>Trends</button>
+            </div>
+          </div>
+
+          <!-- Employees -->
+          <section class="dh-panel active" id="panelEE">
+            <div class="dh-panel-head">
+              <h3>Employee master list</h3>
+              <div class="dh-actions">
+                <button type="button" class="btn-sm primary" onclick="openEEModal(null)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                  Add employee
+                </button>
+              </div>
+            </div>
+            <div class="dh-table-wrap">
+              <table class="pay-table" id="eeTable">
+                <thead>
+                  <tr><th>#</th><th>Last name</th><th>First name</th><th>Pay</th><th class="num">Daily rate (₱)</th><th class="num">Hourly rate (₱)</th><th class="num">Other income (₱)</th><th class="num">Pag-IBIG</th><th class="num">SSS</th><th class="num">PhilHealth</th><th>Hired</th><th>Login</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="eeBody"><tr><td colspan="14"><div class="dh-skel"><i></i><i></i><i></i></div></td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Hours A -->
+          <section class="dh-panel" id="panelHoursA">
+            <div class="dh-panel-head"><h3 id="hoursATitle">1st Cutoff Timesheet — 26th prev month – 10th this month</h3></div>
+            <div id="hoursAGrid"><div class="dh-skel"><i></i><i></i><i></i></div></div>
+            <div class="dh-savebar">
+              <button type="button" class="btn-sm primary" onclick="saveHours('A')">Save Hours A</button>
+              <button type="button" class="btn-sm" onclick="exportCutoff('A')">Export PDF</button>
+              <span id="saveHoursAMsg" class="save-msg" style="display:none;">Saved</span>
+            </div>
+          </section>
+
+          <!-- Pay A -->
+          <section class="dh-panel" id="panelPayA">
+            <div class="dh-panel-head"><h3>1st Cutoff Payroll Register</h3></div>
+            <div id="payAGrid"><div class="dh-skel"><i></i><i></i><i></i></div></div>
+            <div class="dh-savebar">
+              <div class="employer-field"><label for="employerShareA">Employer share (₱)</label><input type="number" id="employerShareA" min="0" step="0.01" placeholder="0.00"><span class="hint">SSS, PhilHealth and Pag-IBIG. Carried from the last submitted cutoff when empty.</span></div>
+              <button type="button" class="btn-sm primary" onclick="saveRegister('A')">Save Pay A</button>
+              <button type="button" class="btn-sm" onclick="exportCutoff('A')">Export PDF</button>
+              <button type="button" class="btn-sm" onclick="downloadAllPayslips('A')">Payslips (all)</button>
+              <button type="button" class="btn-sm" onclick="releaseAllPayslips('A')" title="Put every hourly employee's payslip on their own dashboard, with the incentive slip when they were given one">Release all</button>
+              <button type="button" class="btn-sm" id="submitApprovalABtn" onclick="submitCutoffForApproval('A')">Submit for Approval</button>
+              <span id="savePayAMsg" class="save-msg" style="display:none;">Saved</span>
+            </div>
+          </section>
+
+          <!-- Hours B -->
+          <section class="dh-panel" id="panelHoursB">
+            <div class="dh-panel-head"><h3 id="hoursBTitle">2nd Cutoff Timesheet — Days 16–end of month</h3></div>
+            <div id="hoursBGrid"><div class="dh-skel"><i></i><i></i><i></i></div></div>
+            <div class="dh-savebar">
+              <button type="button" class="btn-sm primary" onclick="saveHours('B')">Save Hours B</button>
+              <button type="button" class="btn-sm" onclick="exportCutoff('B')">Export PDF</button>
+              <span id="saveHoursBMsg" class="save-msg" style="display:none;">Saved</span>
+            </div>
+          </section>
+
+          <!-- Pay B -->
+          <section class="dh-panel" id="panelPayB">
+            <div class="dh-panel-head"><h3>2nd Cutoff Payroll Register</h3></div>
+            <div id="payBGrid"><div class="dh-skel"><i></i><i></i><i></i></div></div>
+            <div class="dh-savebar">
+              <div class="employer-field"><label for="employerShareB">Employer share (₱)</label><input type="number" id="employerShareB" min="0" step="0.01" placeholder="0.00"><span class="hint">SSS, PhilHealth and Pag-IBIG. Carried from the last submitted cutoff when empty.</span></div>
+              <button type="button" class="btn-sm primary" onclick="saveRegister('B')">Save Pay B</button>
+              <button type="button" class="btn-sm" onclick="exportCutoff('B')">Export PDF</button>
+              <button type="button" class="btn-sm" onclick="downloadAllPayslips('B')">Payslips (all)</button>
+              <button type="button" class="btn-sm" onclick="releaseAllPayslips('B')" title="Put every hourly employee's payslip on their own dashboard, with the incentive slip when they were given one">Release all</button>
+              <button type="button" class="btn-sm" id="submitApprovalBBtn" onclick="submitCutoffForApproval('B')">Submit for Approval</button>
+              <span id="savePayBMsg" class="save-msg" style="display:none;">Saved</span>
+            </div>
+          </section>
+
+          <!-- 13th month -->
+          <section class="dh-panel" id="panelThirteenth">
+            <div class="dh-panel-head">
+              <h3>13th month pay</h3>
+              <div class="dh-actions">
+                <label class="dh-inline-label" for="thirteenthYear">Year</label>
+                <select id="thirteenthYear" class="dh-sel" onchange="load13thMonth()"></select>
+                <button type="button" class="btn-sm" onclick="load13thMonth()">Refresh</button>
+                <button type="button" class="btn-sm" onclick="export13thMonthExcel()">Export Excel</button>
+                <button type="button" class="btn-sm" onclick="print13thMonth()">Print or PDF</button>
+                <button type="button" class="btn-sm" onclick="m13Import()">Import file</button>   <!-- A425 -->
+              </div>
+            </div>
+            <div class="m13-bar" id="m13Bar"></div>   <!-- A425: which figures, the import, releasing -->
+            <p class="dh-note" id="thirteenthNote">Counted from approved payroll: the basic pay of each approved cutoff, from the December 1st cutoff to the November 2nd cutoff, divided by 12.</p>
+            <div class="dh-table-wrap">
+              <table class="pay-table" id="thirteenthTable">
+                <thead><tr><th>#</th><th>Last name</th><th>First name</th><th>Status</th><th class="num">Months worked</th><th class="num">Cutoffs</th><th class="num">Total basic pay (₱)</th><th class="num">13th month pay (₱)</th></tr></thead>
+                <tbody id="thirteenthBody"><tr><td colspan="8" class="dh-empty">Select a year to load.</td></tr></tbody>
+                <tfoot id="thirteenthFoot"></tfoot>
+              </table>
+            </div>
+          </section>
+
+          <!-- A275 — Salary deductions: an employee buys something and repays it from payroll -->
+          <section class="dh-panel" id="panelDeductions">
+            <div class="dh-panel-head">
+              <h3>Salary deductions</h3>
+              <div class="dh-actions">
+                <button type="button" class="btn-sm" onclick="loadSalaryDeductions()">Refresh</button>
+                <button type="button" class="btn-sm primary" onclick="openDeductionModal('')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                  New deduction
+                </button>
+              </div>
+            </div>
+            <p class="dh-note">
+              Each record is a signed authorization already agreed on paper. The instalment appears in the pay register as
+              <strong>Salary Ded.</strong> and on the payslip by name. A cutoff that cannot cover the full amount takes what it
+              can and the rest carries forward, so the per-cutoff figure never rises. Money is counted as collected only when the
+              cutoff is <em>approved</em>.
+            </p>
+            <div id="sdBody"><div class="dh-skel"><i></i><i></i><i></i></div></div>
+          </section>
+
+          <!-- A444 — Changes: real pay changes, the notices made from them, the incentives -->
+          <section class="dh-panel" id="panelChanges">
+            <!-- A198 — recent salary changes across everyone, so a raise is visible at a glance -->
+            <h4 class="dh-sub">Salary changes</h4>
+            <div id="rateChangesBox"><div class="dh-skel"><i></i><i></i></div></div>
+            <!-- A440 — the notices made from them: drafts, with HR, with the employee, acknowledged -->
+            <h4 class="dh-sub">Salary notices</h4>
+            <div id="salaryNoticesBox"><div class="dh-skel"><i></i><i></i></div></div>
+            <!-- A229 — the same, for incentives, so the cutoff's bonuses read without opening each person -->
+            <h4 class="dh-sub">Incentives</h4>
+            <div id="incentivesBox"><div class="dh-skel"><i></i><i></i></div></div>
+          </section>
+
+          <!-- A444 — Trends: the charts that were Pulse on the home, drawn by js/director-pulse.js -->
+          <section class="dh-panel" id="panelTrends">
+            <p class="dh-note" id="pulseMeta">Payroll over the last cutoffs, the 13th month, the headcount, and what is being collected.</p>
+          <div id="pulse">
+          <div class="dh-pulse">
+            <div class="dh-chart" id="pulseCostBox">
+              <h3>Payroll cost per cutoff</h3>
+              <div class="dh-chart-host"><canvas id="pulseCost" aria-label="Payroll cost per cutoff" role="img"></canvas></div>
+              <div class="dh-chart-fb" id="pulseCostFallback" hidden></div>
+            </div>
+            <div class="dh-ring" id="pulseAccrual"><div class="dh-empty">Loading…</div></div>
+            <div class="dh-dots" id="pulseHeads"><div class="dh-empty">Loading…</div></div>
+            <div class="dh-ded" id="pulseDed"><div class="dh-empty">Loading…</div></div>
+          </div>
+          </div>
+          </section>
+        </section>
+    </div>
+  </main>
+
+  <!-- Salary-deduction modal: the whole content is built by openDeductionModal (.modal-box inside) -->
+  <div class="dh-overlay" id="sdModal"></div>
+
+  <!-- Employee add / edit -->
+  <div class="dh-overlay" id="eeOverlay">
+    <div class="dh-modal">
+      <h3 id="eeModalTitle">Add Employee</h3>
+      <input type="hidden" id="eeEditId">
+      <div class="dh-field"><label for="eeLastName">Last name</label><input type="text" id="eeLastName" placeholder="e.g. ESTUR"></div>
+      <div class="dh-field"><label for="eeFirstName">First name</label><input type="text" id="eeFirstName" placeholder="e.g. NEIL MONDANO"></div>
+      <!-- A260 — a managerial employee paid a set amount per cutoff regardless of hours, and taking no
+           statutory contribution. Sits above Daily Rate because it decides whether Daily Rate matters at all. -->
+      <div class="dh-field"><label for="eePayType">Pay type</label>
+        <select id="eePayType" onchange="_eeSyncPayType()">
+          <option value="Hourly">Hourly, paid from recorded hours</option>
+          <option value="Fixed">Fixed salary, the same amount every cutoff</option>
+        </select></div>
+      <div class="dh-field" id="eeFixedRow" style="display:none;">
+        <label for="eeFixedAmount">Fixed amount (₱) <span class="lc">per cutoff, twice a month</span></label>
+        <input type="number" id="eeFixedAmount" min="0" step="0.01" placeholder="0.00" oninput="_eeCheckPayChange()">
+        <div class="help">Paid in full on both cutoffs whatever the hours. No Pag-IBIG, SSS or PhilHealth; holiday pay does not apply. Withholding tax, cash advances and incentives still do.</div>
+      </div>
+      <div class="dh-field" id="eeDailyRow"><label for="eeDailyRate">Daily rate (₱)</label><input type="number" id="eeDailyRate" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="dh-field"><label for="eeOtherIncome">Other income (₱) <span class="lc">e.g. allowances, per 2nd cutoff</span></label><input type="number" id="eeOtherIncome" min="0" step="0.01" placeholder="0.00"></div>
+      <!-- A309 — the statutory schedule: Pag-IBIG on the 1st cutoff, SSS + PhilHealth on the 2nd, at these
+           per-employee amounts. Blank or 0 means the company default; a one-off 0 is typed in the register cell. -->
+      <div class="dh-field"><label for="eeHdmf">HDMF / Pag-IBIG amount (₱) <span class="lc">1st cutoff only</span></label><input type="number" id="eeHdmf" min="0" step="0.01" placeholder="200.00"><div class="help">Blank or 0 means ₱200.</div></div>
+      <div class="dh-field"><label for="eeSss">SSS amount (₱) <span class="lc">2nd cutoff only</span></label><input type="number" id="eeSss" min="0" step="0.01" placeholder="600.00"><div class="help">Blank or 0 means ₱600.</div></div>
+      <div class="dh-field"><label for="eePhilhealth">PhilHealth amount (₱) <span class="lc">2nd cutoff only</span></label><input type="number" id="eePhilhealth" min="0" step="0.01" placeholder="200.00"><div class="help">Blank or 0 means ₱200.</div></div>
+      <div class="dh-field"><label for="eeDateHired">Date hired</label><input type="date" id="eeDateHired"><div class="help">No Pag-IBIG, SSS or PhilHealth in the month hired; they start the following month. Leave blank for existing staff.</div></div>
+      <div class="dh-field"><label for="eeStatus">Status</label><select id="eeStatus"><option value="Active">Active</option><option value="Inactive">Inactive</option></select></div>
+      <!-- A312 — the login that sees this employee's released payslip on their own dashboard -->
+      <div class="dh-field"><label for="eeUsername">Login account</label><select id="eeUsername"></select><div class="help" id="eeUserHint">Their released payslip appears on this account's dashboard. Suggested from the name; check it.</div></div>
+      <div class="dh-field"><label for="eeTin">TIN</label><input type="text" id="eeTin" maxlength="17" inputmode="numeric" autocomplete="off" placeholder="123-456-789-00000"><div class="help">For the BIR 2316 and the year-end alphalist. Leave blank until known.</div></div>
+      <!-- A198 — revealed only when the pay changes on an edit, so the raise is recorded with a date + reason -->
+      <div class="dh-banner ok" id="eePayChange" style="display:none;">
+        <strong id="eePayChangeMsg">Pay change, recorded in the salary history</strong>
+        <!-- A440 — the change starts with a cutoff, not on a date (Neil, 22 Dec 2026). Nothing is preselected: it decides pay. -->
+        <div class="sn-start" id="eeStart"><span id="eeStartL">Starts with</span>
+          <div class="snx-seg" role="radiogroup" aria-labelledby="eeStartL">
+            <label><input type="radio" name="eeCutoff" id="eeCutoffThis" value=""><span>This cutoff<small id="eeCutoffThisL"></small></span></label>
+            <label><input type="radio" name="eeCutoff" id="eeCutoffNext" value=""><span>Next cutoff<small id="eeCutoffNextL"></small></span></label>
+          </div>
+          <div class="help" id="eeCutoffHelp"></div>
+        </div>
+        <div class="dh-field"><label for="eeReason">Reason</label><input type="text" id="eeReason" placeholder="e.g. annual increase"></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-sm" onclick="closeEEModal()">Cancel</button><button type="button" class="btn-sm primary" onclick="saveEE()">Save</button></div>
+    </div>
+  </div>
+
+  <!-- A198 — per-employee salary-change history -->
+  <div class="dh-overlay" id="rhOverlay">
+    <div class="dh-modal wide">
+      <h3 id="rhTitle">Salary History</h3>
+      <div id="rhBody" class="dh-scroll"></div>
+      <div class="modal-actions"><button type="button" class="btn-sm" onclick="closeRateHistory()">Close</button></div>
+    </div>
+  </div>
+
+  <!-- A229 — add one incentive for this cutoff. Writes to the ledger immediately; it does NOT wait for
+       "Save Pay", because money somebody has been promised should not depend on a later click. -->
+  <div class="dh-overlay" id="incAddOverlay">
+    <div class="dh-modal">
+      <h3 id="incAddTitle">Add incentive</h3>
+      <p class="dh-note" id="incAddPeriod"></p>
+      <!-- A417: from 11–25 Nov 2026 incentives are paid outside payroll -->
+      <p class="dh-inc-note" id="incAddOut" style="display:none;">Paid outside payroll — it is not added to this payslip. Accounting is told and records it in Expenses.</p>
+      <div class="dh-field">
+        <label for="incAmount">Amount (₱)</label>
+        <input type="number" id="incAmount" min="0" step="0.01" placeholder="0.00">
+      </div>
+      <div class="dh-field">
+        <label for="incCategory">What is it for</label>
+        <select id="incCategory">
+          <option>Perfect Attendance</option>
+          <option>Sales Incentive</option>
+          <option>Performance Bonus</option>
+          <option>Commission</option>
+          <option>Referral</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="dh-field">
+        <label for="incReason">Reason <span class="lc">(shows in this employee's history and on their incentive slip)</span></label>
+        <input type="text" id="incReason" maxlength="120" placeholder="e.g. no absences for the whole cutoff">
+      </div>
+      <p class="dh-note">This is paid once, in this cutoff only. It will not carry over to the next one. It adds to gross pay and take-home, and does not change SSS or PhilHealth.</p>
+      <p id="incAddMsg" class="dh-error-text"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn-sm" onclick="closeIncentiveAdd()">Cancel</button>
+        <button type="button" class="btn-sm primary" id="incSaveBtn" onclick="saveIncentiveAdd()">Add incentive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- A229 — every incentive this employee has ever been given, including the voided ones -->
+  <div class="dh-overlay" id="ihOverlay">
+    <div class="dh-modal wide">
+      <h3 id="ihTitle">Incentive History</h3>
+      <div id="ihBody" class="dh-scroll"></div>
+      <div class="modal-actions"><button type="button" class="btn-sm" onclick="closeIncentiveHistory()">Close</button></div>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/payslip.js"></script>                 <!-- A312: the payslip renderer shared with the employee ticket -->
+  <script src="js/auth.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/flow-api.js"></script>
+  <script src="js/flow-docs.js"></script>   <!-- A275: receipts on a salary deduction -->
+  <script src="js/dtr-model.js"></script>
+  <script src="js/salary-notice.js"></script>           <!-- A440: the Salary Adjustment Notice -->
+  <script src="js/director-home.js"></script>           <!-- the payroll itself (its name is from when payroll was the home) -->
+  <script src="js/director-pulse.js"></script>          <!-- A288: the Trends tab -->
+  <script src="js/director-payroll-page.js"></script>
+</body>
+</html>

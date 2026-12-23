@@ -135,8 +135,8 @@ const count = (h, re) => (h.match(re) || []).length;
   ok('the home\'s card stays hidden', p.els.clientsToday.style.display === 'none' && p.calls.length === 1);
 
   sec('6 · the card on the homes');
-  const HOMES = { sales: 'dashboard.html', admin: 'admin.html', hr: 'hr-home.html', management: 'management-home.html', director: 'director-home.html' };
-  for (const role of ROLES) {
+  const HOMES = { sales: 'dashboard.html', admin: 'admin.html', hr: 'hr-home.html', management: 'management-home.html' };   // A444 — the director's home has it in its Team today table
+  for (const role of ROLES.filter(r => HOMES[r])) {
     const k = world(); k.at(2027, 1, 4); call(k, 'checkClientDay', Object.assign({ fill: true }, actor(who('sales')))); k.at(2027, 1, 5);
     p = pg(k, who(role), { js: ['js/clients-today-model.js', 'js/clients-today-card.js'], html: HOMES[role] }); await p.go();
     const e = p.els.clientsToday; h = e.innerHTML;
@@ -149,7 +149,7 @@ const count = (h, re) => (h.match(re) || []).length;
   sec('7 · the menus, the guard, the forward');
   const auth = read('js/auth.js'), nav = read('js/ledger-nav.js');
   ok('the guard admits the five roles', /const FLOW_CLIENTS_TODAY_ROLES = \['sales', 'hr', 'admin', 'management', 'director'\];/.test(auth));
-  ok('both menus link it under the Calendar for the same five', count(auth, /href="clients-today\.html"/g) === 5 && count(nav, /\['Calendar', 'cal', 'calendar\.html'\],[^\n]*\n\s*\['Clients for today', 'clip', 'clients-today\.html'\]/g) === 5, [count(auth, /href="clients-today\.html"/g), count(nav, /clients-today\.html/g)]);
+  ok('both menus link it under the Calendar for the same five', count(auth, /href="clients-today\.html"|one\(\['clients-today', 'Clients for today'\]/g) === 5 && count(nav, /\['Calendar', 'cal', 'calendar\.html'\],[^\n]*\n\s*\['Clients for today', 'clip', 'clients-today\.html'\]/g) === 5, [count(auth, /href="clients-today\.html"/g), count(nav, /clients-today\.html/g)]);
   ok('the old guide\'s page only sends people on, and nothing links it', /js\/page-moved\.js" data-to="clients-today\.html"/.test(read('follow-up-guide.html')) && !/follow-up-guide\.html/.test(auth + nav));
 
   sec('8 · the daily report');

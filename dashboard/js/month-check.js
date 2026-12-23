@@ -113,11 +113,17 @@ function render() {
 
   const banner = res.safeguards ? '' :
     '<div class="mc-banner bad">The safeguards are switched off (FlowSettings: safeguards = off), so saves are not being checked. Switch them back on once the reason for turning them off has passed.</div>';
-  const index = `<ul class="mc-index" aria-label="Checks">${res.checks.map(c => `
-    <li class="${c.items.length ? 'hit' : 'zero'}"><a href="#mc-${mcE(c.key)}"><span>${mcE(c.title)}</span>
-      <span class="n">${c.items.length ? c.items.length : 'none'}</span></a></li>`).join('')}</ul>`;
-  const sections = res.checks.map(sectionHtml).join('');
-  document.getElementById('mcBody').innerHTML = banner + index + sections + reviewHtml();
+  document.getElementById('mcBody').innerHTML = banner + indexHtml(res.checks, 'Checks') + res.checks.filter(c => c.items.length).map(sectionHtml).join('') + reviewHtml();
+}
+
+/* A446 — Neil, 23 Dec 2026: only what has something to look at is listed. The checks that found nothing are one line that
+   opens to their names, so it can still be seen that they ran. */
+function indexHtml(checks, label) {
+  const hits = checks.filter(c => c.items.length), clear = checks.filter(c => !c.items.length);
+  return (hits.length ? `<ul class="mc-index" aria-label="${mcE(label)}">${hits.map(c => `
+    <li class="hit"><a href="#mc-${mcE(c.key)}"><span>${mcE(c.title)}</span><span class="n">${c.items.length}</span></a></li>`).join('')}</ul>` : '') +
+    (clear.length ? `<details class="mc-clear"><summary>${clear.length === checks.length ? 'All ' + checks.length + ' checks found nothing' : clear.length + (clear.length === 1 ? ' check' : ' checks') + ' found nothing'}</summary>
+    <ul>${clear.map(c => `<li id="mc-${mcE(c.key)}"><b>${mcE(c.title)}</b><span>${mcE(c.why)}</span></li>`).join('')}</ul></details>` : '');
 }
 
 /* A432 — the review lists, after the month's checks: their own index, the same sections, not filtered by month. */
@@ -127,18 +133,14 @@ function reviewHtml() {
   const n = checks.reduce((t, c) => t + c.items.length, 0);
   const cut = mcReview.cutover ? new Date(mcReview.cutover + 'T00:00:00').toLocaleDateString('en-PH', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   return `<div class="mc-group" id="mc-review"><h2 class="mc-group-t">Records to review <span class="c">${n || 'none'}</span></h2>
-    <p class="mc-why">All months, not only the one picked above. Read-only: nothing here changes a record.${cut ? ` Rows dated before ${mcE(cut)} are marked history (the migrated records).` : ''}</p></div>
-    <ul class="mc-index" aria-label="Records to review">${checks.map(c => `
-    <li class="${c.items.length ? 'hit' : 'zero'}"><a href="#mc-${mcE(c.key)}"><span>${mcE(c.title)}</span>
-      <span class="n">${c.items.length ? c.items.length : 'none'}</span></a></li>`).join('')}</ul>` + checks.map(sectionHtml).join('');
+    <p class="mc-why">All months, not only the one picked above. Read-only: nothing here changes a record.${cut ? ` Rows dated before ${mcE(cut)} are marked history (the migrated records).` : ''}</p></div>` + indexHtml(checks, 'Records to review') + checks.filter(c => c.items.length).map(sectionHtml).join('');
 }
 
 function sectionHtml(c) {
   const where = MC_WHERE[c.key];
   const n = c.items.length;
-  const head = `<h2>${mcE(c.title)} <span class="c">${n ? n : 'none'}</span></h2>
-    <p class="mc-why">${mcE(c.why)}${n && where ? ` Correct it on <a href="${mcE(where)}">${mcE(pageName(where))}</a>.` : ''}</p>`;
-  if (!n) return `<section class="mc-sec" id="mc-${mcE(c.key)}">${head}<p class="mc-none">Nothing found.</p></section>`;
+  const head = `<h2>${mcE(c.title)} <span class="c">${n}</span></h2>
+    <p class="mc-why">${mcE(c.why)}${where ? ` Correct it on <a href="${mcE(where)}">${mcE(pageName(where))}</a>.` : ''}</p>`;
   const isOv = c.key === 'overrides' || !c.items.some(it => it.amount != null);   // A432 — lists with no amounts drop the column
   const rows = c.items.map(it => `<tr>
       <td>${mcE(it.ref)}</td>

@@ -477,7 +477,7 @@ sec('8b · A363: the director reads a rep\'s own report; a rep keeps their own')
   ok('  and saving does nothing at all', run('SR_UI.unsaved') === false);
   run('SR_UI.ro = false;');
   ok('the head carries "Whose report" for the director (Me first), a Read only chip, and no picker on a rep\'s own page',
-     /<option value="">Me \(my trial\)<\/option>/.test(SRC) && /id="srWho" aria-label="Whose report to read"/.test(SRC) && /SR_UI\.own \|\| !SR_UI\.people\.length \? ''/.test(SRC) && /<span class="sr-chip">Read only<\/span>/.test(SRC));
+     /<option value="">Me<\/option>/.test(SRC) && /id="srWho" aria-label="Whose report to read"/.test(SRC) && /SR_UI\.own \|\| !SR_UI\.people\.length \? ''/.test(SRC) && /<span class="sr-chip">Read only<\/span>/.test(SRC));
   ok('  the director reads their sent mail by their login; their received mail stays theirs', /apiFetchEmailLogToday\(SR_UI\.ro \? SR_UI\.me\.username : undefined, day\)/.test(SRC) && /if \(SR_UI\.ro\) receivedState = 'private';/.test(SRC) &&
      /received mail stays private to/.test(SRC));
   ok('  a click that would write is ignored while reading (only the records, the filters, the week and A405\'s Try again answer)', /if \(SR_UI\.ro && !b\.hasAttribute\('data-rec'\) && !b\.hasAttribute\('data-feed'\) && !b\.hasAttribute\('data-week'\) && !b\.hasAttribute\('data-mailretry'\)\) return;/.test(SRC));

@@ -77,6 +77,7 @@ function flowKeepFresh(load) {
 }
 
 function _flowCacheClear() {
+  if (typeof _flowDay !== 'undefined') Object.keys(_flowDay).forEach(k => { delete _flowDay[k]; });   // A447 — the director's shared reads too
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const k = sessionStorage.key(i);
@@ -265,6 +266,7 @@ const FLOW_SECURED_ACTIONS = [
   'getItemBook', 'getItemCard', 'getItemHistory', 'getItemPhotos', 'saveItemDetails',   // A387 — the Item Book
   'getBulletin', 'getBulletinFile', 'saveBulletin', 'archiveBulletin', 'ackBulletin', 'previewBulletinMemos', 'importBulletinMemos',   // A390
   'getShutdowns', 'saveShutdown', 'archiveShutdown',   // A391 — the shutdown calendar
+  'getDirectorDay',   // A447 — the director's home in small reads
   'getClientDay', 'checkClientDay', 'saveClientDay', 'logClientDay', 'undoClientDay',   // A438 — clients for today
   'getCalendar',   // A434 — the calendar
   'getFollowUpGuide', 'setFollowUpPlan',   // A393 — the follow-up guide
@@ -599,6 +601,76 @@ function flowItemCardHref(itemId, itemNo, itemName) {
   return 'item-book.html?' + (itemId ? 'id=' + encodeURIComponent(itemId) : 'no=' + encodeURIComponent(itemNo || 'N/A') + '&name=' + encodeURIComponent(itemName || ''));
 }
 
+/* ── A446 · names left out of the lists ────────────────────────────────────────────────────────────────
+ * Neil, 23 Dec 2026: stop showing test, User, Rojan Leo Francisco and Jay Ralph in the daily report, team and rep lists;
+ * their old records stay. FlowSettings hiddenPeople (a JSON list) replaces the four once somebody saves it, on Daily reports.
+ * A name of one word ("User") hides only that exact name. A longer one also hides the same name written longer
+ * ("Jay Ralph" hides "Jay Ralph Jepollo"). The last list read is kept, so a page can ask at once. */
+const FLOW_HIDDEN_DEFAULT = ['test', 'User', 'Rojan Leo Francisco', 'Jay Ralph'];
+let _flowHiddenNow = null;
+function _flowNameKey(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' '); }
+/** A saved value ('["a","b"]') as a list; null when nothing was ever saved, so the four above stand. */
+function flowHiddenParse(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  try { const a = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(a) ? a.map(x => String(x == null ? '' : x).trim()).filter(Boolean) : null; } catch (e) { return null; }
+}
+function flowHiddenNames() {
+  if (_flowHiddenNow) return _flowHiddenNow;
+  let kept = null;
+  try { kept = flowHiddenParse(localStorage.getItem('flow_hidden_people')); } catch (e) { /* storage off */ }
+  return kept || FLOW_HIDDEN_DEFAULT;
+}
+function _flowHiddenKeep(list) {
+  _flowHiddenNow = list || FLOW_HIDDEN_DEFAULT;
+  try { if (list) localStorage.setItem('flow_hidden_people', JSON.stringify(list)); else localStorage.removeItem('flow_hidden_people'); } catch (e) { /* storage off */ }
+  return _flowHiddenNow;
+}
+/** Read the setting (once a page unless fresh); when it cannot be read, the last known list stands. */
+function flowHiddenLoad(fresh) {
+  if (_flowHiddenNow && !fresh) return Promise.resolve(_flowHiddenNow);
+  return fetchFlow('getFlowSettings', {}, fresh ? { fresh: true } : {}).then(r => (r && r.success !== false && r.data ? _flowHiddenKeep(flowHiddenParse(r.data.hiddenPeople)) : flowHiddenNames())).catch(() => flowHiddenNames());
+}
+function flowIsHidden(name, list) {
+  const n = _flowNameKey(name);
+  return !!n && (list || flowHiddenNames()).some(h => { const k = _flowNameKey(h); return !!k && (n === k || (k.indexOf(' ') > 0 && n.indexOf(k + ' ') === 0)); });
+}
+/** A list without them. of(row) gives the row's name; without it the row is the name, or a login ({fullName, name, username}). */
+function flowShown(rows, of) {
+  const at = of || (u => (u && typeof u === 'object' ? u.fullName || u.name || u.username : u));
+  return (rows || []).filter(u => !flowIsHidden(at(u)));
+}
+/** Save the whole list (the director or management; the backend checks). */
+async function flowHiddenSave(names) {
+  const list = (names || []).map(x => String(x || '').trim()).filter((x, i, a) => x && a.findIndex(y => _flowNameKey(y) === _flowNameKey(x)) === i);
+  const r = await postFlow('setFlowSettings', { settings: JSON.stringify({ hiddenPeople: JSON.stringify(list) }) });
+  if (!r || !r.success) throw new Error((r && r.message) || 'The names could not be saved.');
+  return _flowHiddenKeep(list);
+}
+
+/* A447 — the director's day in small reads (getDirectorDay, FlowAPI 215). Home and the bell of every page he opens share
+   them: a part asked for twice within 45 seconds is read once, and any save drops them all (_flowCacheClear). A part is
+   null when it could not be read or an older FlowAPI does not have it; the callers then read the whole lists as before. */
+const _flowDay = {};
+let _flowDayOld = false;
+function flowDirectorDay(parts, o) {
+  const list = String(parts).split(','), fresh = !!(o && o.fresh), now = Date.now(), none = {};
+  list.forEach(k => { none[k] = null; });
+  if (_flowDayOld) return Promise.resolve(none);
+  const ask = list.filter(k => fresh || !_flowDay[k] || now - _flowDay[k].at > 45000);
+  if (ask.length) {
+    const p = postFlow('getDirectorDay', Object.assign({ parts: ask.join(',') }, fresh ? { fresh: true } : {})).then(r => {
+      if (r && /unknown action|not a secured action/i.test(String(r.message || ''))) _flowDayOld = true;
+      return (r && r.success && r.parts) || null;
+    }).catch(() => null);
+    ask.forEach(k => {
+      const one = { at: now, p: p.then(x => (x && x[k] && x[k].success ? x[k] : null)) };
+      _flowDay[k] = one;
+      one.p.then(v => { if (!v && _flowDay[k] === one) delete _flowDay[k]; });   // a read that failed is asked again
+    });
+  }
+  return Promise.all(list.map(k => _flowDay[k].p)).then(v => { const out = {}; list.forEach((k, i) => { out[k] = v[i]; }); return out; });
+}
+
 /* A424 — a version read that failed is not remembered: the next ask reads again. It was kept for the page's life, so one
    dropped read hid every version-gated feature (the quotation builder's Client Book picker) until a reload. */
 function flowVersionAtLeast(n) {
@@ -756,6 +828,11 @@ function renderFlowNav(active) {
   ];
   const el = document.getElementById('flowNav');
   if (!el) return;
+  /* A443 — the director's Apple look has no strip: his menu lists the work, and the search finds the rest (ledger-nav.js
+     LEDGER_MORE). The Classic look has no search, so it keeps the strip. */
+  try {
+    if (document.documentElement.getAttribute('data-look') === 'apple' && typeof ledgerMore === 'function' && JSON.parse(localStorage.getItem('session') || '{}').role === 'director') { el.innerHTML = ''; el.hidden = true; return; }
+  } catch (e) { /* no session: the strip below */ }
   /* A209 — this strip is ROLE-BLIND and injected on 20 other flow pages, so an unmarked Commissions
      pill here would look live to every role no matter what the role navbars say. Easiest leak to
      miss in the whole feature. */

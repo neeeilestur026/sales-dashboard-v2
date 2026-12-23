@@ -140,7 +140,7 @@ async function adrLoadAllEmails(seq) {
   adrEmails = {};
   adrRosterError = '';
   if (typeof apiFetchEmailUsers !== 'function' || typeof apiFetchEmailLogToday !== 'function') return;
-  let list = adrRoster.slice();                     // A314 — the roster already loaded above
+  let list = flowShown(adrRoster);                  // A314 — the roster already loaded above (A446: without the names left out)
   if (!list.length) {
     try {
       const r = await apiFetchEmailUsers();
@@ -222,7 +222,7 @@ function render() {
     if (!disp || byUser[disp]) return;
     byUser[disp] = []; userTasks[disp] = { tasks: [], counts: flowActivityCounts([]) }; names.push(disp);
   });
-  names = Array.from(new Set(names));
+  names = Array.from(new Set(names)).filter(n => !flowIsHidden(n) || adrSubs[n] || adrNotes[n]);   // A446 — left out of the list; a day they wrote a report for still opens
   if (q) names = names.filter(n => n.toLowerCase().includes(q));
   document.getElementById('userCount').textContent = names.length;
 

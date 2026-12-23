@@ -86,43 +86,43 @@ function render() {
   set('kpiUnexplained', pgMoney(R.totals.apOnly));
   set('kpiOrphan', pgMoney(R.totals.orphanJournal));
 
-  let html = '';
-
-  html += pgSection('ok', 'Reconciled', R.reconciled.length, R.totals.reconciled,
-    'The request, the payable and the ledger all agree. Nothing to do.',
-    pgPayTable(R.reconciled, false));
-
-  html += pgSection('warn', 'Paid, but no paid request explains it', R.apOnly.length, R.totals.apOnly,
-    'The money is recorded against the payable and it reached the ledger, but no payment request was '
-    + 'ever marked paid — so there is no record of who released it, no payment method checked and no '
-    + 'proof of payment demanded. Open each request and mark it paid properly.',
-    pgPayTable(R.apOnly, true));
-
-  html += pgSection('bad', 'Unmatched cash postings', R.orphanJournal.length, R.totals.orphanJournal,
-    'These credit Cash against a payable number that no longer exists, so nothing in the system '
-    + 'explains them. They may be genuine payments whose records were tidied away, or ledger residue '
-    + 'from deleted purchase orders — the difference matters and only a bank statement can settle it. '
-    + '<b>Nothing here has been changed.</b>',
-    `<table class="flow-table"><thead><tr><th>Journal</th><th>Names payable</th><th class="num">Cash out</th><th>Why it is here</th></tr></thead>
-      <tbody>${R.orphanJournal.map(o => `<tr><td>${flowEsc(o.entryNo)}</td><td>${flowEsc(o.apNo)}</td>
-        <td class="num">${pgMoney(o.cashOut)}</td><td class="pg-why">${flowEsc(o.why)}</td></tr>`).join('')}</tbody></table>`);
-
-  html += pgSection('bad', 'Paid, but in no ledger at all', R.noLedger.length, R.totals.noLedger,
+  /* A446 — Neil, 23 Dec 2026: what needs somebody comes first, the biggest worry on top; a check with nothing in it goes
+     under those; what agrees is last. */
+  const secs = [
+    [R.noLedger.length, pgSection('bad', 'Paid, but in no ledger at all', R.noLedger.length, R.totals.noLedger,
     'A Type-Other payment request marked Paid writes the request row and nothing else — no payable, '
     + 'no journal entry, no expense. This cash left the company and has never appeared in the books. '
-    + 'A221-5 books an expense at the moment of payment; these predate it and need booking once.',
+    + 'The portal now books the expense when it is paid. These are older and need booking once.',
     `<table class="flow-table"><thead><tr><th>Request</th><th>Payee</th><th class="num">Amount</th><th>Paid</th><th>Purpose</th></tr></thead>
       <tbody>${R.noLedger.map(o => `<tr>
         <td><a class="link-btn" href="flow-other-payables.html">${flowEsc(o.prNo)}</a></td>
         <td>${flowEsc(String(o.payee || '—').slice(0, 30))}</td>
         <td class="num">${pgMoney(o.amount)}</td>
         <td>${flowEsc(flowDate(o.paidAt) || '—')}${o.paidBy ? ' · ' + flowEsc(o.paidBy) : ''}</td>
-        <td>${flowEsc(String(o.purpose || '').slice(0, 40))}</td></tr>`).join('')}</tbody></table>`);
+        <td>${flowEsc(String(o.purpose || '').slice(0, 40))}</td></tr>`).join('')}</tbody></table>`)],
+    [R.orphanJournal.length, pgSection('bad', 'Unmatched cash postings', R.orphanJournal.length, R.totals.orphanJournal,
+    'These credit Cash against a payable number that no longer exists, so nothing in the system '
+    + 'explains them. They may be genuine payments whose records were tidied away, or ledger residue '
+    + 'from deleted purchase orders — the difference matters and only a bank statement can settle it. '
+    + '<b>Nothing here has been changed.</b>',
+    `<table class="flow-table"><thead><tr><th>Journal</th><th>Names payable</th><th class="num">Cash out</th><th>Why it is here</th></tr></thead>
+      <tbody>${R.orphanJournal.map(o => `<tr><td>${flowEsc(o.entryNo)}</td><td>${flowEsc(o.apNo)}</td>
+        <td class="num">${pgMoney(o.cashOut)}</td><td class="pg-why">${flowEsc(o.why)}</td></tr>`).join('')}</tbody></table>`)],
+    [R.apOnly.length, pgSection('warn', 'Paid, but no paid request explains it', R.apOnly.length, R.totals.apOnly,
+    'The money is recorded against the payable and it reached the ledger, but no payment request was '
+    + 'ever marked paid — so there is no record of who released it, no payment method checked and no '
+    + 'proof of payment demanded. Open each request and mark it paid properly.',
+    pgPayTable(R.apOnly, true))]
+  ];
+  let html = secs.filter(x => x[0]).concat(secs.filter(x => !x[0])).map(x => x[1]).join('');
+  html += pgSection('ok', 'Reconciled', R.reconciled.length, R.totals.reconciled,
+    'The request, the payable and the ledger all agree. Nothing to do.',
+    pgPayTable(R.reconciled, false));
 
   /* The identity the page must state rather than imply: every journal entry naming a live payable
      should equal the sum of every Paid (PHP). When those drift apart, the ledger and the payables
      have stopped describing the same events — a worse problem than any single row. */
-  html += `<div class="pg-ident ${R.ledgerAgreesWithPayables ? 'ok' : 'bad'}">
+  const ident = `<div class="pg-ident ${R.ledgerAgreesWithPayables ? 'ok' : 'bad'}">
     ${R.ledgerAgreesWithPayables ? '✓' : '✕'} Matched postings ${pgMoney(R.matchedJournalTotal)}
     ${R.ledgerAgreesWithPayables ? '=' : '≠'} sum of every recorded payment ${pgMoney(R.apPaidTotal)}.
     ${R.ledgerAgreesWithPayables
@@ -131,5 +131,5 @@ function render() {
     <br>Cash the ledger cannot fully account for: <b>${pgMoney(R.unaccounted)}</b> of ${pgMoney(R.ledgerTotal)}.
   </div>`;
 
-  c.innerHTML = html;
+  c.innerHTML = R.ledgerAgreesWithPayables ? html + ident : ident + html;   // A446 — a disagreement is the first thing to read
 }

@@ -19,8 +19,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const s = typeof requireTeamReportsAccess === 'function' ? requireTeamReportsAccess() : null;
   if (!s) return;
   if (typeof renderNavbar === 'function') renderNavbar('team-daily-reports');
+  if (String(s.role).toLowerCase() === 'director') { document.title = 'Daily reports'; const h1 = document.querySelector('.tdr-titles h1'); if (h1) h1.textContent = 'Daily reports'; }   // A445 — his menu's name for it
   TDR.me = s;
   TDR.today = TDR.day = flowToday();
+  const asked = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '').get('day') : '';   // A446 — Team performance opens one day's report
+  if (/^\d{4}-\d{2}-\d{2}$/.test(asked || '') && asked < TDR.today && asked >= srAddDays(TDR.today, -28)) TDR.day = asked;
   const ready = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(185).catch(() => false) : false;
   if (!ready) {
     _tdrId('tdrNotice').innerHTML = '<div class="dh-banner warn">The team\'s new daily reports open here with the next FlowAPI update (version 185). The old daily reports work as before meanwhile.</div>';
@@ -31,8 +34,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   _tdrWire();
   await tdrLoadRoster();
+  if (typeof hpMount === 'function') hpMount({ logins: TDR.logins, onChange: () => { TDR.users = flowShown(TDR.logins); tdrRender(); } });   // A446
   await tdrLoadDay();
-  if (tdrSplit()) { const first = tdrFilter(TDR.groups, TDR.f).reduce((a, g) => a.concat(g.people), [])[0]; if (first) tdrOpen(first, false); }
+  const all = tdrFilter(TDR.groups, TDR.f).reduce((a, g) => a.concat(g.people), []);
+  const want = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '').get('person') : '';   // A444 — the director's home opens one person: ?person=sales|Name
+  const first = (want && all.filter(p => p.role + '|' + p.name === want)[0]) || (tdrSplit() ? all[0] : null);
+  if (first) tdrOpen(first, false);
   TDR.wasSplit = tdrSplit();
   tdrFit();
 });
@@ -45,6 +52,7 @@ async function tdrLoadRoster() {
   let users = [];
   if (typeof apiGetUsers === 'function') users = await apiGetUsers().then(r => keep((r && (r.data || r.users)) || [])).catch(() => []);
   if (!users.length && typeof apiFetchEmailUsers === 'function') users = await apiFetchEmailUsers().then(r => keep(r && r.success ? r.users : [])).catch(() => []);
+  if (typeof flowHiddenLoad === 'function') { TDR.logins = users; await flowHiddenLoad(); users = flowShown(users); }   // A446 — names left out of the lists
   TDR.users = users;
 }
 

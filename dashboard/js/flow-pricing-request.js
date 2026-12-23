@@ -961,7 +961,7 @@ async function prLoadReps() {
   let names = [];
   try {
     const r = typeof apiFetchEmailUsers === 'function' ? await apiFetchEmailUsers() : null;
-    names = ((r && r.users) || []).filter(u => String(u.role || '').toLowerCase() === 'sales')
+    names = flowShown((r && r.users) || []).filter(u => String(u.role || '').toLowerCase() === 'sales')
       .map(u => String(u.fullName || u.username || '').trim()).filter(Boolean);
   } catch (e) { /* the roster is a convenience: fall back to the names already on requests */ }
   if (!names.length) names = prList.map(x => String(x.salesperson || '').trim()).filter(n => n && !/^admin$|^website\b/i.test(n));

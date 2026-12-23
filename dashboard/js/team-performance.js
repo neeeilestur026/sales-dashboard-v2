@@ -69,6 +69,43 @@ function _tpBaseDate() {
    flow-api.js is now the only definition; this wrapper keeps the call sites unchanged. */
 function _tpWeekDates(baseDate, offset) { return flowWeekDates(baseDate, offset); }
 
+/* ── A446 · whose report, and on which days ───────────────────────────────────────────────────────────
+ * The daily report moved to its own page (A348 to A366) while this one still read only the old one, so the rate said 0%.
+ * A day counts as sent when either is in: the old report, or the new one once it is submitted (a saved draft does not
+ * count). Only people who have a daily report are measured, on working days: Monday to Friday. */
+const _TP_REPORTS = ['sales', 'accounting', 'leadgen', 'admin'];
+function _tpWorkday(ymd) { const w = new Date(String(ymd) + 'T00:00:00Z').getUTCDay(); return w !== 0 && w !== 6; }
+/** old: getDailyReports rows; fresh: getProofReports rows → { person: { ymd: record } }. */
+function tpReportDays(old, fresh) {
+  const out = {};
+  (old || []).forEach(s => { const k = _tpKey(s.user); if (k && s.date) (out[k] = out[k] || {})[s.date] = s; });
+  (fresh || []).forEach(r => {
+    const k = _tpKey(r && r.user);
+    if (!k || !r.date || !r.submittedAt || String(r.role || '').toLowerCase() === 'director') return;
+    const day = (out[k] = out[k] || {});
+    if (!day[r.date]) day[r.date] = { user: k, date: r.date, submittedAt: _tpAt(r.submittedAt), blockers: String((r.report && r.report.pm && r.report.pm.blocker) || ''), kind: String(r.kind || r.role || 'sales').toLowerCase(), isNew: true };
+  });
+  return out;
+}
+/** '2026-12-22T08:35:00Z' → '2026-12-22 16:35', Manila time, as the old reports write it. */
+function _tpAt(iso) { const d = new Date(iso); return isNaN(d) ? String(iso || '') : new Date(d.getTime() + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' '); }
+/** Is a report due on this day already? Today's only from 4:30 in the afternoon, Manila, so a morning does not read as missed. */
+function _tpDayDue(d, today, nowMin) { return d < today ? _tpWorkday(d) : d === today && _tpWorkday(d) && (nowMin === undefined ? _tpNowMin() : nowMin) >= 16 * 60 + 30; }
+function _tpNowMin() { const d = new Date(); return ((d.getUTCHours() + 8) % 24) * 60 + d.getUTCMinutes(); }
+/** Reports sent, of the reports due so far (one sent early counts too). Nobody is late for a report their role does not have. */
+function tpDue(recs, days, today, role, nowMin) {
+  const mine = recs || {}, has = !role || _TP_REPORTS.indexOf(role) >= 0 || days.some(d => mine[d]);
+  const due = has ? days.filter(d => _tpDayDue(d, today, nowMin) || (d === today && mine[d] && _tpWorkday(d))) : [];
+  return { done: due.filter(d => mine[d]).length, of: due.length };
+}
+async function _tpReadReports(from, to) {
+  const [old, fresh] = await Promise.all([
+    fetchFlow('getDailyReports', { start: from, end: to }).then(r => (r && r.success ? r.data || [] : [])).catch(() => []),
+    typeof postFlow === 'function' ? postFlow('getProofReports', { kind: 'all', from, to }).then(r => (r && r.success ? r.data || [] : [])).catch(() => []) : Promise.resolve([])
+  ]);
+  return tpReportDays(old, fresh);
+}
+
 function _tpWeekAfterIsFuture(days) {
   const last = new Date(days[6] + 'T00:00:00');
   last.setDate(last.getDate() + 1);
@@ -140,13 +177,7 @@ async function tpLoad() {
   // Submitted daily reports for the week (compliance + the narrative each person wrote).
   _tpReports = {};
   if (_tpOpts.withSubmissions !== false) {
-    try {
-      const sr = await fetchFlow('getDailyReports', { start: days[0], end: days[6] });
-      if (sr && sr.success) (sr.data || []).forEach(s => {
-        const k = _tpKey(s.user);
-        (_tpReports[k] = _tpReports[k] || {})[s.date] = s;
-      });
-    } catch (e) { /* pre-v81 backend — compliance simply shows as none */ }
+    _tpReports = await _tpReadReports(days[0], days[6]);   // A446 — the old and the new daily reports
     if (seq !== _tpSeq) return;
 
     // A156: last week's submission rate for the ribbon's only comparison. One extra call, so the
@@ -156,16 +187,9 @@ async function tpLoad() {
     if (_tpOpts.mode === 'full') {
       try {
         const prev = _tpWeekDates(_tpBaseDate(), _tpOffset - 1);
-        const pr = await fetchFlow('getDailyReports', { start: prev[0], end: prev[6] });
-        if (pr && pr.success) {
-          const seen = {};
-          (pr.data || []).forEach(s2 => { (seen[_tpKey(s2.user)] = seen[_tpKey(s2.user)] || {})[s2.date] = 1; });
-          const people = Object.keys(seen);
-          const elapsedPrev = prev.filter(d => d <= today).length;
-          const of = people.length * elapsedPrev;
-          const done = people.reduce((n, u) => n + Object.keys(seen[u]).length, 0);
-          if (of > 0) _tpPrevRate = Math.round((done / of) * 100);
-        }
+        const seen = await _tpReadReports(prev[0], prev[6]);
+        const sum = flowShown(Object.keys(seen)).map(n => tpDue(seen[n], prev, today, _tpRoleOf(n))).reduce((t, c) => ({ done: t.done + c.done, of: t.of + c.of }), { done: 0, of: 0 });
+        if (sum.of > 0) _tpPrevRate = Math.round((sum.done / sum.of) * 100);
       } catch (e) { /* no prior data — the ribbon shows "vs last week —" */ }
       if (seq !== _tpSeq) return;
     }
@@ -219,7 +243,7 @@ async function tpLoad() {
         // unbounded version raced a cold validateSession and produced spurious 401s.
         if (pastDays.length) await apiFetchEmailLogToday(undefined, pastDays[0]).catch(() => null);
         if (seq !== _tpSeq) return;
-        const roster = _tpRoster.filter(u => String(u.role) !== 'director');
+        const roster = flowShown(_tpRoster).filter(u => String(u.role) !== 'director');
         const jobs = roster.map(u => async () => {
           const name = _tpKey(u.fullName || u.username);
           if (!pastDays.length) return;
@@ -261,15 +285,13 @@ function _tpCounts(u, tasks) {
 
 /** Submission compliance for one person over the week's elapsed days. */
 function _tpCompliance(name, days, today) {
-  const past = days.filter(d => d <= today);
-  const recs = _tpReports[_tpKey(name)] || {};
-  return { done: past.filter(d => recs[d]).length, of: past.length };
+  return tpDue(_tpReports[_tpKey(name)], days, today, _tpRoleOf(name));
 }
 
 /** Names after the page's role/search filters, in the single render order. */
 function _tpVisibleNames() {
   const { users } = _tpData;
-  _tpOrder = Object.keys(users).sort((a, b) => users[b].moves - users[a].moves || a.localeCompare(b));
+  _tpOrder = flowShown(Object.keys(users)).sort((a, b) => users[b].moves - users[a].moves || a.localeCompare(b));
   let names = _tpOrder;
   const roleSel = document.getElementById('tpRoleFilter');
   const search = document.getElementById('tpSearch');
@@ -298,7 +320,7 @@ function tpRenderCompact() {
   // ONE ordering, reused by the render, the charts and every PDF. (The predecessor re-derived this
   // sort inside its PDF builder and then looked charts up by index — a sort change would silently
   // put one person's chart on another person's report.)
-  _tpOrder = Object.keys(users).sort((a, b) => users[b].moves - users[a].moves || a.localeCompare(b));
+  _tpOrder = flowShown(Object.keys(users)).sort((a, b) => users[b].moves - users[a].moves || a.localeCompare(b));
   let names = _tpOrder;
 
   // Optional page-level filters (full mode only).
@@ -328,7 +350,7 @@ function tpRenderCompact() {
     const roleChip = role ? `<span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;padding:0.15rem 0.5rem;border-radius:999px;color:#fff;background:${_TP_ROLE_CHIP[role] || 'var(--hx-ink-3)'};">${_tpe(role)}</span>` : '';
     const compChip = `<span style="font-size:0.68rem;font-weight:700;padding:0.15rem 0.5rem;border-radius:999px;
       background:${c.done >= c.of && c.of ? 'var(--hx-ok-soft)' : 'var(--hx-warn-soft)'};color:${c.done >= c.of && c.of ? 'var(--hx-ok)' : 'var(--hx-warn)'};">
-      ${c.done}/${c.of} report${c.of === 1 ? '' : 's'}</span>`;
+      ${c.of ? c.done + '/' + c.of + ' report' + (c.of === 1 ? '' : 's') : 'No daily report'}</span>`;
     const chips = tasks.map(([label], j) =>
       `<span style="display:inline-block;padding:0.22rem 0.6rem;border:1px solid var(--hx-hair);border-radius:999px;font-size:0.72rem;background:var(--hx-inset);">${_tpe(label)}: <b>${counts[j]}</b></span>`).join(' ');
     const spark = days.map((d, j) =>
@@ -474,14 +496,14 @@ function tpRenderFull() {
     const counts = _tpCounts(u, taskDefs);
     const good = c.of && c.done >= c.of;
     const bad = c.of && c.done <= c.of / 2;
-    const badge = `<span class="badge" style="background:${good ? 'var(--hx-ok-soft)' : bad ? 'var(--hx-red-soft)' : 'var(--hx-warn-soft)'};color:${good ? 'var(--hx-ok)' : bad ? 'var(--hx-red)' : 'var(--hx-warn)'};">${c.done} / ${c.of}</span>`;
+    const badge = `<span class="badge" style="background:${!c.of ? 'var(--hx-inset)' : good ? 'var(--hx-ok-soft)' : bad ? 'var(--hx-red-soft)' : 'var(--hx-warn-soft)'};color:${!c.of ? 'var(--hx-ink-3)' : good ? 'var(--hx-ok)' : bad ? 'var(--hx-red)' : 'var(--hx-warn)'};">${c.of ? c.done + ' / ' + c.of : 'No report'}</span>`;
     // The four tiles follow the person's ROLE, so a rep shows PRs/Quotes/Calls/Emails while
     // accounting shows invoices/payments — the same mix the weekly chart uses.
     const stats = taskDefs.slice(0, 4).map((t, j) =>
       `<div class="pstat"><div class="n">${counts[j]}</div><div class="k">${_tpe(t[0])}</div></div>`).join('');
     const recs = _tpReports[_tpKey(name)] || {};
     const dayBoxes = days.map((d, j) => {
-      const future = d > today;
+      const future = d > today || (!recs[d] && (!c.of || !_tpDayDue(d, today)));   // A446 — nothing was due that day
       const done = !!recs[d];
       return `<div class="pday"><div class="box" style="background:${future ? 'var(--hx-inset)' : done ? 'var(--hx-ok-soft)' : 'var(--hx-red-soft)'};color:${future ? 'var(--hx-ink-3)' : done ? 'var(--hx-ok)' : 'var(--hx-red)'};">${future ? '·' : done ? '✓' : '—'}</div><div class="lab">${_TP_DAYS[j]}</div></div>`;
     }).join('');
@@ -507,10 +529,10 @@ function tpRenderFull() {
     const barColor = consistency >= 80 ? '' : consistency >= 60 ? 'background:var(--hx-warn);' : 'background:var(--hx-red);';
     return `<tr><td style="font-weight:700;">${_tpe(n)}</td>
       <td style="color:var(--hx-ink-3);">${_tpe(_TP_ROLE_LABEL[_tpRoleOf(n)] || _tpRoleOf(n) || '—')}</td>
-      <td class="n"${c.done < c.of ? ' style="color:var(--hx-red);font-weight:700;"' : ''}>${c.done} / ${c.of}</td>
+      <td class="n"${c.done < c.of ? ' style="color:var(--hx-red);font-weight:700;"' : ''}>${c.of ? c.done + ' / ' + c.of : '—'}</td>
       <td class="n">${u.moves}</td><td class="n">${(u.moves / elapsed).toFixed(1)}</td>
       <td><div style="display:flex;align-items:center;gap:8px;"><div class="bar" style="flex:1;"><i style="width:${consistency}%;${barColor}"></i></div>
-        <span style="font-weight:700;font-size:11px;color:${consistency >= 60 ? 'var(--hx-ink-3)' : 'var(--hx-red)'};">${consistency}%</span></div></td></tr>`;
+        <span style="font-weight:700;font-size:11px;color:${!c.of || consistency >= 60 ? 'var(--hx-ink-3)' : 'var(--hx-red)'};">${c.of ? consistency + '%' : '—'}</span></div></td></tr>`;
   }).join('');
 
   body.innerHTML = `
@@ -545,7 +567,7 @@ function tpOpenPerson(name) {
   const tiles = [['Movements', m.totals.moves], ['Calls', m.totals.calls],
     ['Client Visits', m.totals.visits || 0], ['Emails', m.totals.emails],
     ['Documents', m.totals.docs], ['PDFs', m.totals.pdfs],
-    ['Reports', m.totals.submitted + ' / ' + m.totals.reportableDays]]
+    ['Reports', m.totals.reportableDays ? m.totals.submitted + ' / ' + m.totals.reportableDays : '—']]
     .concat(hide ? [] : [[m.totals.amountLabel, flowMoney(m.totals.amount, 'PHP')]])
     .map(([k, v]) => `<div class="pstat"><div class="n">${_tpe(v)}</div><div class="k">${_tpe(k)}</div></div>`).join('');
 
@@ -555,6 +577,7 @@ function tpOpenPerson(name) {
     <td class="n">${d.future ? '—' : (d.visits || 0)}</td>
     <td>${d.future ? '<span style="color:var(--hx-ink-3);">upcoming</span>'
       : d.submitted ? '<span style="color:var(--hx-ok);font-weight:700;">✓ submitted</span>'
+      : d.rest ? '<span style="color:var(--hx-ink-3);">not due</span>'
                     : '<span style="color:var(--hx-red);font-weight:700;">— missed</span>'}</td></tr>`).join('');
 
   const part = (l, t) => t ? `<div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;color:var(--hx-navy-text);margin-top:0.4rem;">${l}</div><div style="font-size:0.82rem;white-space:pre-wrap;">${_tpe(t)}</div>` : '';
@@ -563,6 +586,7 @@ function tpOpenPerson(name) {
         <div style="font-size:0.78rem;font-weight:700;">${_tpe(r.date)}
           ${r.status === 'Reviewed' ? `<span style="font-weight:600;color:var(--hx-cyan-ink);"> · reviewed by ${_tpe(r.reviewedBy)}</span>` : ''}</div>
         ${part('Highlights', r.highlights) + part('Blockers', r.blockers) + part('Plan', r.plan)
+          + (r.isNew ? `<a class="tp-open" href="team-daily-reports.html?person=${encodeURIComponent(r.kind + '|' + name)}&amp;day=${_tpe(r.date)}">Open the daily report</a>` : '')
           || '<div style="font-size:0.8rem;color:var(--hx-ink-3);font-style:italic;">Submitted with no written notes.</div>'}
       </div>`).join('')
     : '<div class="mf-empty">No daily reports submitted this week.</div>';
@@ -642,7 +666,7 @@ function _tpPersonModel(name) {
     chartImg: _tpChartImg[name] || '',
     days: days.map((d, j) => ({ date: d, dayName: _TP_DAYS[j], moves: u.perDay[j],
       calls: u.perDayCalls[j], visits: (u.perDayVisits || [])[j] || 0, emails: 0,
-      submitted: !!recs[d], future: d > today })),   // A189
+      submitted: !!recs[d], future: d > today, rest: !recs[d] && (!c.of || !_tpDayDue(d, today)) })),   // A189; A446 rest: no report was due
     submissions: Object.keys(recs).map(k => recs[k]),
   };
 }

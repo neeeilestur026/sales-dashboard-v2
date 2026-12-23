@@ -58,7 +58,7 @@ sec('1 · the menus of accounting, admin and management (review 4.5)');
      sect(r, 'Setup').some(x => x[0] === 'month-check.html') && sect(r, 'Setup').some(x => x[0] === 'order-recording.html') && !sect(r, 'Collect').some(x => x[0] === 'month-check.html')));
   ok('  each page is in a menu once', ['admin', 'accounting', 'management'].every(r => { const p = pagesOf(r); return p.length === new Set(p).size; }));
   ok('Books (the switched-off engine) is in no menu, either look', !/'books\.html'/.test(NAV) && !/href="books\.html"/.test(AUTH));
-  ok('  the director keeps its menu, less Books', C.__N.director.map(s => s[0]).join('|') === 'Home|Calendar|Clients for today|Pricing|Client Book|Client hub|Quotes|Payables|Reports|Team|Tools');
+  ok('  the director has his own groups since A445 (tests/flow/a445-director-menu.js), without Books', C.__N.director.map(s => s[0]).join('|') === 'Home|Calendar|Clients for today|Payroll|Clients|Sales|Money|Reports|Team|Tools');
   ok('order recording admits the three roles', ['admin', 'accounting', 'management'].every(r => guardAdmits('order-recording.html', r)));
 }
 
@@ -70,7 +70,7 @@ sec('2 · pages of one job as tabs (review 4.6, js/hx-tabs.js)');
     management: ['flow-sales-orders.html', 'management-sales-orders.html', 'flow-payment-requests.html', 'flow-ap-aging.html', 'ap-aging-monthly.html', 'flow-accounting.html', 'accounting-summary.html', 'balance-sheet.html', 'flow-inventory.html', 'item-book.html', 'all-daily-reports.html', 'team-daily-reports.html']
   };
   const all = [].concat(...vm.runInContext("HX_TABS", C).map(g => g.tabs.map(t => t[0])));
-  ok('six groups, ' + all.length + ' pages, each in one group', vm.runInContext("HX_TABS", C).length === 6 && all.length === new Set(all).size && all.length === 17);
+  ok('eight groups (A445: the director\'s two), ' + all.length + ' pages, each in one group', vm.runInContext("HX_TABS", C).length === 8 && all.length === new Set(all).size && all.length === 24);
   const shut = [], notOld = [], unreachable = [];
   ['admin', 'accounting', 'management'].forEach(r => vm.runInContext("HX_TABS", C).forEach(g => g.tabs.forEach(t => {
     if (t[2].indexOf(r) < 0) return;
@@ -84,7 +84,7 @@ sec('2 · pages of one job as tabs (review 4.6, js/hx-tabs.js)');
   eq('  and its strip holds a page that IS in the menu (one click away)', unreachable, []);
   ok('  every page a role had before is still in its menu or its tabs', ['admin', 'accounting', 'management'].every(r => OLD[r].every(p => pagesOf(r).indexOf(p) >= 0 ||
      !!vm.runInContext('hxTabsFor(' + JSON.stringify(p) + ',' + JSON.stringify(r) + ')', C))));
-  ok('no strip for the director, sales or HR, and none with one tab left', ['director', 'sales', 'hr'].every(r => all.every(p => vm.runInContext('hxTabsFor(' + JSON.stringify(p) + ',' + JSON.stringify(r) + ')', C) === null)) &&
+  ok('no strip for sales or HR, and none with one tab left', ['sales', 'hr'].every(r => all.every(p => vm.runInContext('hxTabsFor(' + JSON.stringify(p) + ',' + JSON.stringify(r) + ')', C) === null)) &&
      vm.runInContext("hxTabsFor('payment-requests.html','management')", C) === null);
   eq('  management on the payment requests page: no strip (it never had the sales list)', vm.runInContext("hxTabsFor('flow-payment-requests.html','management')", C), null);
   const h = vm.runInContext("hxTabsHtml('ap-aging-monthly.html','accounting')", C);
@@ -92,7 +92,7 @@ sec('2 · pages of one job as tabs (review 4.6, js/hx-tabs.js)');
   eq('  the side menu lights up the group\'s entry on a page with none of its own', vm.runInContext("hxTabsHome('ap-aging-monthly.html','accounting',['flow-ap-aging.html'])", C), 'flow-ap-aging.html');
   ok('  ledger-nav.js asks it (both looks)', (NAV.match(/here = _lgHere\(role\)/g) || []).length === 2 && /hxTabsHome\(here, role, menu\)/.test(NAV));
   const missing = all.filter(p => !/<script src="js\/auth\.js"><\/script>\s*<script src="js\/hx-tabs\.js"><\/script>[^\n]*\s*<script src="js\/ledger-nav\.js"><\/script>/.test(read(p)));
-  eq('the 17 pages load it between auth.js and ledger-nav.js', missing, []);
+  eq('the 24 pages load it between auth.js and ledger-nav.js', missing, []);
   ok('  the strip is drawn first in the page\'s main area, not printed, and answers the press', /main\.insertAdjacentHTML\('afterbegin', html\)/.test(TABS) && /@media print\{\.hx-tabs\{display:none\}\}/.test(TABS) &&
      /a\.hx-tab:active\{transform:scale\(\.97\)\}/.test(TABS) && /prefers-reduced-motion: reduce/.test(TABS));
   ok('  it escapes through api.js', /const esc = hxEsc;/.test(TABS));

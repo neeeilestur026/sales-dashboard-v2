@@ -53,7 +53,7 @@ async function salesReport(id, opts) {
   }
   if (!SR_UI.own && typeof apiGetUsers === 'function') {   // A363 — the reps whose own report the director can read
     const users = await apiGetUsers().then(r => (r && (r.data || r.users)) || []).catch(() => []);
-    SR_UI.people = users.filter(u => String(u.role || '').toLowerCase() === 'sales')
+    SR_UI.people = flowShown(users).filter(u => String(u.role || '').toLowerCase() === 'sales')
       .map(u => ({ name: String(u.fullName || u.name || u.username || '').trim(), username: String(u.username || '') })).filter(u => u.name)
       .sort((a, b) => a.name.localeCompare(b.name));
     const kept = _srPickGet(), hit = SR_UI.people.find(u => u.name === kept);
@@ -280,7 +280,7 @@ function _srRenderDay() {
   const day = SR_UI.day, me = SR_UI.me;
   const ro = SR_UI.ro, dis = ro ? ' disabled' : '';
   const pick = SR_UI.own || !SR_UI.people.length ? '' : '<label class="tr-pick"><span>Whose report</span><select class="sr-in" id="srWho" aria-label="Whose report to read">' +
-    '<option value="">Me (my trial)</option>' + SR_UI.people.filter(u => !_srSame(u.name, SR_UI.self.name)).map(u => '<option' + (u.name === me.name && ro ? ' selected' : '') + '>' + _srE(u.name) + '</option>').join('') + '</select></label>';
+    '<option value="">Me</option>' + SR_UI.people.filter(u => !_srSame(u.name, SR_UI.self.name)).map(u => '<option' + (u.name === me.name && ro ? ' selected' : '') + '>' + _srE(u.name) + '</option>').join('') + '</select></label>';
   head.innerHTML =
     '<div class="sr-title"><h2>' + (SR_UI.own ? 'My daily report' : 'Sales Daily Report') + '</h2><span class="sr-who">' + _srE(me.name) + '</span>' + (ro ? '<span class="sr-chip">Read only</span>' : '') + '</div>' +
     '<div class="dh-actions sr-tools">' + pick +
@@ -296,12 +296,12 @@ function _srRenderDay() {
   if (!SR_UI.backend) notes.push('<div class="dh-banner warn">' + (ro ? 'Saved reports need the FlowAPI update (version ' + (SR_UI.view ? '185' : '184') + ') before they can be read here.' : 'Saving needs the FlowAPI update (version ' + (SR_UI.own ? '184' : '177') + '). Until it is pasted, what you log is kept on this computer only.') +
     (SR_UI.backendMsg && !/Unknown action|not a secured action/i.test(SR_UI.backendMsg) ? ' (' + _srE(SR_UI.backendMsg) + ')' : '') + '</div>');
   if (SR_UI.failed.length) notes.push('<div class="dh-banner warn">Could not read: ' + _srE(SR_UI.failed.join(', ')) + '. The numbers that need them may be short — reload the page.</div>');
-  if (SR_UI.state.legacy) notes.push('<p class="dh-meta">This day was first filled in with the earlier trial form; what you typed there is kept with the report.</p>');
+  if (SR_UI.state.legacy) notes.push('<p class="dh-meta">This day was first filled in with the earlier form; what you typed there is kept with the report.</p>');
   body.innerHTML = notes.join('') +
     '<p class="sr-trial">' + (ro ? 'Read only — ' + _srE(me.name) + '\'s own report: the lines they logged, their 4:30 report, and the portal\'s count of their records and sent mail. Their received mail' +
         (SR_UI.view && SR_UI.selfRole !== 'director' ? ' and Client Book stay' : ' stays') + ' private to them.'
       : SR_UI.own ? 'Your daily report. Nothing here changes the real call log, visits or quotations.'
-      : 'Trial — only you can see this report. Nothing here changes the real call log, visits or quotations.') + '</p>' +
+      : 'Only you can see this report. Nothing here changes the real call log, visits or quotations.') + '</p>' +
 
     '<section class="sr-block" aria-labelledby="srNumsH"><h3 id="srNumsH">Today\'s numbers</h3>' +
       '<p class="sr-rowlab ok">The portal fills these</p><div class="sr-tiles" id="srTilesA"></div>' +
@@ -648,7 +648,7 @@ function _srVisitsHtml(dt) {
     '<div class="sr-grid2"><label>Next action<input type="text" class="sr-in" name="nextAction" maxlength="120" placeholder="Send the RFQ form"></label>' +   // A403
       '<label>Next step date<input type="date" class="sr-in" name="nextDate"></label></div>' +
     '<label>Recap email<select class="sr-in" name="recap"><option value="">No recap email yet</option>' + recaps + '</select></label>' +
-    '<div class="sr-formfoot"><span class="sr-help">The visit photo is attached when this goes live; the trial does not store photos.</span>' +
+    '<div class="sr-formfoot"><span class="sr-help">This form does not keep the visit photo.</span>' +
       '<button type="submit" class="btn-sm primary">Save visit</button></div></form>';
 }
 
@@ -971,7 +971,7 @@ function _srLineDialog(type, editId, back) {
     fields = quoteSel + pills('result', ['Won', 'Lost'], v.result) +
       '<label>If lost, why<select class="sr-in" name="reason"><option value="">—</option>' + SR_LOST_REASONS.map(r => '<option' + (v.reason === r ? ' selected' : '') + '>' + r + '</option>').join('') + '</select></label>' +
       '<label>What happened (one line)<input type="text" class="sr-in" name="note" value="' + _srE(v.note) + '"></label>' +
-      '<p class="sr-help">In the trial this line does not change the quotation. When it goes live, Lost closes the quotation and Won waits for its sales order.</p>';
+      '<p class="sr-help">This line does not change the quotation. Set it Won or Lost on Quotation status.</p>';
   } else if (t === 'Performance call') {
     fields = '<div class="sr-grid2"><label>Company<input type="text" class="sr-in" name="company" list="srBookCos" required value="' + _srE(v.company) + '"></label>' +
       '<label>Person and position<input type="text" class="sr-in" name="person" value="' + _srE(v.person) + '"></label></div>' +

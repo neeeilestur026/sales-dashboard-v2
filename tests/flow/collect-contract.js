@@ -82,9 +82,9 @@ function authCtx(role, next, page) {
   ok('the guard remembers Collect before sending you to sign in', a.c.requireCollectAccess() === null && a.ss.hx_next === 'collect.html' && a.c.location.href === 'index.html');
   a = authCtx('sales');
   ok('a sales login is sent home', a.c.requireCollectAccess() === null && a.c.location.href === 'dashboard.html');
-  [['director', true], ['accounting', false], ['admin', false], ['management', false], ['sales', false]].forEach(([role, want]) => {
+  [['director', false], ['accounting', false], ['admin', false], ['management', false], ['sales', false]].forEach(([role, want]) => {
     const x = authCtx(role); x.c.renderNavbar('x');
-    eq(role + ' has a Collect link', /href="collect\.html"/.test(x.html()), want);
+    eq(role + ' has a Collect link', /href="collect\.html"/.test(x.html()), want);   // A445: it is under + on his phone, and in the search
   });
 }
 

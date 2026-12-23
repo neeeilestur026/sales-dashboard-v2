@@ -22,6 +22,7 @@ function _spE(s) { return typeof flowEsc === 'function' ? flowEsc(s) : String(s 
 function _spId(id) { return document.getElementById(id); }
 function _spFail(e) { return { success: false, message: String(e && e.message || e) }; }
 function _spToast(text, tone) { if (typeof window.hxToast === 'function') window.hxToast(text, { tone: tone || 'ok' }); }
+function _spNow() { return typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10); }   // A447 — today itself; _spToday is the day the plan on the screen is from
 function _spToday() { return (SP.data && SP.data.today) || (typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10)); }
 function _spQs(k) { try { return new URLSearchParams(location.search || '').get(k) || ''; } catch (e) { return ''; } }
 function _spFirst(name) { return String(name || '').split(' ')[0] || name; }
@@ -61,14 +62,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 function spLastRep() { try { return localStorage.getItem('hx_sp_rep:' + SP.me) || ''; } catch (e) { return ''; } }
 function spKeepRep() { try { if (SP.over && SP.user) localStorage.setItem('hx_sp_rep:' + SP.me, SP.user); } catch (e) { /* fine */ } }
 
-/* ── load: one read, drawn at once from this browser's last copy (today's only) ─────────────────── */
+/* ── load: one read, drawn at once from this browser's last copy ──────────────────────────────────
+   A447 — a copy of an earlier day too (Neil, 23 Dec 2026: the first open of the day took 30–40 s). It says which day it
+   is from until the new one is in, and keeps saying so when the new one cannot be read. */
 
 function spCacheKey() { return 'hx_sp1:' + SP.me + ':' + (SP.user || 'me') + ':' + SP.year; }
 function spFromCache() {
-  try { const c = JSON.parse(localStorage.getItem(spCacheKey()) || 'null'); return c && c.success && c.today === (typeof flowToday === 'function' ? flowToday() : '') && Array.isArray(c.accounts) ? c : null; }
+  try { const c = JSON.parse(localStorage.getItem(spCacheKey()) || 'null'), t = Date.parse(_spNow()) - Date.parse(c && c.today); return c && c.success && t >= 0 && t <= 7 * 86400000 && Array.isArray(c.accounts) ? c : null; }
   catch (e) { return null; }
 }
 function spToCache(r) { try { localStorage.setItem(spCacheKey(), JSON.stringify(r)); } catch (e) { /* storage full or blocked: fine */ } }
+function spSync() { return typeof hxCopyNote === 'function' ? hxCopyNote(SP.data && SP.data.today, _spNow(), SP.stale) : SP.stale ? 'Updating…' : ''; }
 function spSkeleton() {
   return '<div class="sp-skel" aria-hidden="true"><span class="sp-sk big"></span><span class="sp-sk bar"></span>' +
     Array.from({ length: 6 }, () => '<span class="sp-sk row"></span>').join('') + '</div><p class="sp-sr" role="status">Reading the plan…</p>';
@@ -94,7 +98,7 @@ async function spLoad() {
 async function spLoadTeam() {
   const r = await postFlow('getSalesPlan', { year: SP.year, all: true }).catch(_spFail);
   if (!(r && r.success && r.all)) { SP.team = null; spDrawTeam(); return; }
-  SP.team = r;
+  SP.team = Object.assign({}, r, { people: flowShown(r.people, p => p.user), out: (r.people || []).filter(p => flowIsHidden(p.user)) });   // A446 — names left out of the lists; what they sold is still counted
   spDrawHead();
   spDrawTeam();
 }
@@ -112,13 +116,13 @@ function spDrawHead() {
     ? 'Your ' + SP.year + ' target, accounts, sales, pipeline and activity — filled in from the portal. Change only what it cannot know.'
     : who + '\'s ' + SP.year + ' target, accounts, sales, pipeline and activity, filled in from the portal.';
   const cy = parseInt(_spToday().slice(0, 4), 10), years = [cy - 1, cy, cy + 1];
-  const people = (d && d.people && d.people.length ? d.people : (SP.team ? SP.team.people.map(p => p.user) : [])).slice();
+  const people = flowShown(d && d.people && d.people.length ? d.people : (SP.team ? SP.team.people.map(p => p.user) : []));
   if (who && people.indexOf(who) < 0 && SP.over) people.unshift(who);
   _spId('spControls').innerHTML =
     (SP.over && people.length ? '<label class="sp-pick"><span>Rep</span><select id="spUser">' + people.map(u => '<option' + (u === who ? ' selected' : '') + '>' + _spE(u) + '</option>').join('') + '</select></label>' : '') +
     '<label class="sp-pick"><span>Year</span><select id="spYear">' + years.map(y => '<option value="' + y + '"' + (y === SP.year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></label>' +
     '<button type="button" class="btn btn-secondary sp-download" id="spDownload">Download Excel</button>';
-  _spId('spSync').textContent = SP.stale ? 'Updating…' : '';
+  _spId('spSync').textContent = spSync();
 }
 
 function spWire() {
@@ -178,6 +182,7 @@ function spDrawTeam() {
       (t.may && t.may.cost ? '<td class="num">' + (p.gp === null ? '—' : spShort(p.gp)) + '</td>' : '') +
       '<td class="num">' + p.accounts + '</td></tr>';
   }).join('');
+  const outSold = (t.out || []).reduce((s, p) => s + (Number(p.ytd) || 0), 0);   // A446
   const none = t.unassigned || [], noneSum = none.reduce((s, x) => s + x.amount, 0);
   el.hidden = false;
   el.innerHTML = '<div class="sp-teamhead"><h2>The team in ' + t.year + '</h2><span class="sp-teamlinks">' +
@@ -185,7 +190,8 @@ function spDrawTeam() {
     (SP.role === 'director' && t.lists && t.lists.tierFrom ? '<button type="button" class="sp-link" data-orderlinks>Connect orders to quotations</button>' : '') + '</span></div>' +   // A407
     '<div class="sp-scroll"><table class="sp-table sp-teamtable"><thead><tr><th scope="col">Rep</th><th scope="col" class="num">Year target</th><th scope="col" class="num">So far</th><th scope="col" class="num">Achieved</th>' +
     (inYear ? '<th scope="col" class="num">' + SP_MONTHS_LONG[mi] + '</th>' : '') + '<th scope="col" class="num">Pipeline, weighted</th>' + (t.may && t.may.cost ? '<th scope="col" class="num">Gross profit</th>' : '') +
-    '<th scope="col" class="num">Accounts</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    '<th scope="col" class="num">Accounts</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    (outSold > 0 ? '<p class="sp-sub">Another ' + spShort(outSold) + ' this year was sold by ' + _spE(t.out.filter(p => p.ytd > 0).map(p => p.user).join(' and ')) + ', who you took off the lists.</p>' : '');
 }
 function spUnassignedSheet(back) {
   const list = (SP.team && SP.team.unassigned) || [];
@@ -287,7 +293,7 @@ function spDraw() {
     Object.keys(n).forEach(t => { const el = _spId('spTabN-' + t); if (el) el.textContent = n[t] ? String(n[t]) : ''; });
   }
   requestAnimationFrame(() => spPlaceThumb(true));
-  _spId('spSync').textContent = SP.stale ? 'Updating…' : '';
+  _spId('spSync').textContent = spSync();
   spDrawBody(false);
 }
 function spDrawBody(enter) {

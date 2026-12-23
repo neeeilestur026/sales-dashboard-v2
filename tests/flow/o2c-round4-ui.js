@@ -249,7 +249,7 @@ function load(files, html, session) {
     ok('  styled as a column whose middle scrolls', /\.flow-modal\.has-foot \{ display: flex; flex-direction: column; overflow: hidden; \}/.test(read('css/flow.css')) &&
        /\.flow-modal\.has-foot > \.flow-modal-scroll \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/.test(read('css/flow.css')));
     ok('Purchase Orders: the supplier list opens when the empty box is entered', /id="supplier"[^>]*onfocus="poSupOpen\(this\)"/.test(po) && /function poSupOpen/.test(read('js/flow-purchase-orders.js')));
-    ok('the director\'s home links Order recording', /<a href="order-recording\.html" class="dh-btn"/.test(read('director-home.html')));
+    ok('Order recording is in the director\'s menu (A444: no button on his home)', /\['order-recording\.html', 'Order recording'\]/.test(read('js/ledger-nav.js').split('director: [')[1].split('\n  ],')[0]));
   }
 
   console.log(FAIL ? `\n${FAIL} of ${N} FAILED` : `\nall ${N} passed`);

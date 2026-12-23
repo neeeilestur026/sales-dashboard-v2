@@ -71,7 +71,7 @@
     admin: [['Sell'], ['Buy'], ['Stock']],   // A432 — the regrouped menus (review 4.5); the tab keeps the word people know
     accounting: [['Collect'], ['Buy', 'Pay'], ['Books']],
     management: [['Approvals'], ['Sell'], ['Collect', 'Money']],
-    director: [['Quotes'], ['Payables'], ['Team']],
+    director: [['Sales'], ['Money'], ['Team']],   // A445
     leadgen: [['Report'], ['Quotes']],
     hr: [['People'], ['Work']],
     marketing: [['Report']]
@@ -92,7 +92,6 @@
     admin: [['#queues', 'Queues', 'inbox'], ['#activity', 'Recent activity', 'trend'], ['#inventory', 'Inventory', 'box'], ['#profit', 'Revenue and net profit', 'chart']],
     'accounting-home': [['#profit', 'Revenue and net profit', 'chart']],   // A432: the modules, revenue and shipment blocks left the home
     'management-home': [['#pulse', 'Income statement', 'chart'], ['#teamDailyReports', 'New daily reports', 'clip'], ['#team', 'Daily reports', 'users'], ['#operations', 'Operations', 'box'], ['#hr', 'HR', 'users']],
-    'director-home': [['#clientBook', 'Client Book', 'book'], ['#pulse', 'Pulse', 'trend'], ['#team', 'Team', 'users'], ['#payroll', 'Payroll workspace', 'card']],
     'hr-home': [['#hrmods', 'HR modules', 'users'], ['#mkmods', 'Marketing modules', 'pen'], ['#teamDailyReports', 'New daily reports', 'clip'], ['#newsec-daily-reports', 'Daily reports', 'clip']],
     'marketing-home': [['#trackers', 'Trackers', 'clip'], ['#newsec-daily-reports', 'Daily reports', 'users']],
     'leadgen-home': [['#trackers', 'Trackers', 'clip'], ['#newsec-daily-reports', 'Daily reports', 'users']],
@@ -125,7 +124,7 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { root.addEventListener(ev, up); });
   }
 
-  var S = null, role = '', pages = [], homeHref = 'index.html', built = false;
+  var S = null, role = '', pages = [], findable = [], homeHref = 'index.html', built = false;
   window.hxPhone = { kindOf: kindOf, TABS: TABS, CREATE: CREATE, FOLD: FOLD, tabsFor: tabsFor, restFor: restFor, actionsFor: actionsFor };
 
   /* ── layers: sheets and pushed screens; Android's back button closes the top one ──────────── */
@@ -344,7 +343,7 @@
         var q = input.value.trim().toLowerCase();
         all.hidden = !!q; found.hidden = !q;
         if (!q) { found.innerHTML = ''; return; }
-        var hits = pages.map(function (p) {
+        var hits = findable.map(function (p) {
           var l = String(p.label).toLowerCase(), g = String(p.group).toLowerCase();
           var score = l.indexOf(q) === 0 ? 0 : (' ' + l).indexOf(' ' + q) >= 0 ? 1 : l.indexOf(q) >= 0 ? 2 : g.indexOf(q) >= 0 ? 3 : -1;
           return { p: p, score: score };
@@ -371,7 +370,7 @@
     return true;
   }
   function buildFab() {
-    var acts = actionsFor(role, pages);
+    var acts = actionsFor(role, findable);   // A445 — the director's Collect left the menu and stays under +
     if (!acts.length) return;
     var one = acts.length === 1 ? acts[0] : null;
     fab = document.createElement(one ? 'a' : 'button');
@@ -575,7 +574,8 @@
     S = session();
     if (!S || typeof LEDGER_NAV === 'undefined' || !LEDGER_NAV[S.role] || typeof ledgerPages !== 'function') return;
     built = true;
-    role = S.role; pages = ledgerPages(role);
+    role = S.role; pages = ledgerPages(role); findable = typeof ledgerMore === 'function' ? pages.concat(ledgerMore(role)) : pages;   // A443 — the search also finds the pages with no menu entry
+   
     var first = LEDGER_NAV[role][0];
     homeHref = typeof first[2] === 'string' ? first[2] : 'index.html';
     h.classList.add('ap-shell');

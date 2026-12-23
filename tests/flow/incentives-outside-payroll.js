@@ -220,7 +220,7 @@ const incRow = (period, amt, cat, extra) => Object.assign({ incentiveId: 'INC-' 
   eq('  a failed read is null (unknown)', await T.readVer(), null);
   ok('loadPeriod reads it beside the others, outside the pinned Promise.all', /const verP = _readCodeVersion\(\);/.test(SRC) && /_codeVersion = await verP;/.test(SRC) && !/Promise\.all\(\[[^\]]*_readCodeVersion/.test(SRC));
   ok('A418: no accounting status anywhere on the payroll page (grid, history, PDF)', !/Waiting for accounting|In Expenses|_incExpenseStatus/.test(SRC));
-  ok('the add form says where the money goes now', /id="incAddOut"[^>]*>Paid outside payroll — it is not added to this payslip\. Accounting is told and records it in Expenses\./.test(fs.readFileSync(D + 'director-home.html', 'utf8')));
+  ok('the add form says where the money goes now', /id="incAddOut"[^>]*>Paid outside payroll — it is not added to this payslip\. Accounting is told and records it in Expenses\./.test(fs.readFileSync(D + 'director-payroll.html', 'utf8')));
   ok('voiding a recorded incentive names the expense to remove', /It was already recorded in Expenses as ' \+ expNo \+ ' — ask admin or the director to remove that expense\./.test(SRC));
 
   /* ── 3 · the payslip ───────────────────────────────────────────────────────────────────────── */

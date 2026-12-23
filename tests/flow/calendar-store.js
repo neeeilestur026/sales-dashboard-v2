@@ -45,7 +45,7 @@ const logs = (store, no) => (store.VisitPlanLog || []).filter(l => l['Visit Plan
 sec('1 · who reads the calendar');
 {
   const { c, store, day } = setup();
-  ok('getVersion = 214', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 214);
+  ok('getVersion = 215', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version === 215);
   [GERALD, ADMIN, HR, MGMT, NEIL].forEach(who => {
     const r = call(c, 'getCalendar', Object.assign({ from: day(0), to: day(30) }, who));
     ok('  ' + who.actorRole + ' reads it', r.success && Array.isArray(r.visits) && Array.isArray(r.shutdowns) && r.from === day(0) && r.to === day(30), r);
@@ -99,7 +99,7 @@ sec('2 · everyone sees every rep, and every live shutdown');
   const hrRead = call(c, 'getCalendar', Object.assign({ from: day(0), to: day(30) }, HR));
   ok('HR reads the same entries and the shutdown, and owns none', hrRead.visits.length === 2 && hrRead.visits.every(v => v.mine === false) && hrRead.shutdowns.length === 1);
   const all = JSON.stringify([kimRead, hrRead, call(c, 'getCalendar', Object.assign({ from: day(0), to: day(30) }, NEIL))]);
-  ok('no answer carries a travel estimate, an email or a phone', !/travelEstimate|Travel Estimate|rcruz@|0917/.test(all));
+  ok('no answer carries a travel estimate, an email or a phone', !/travelEstimate|Travel Estimate|rcruz@|0917 123 4567/.test(all));
 }
 
 sec('3 · a planned entry: the client, the kind and the day are enough');

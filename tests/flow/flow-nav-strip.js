@@ -6,7 +6,8 @@
  * and a held one (is-soon); css/apple.css hides both from 900 px wide, labels what is left "More pages", and drops a
  * strip with nothing left. Pinned here:
  *   1. every role: a link is marked in-rail exactly when that role's menu holds the page (nothing shown twice, nothing lost);
- *   2. admin, accounting and management keep at most two extra links; the director keeps the pages his menu leaves out;
+ *   2. admin, accounting and management keep at most two extra links; the director's menu search holds every page his menu
+ *      leaves out (A443: LEDGER_MORE), so his Apple look has no strip at all; his Classic look keeps the whole strip;
  *   3. every link is still in the HTML (phones and the Classic look show the whole strip), and without ledger-nav.js
  *      (a page that does not load it) nothing is marked;
  *   4. the CSS: the hiding rules sit at min-width 900px, under the Apple selector, inside @media screen. */
@@ -19,10 +20,10 @@ let FAIL = 0;
 const ok = (l, c, e) => { if (c) console.log('  ok   ' + l);
   else { FAIL++; console.log('  FAIL ' + l + (e === undefined ? '' : '\n     ' + JSON.stringify(e).slice(0, 600))); } };
 
-function strip(role, withLedger) {
+function strip(role, withLedger, apple) {
   const el = { innerHTML: '' };
   const ctx = { console, window: null,
-    document: { getElementById: (id) => (id === 'flowNav' ? el : null) },
+    document: { getElementById: (id) => (id === 'flowNav' ? el : null), documentElement: { getAttribute: (k) => (apple && k === 'data-look' ? 'apple' : null) } },
     localStorage: { getItem: () => (role ? JSON.stringify({ role, name: 'T' }) : null) },
     sessionStorage: { getItem: () => null, setItem: () => {} },
     fetch: () => Promise.reject(new Error('no network')) };
@@ -30,6 +31,7 @@ function strip(role, withLedger) {
   vm.runInContext(fs.readFileSync(D + 'js/flow-api.js', 'utf8'), ctx);
   if (withLedger) vm.runInContext(fs.readFileSync(D + 'js/ledger-nav.js', 'utf8'), ctx);
   vm.runInContext('renderFlowNav("flow-receiving.html")', ctx);
+  if (apple) return { html: el.innerHTML, hidden: !!el.hidden, more: vm.runInContext('ledgerMore(' + JSON.stringify(role) + ').map(p => p.href)', ctx) };
   const links = [...el.innerHTML.matchAll(/<a href="([^"]+)" class="([^"]+)">/g)].map(m => ({ href: m[1], cls: m[2].split(' ') }));
   const menu = withLedger ? new Set(vm.runInContext('ledgerPages(' + JSON.stringify(role) + ').map(p => p.href)', ctx)) : new Set();
   return { links, menu };
@@ -47,8 +49,13 @@ for (const role of ['admin', 'director', 'accounting', 'management', 'sales', 'l
 
 console.log('\n2 · what is left');
 ['admin', 'accounting', 'management'].forEach(r => ok(r + ': at most two extra links (' + extra[r].join(', ') + ')', extra[r].length <= 2, extra[r]));
-ok('director: the pages his menu leaves out stay reachable (receiving, invoices, AR aging…)',
-   ['flow-receiving.html', 'flow-invoices.html', 'flow-ar-aging.html'].every(h => extra.director.includes(h)), extra.director);
+{
+  const d = strip('director', true, true);
+  ok('director, Apple look: no strip (A443)', d.html === '' && d.hidden, d.html.slice(0, 80));
+  ok('  and his search holds every page the strip had and his menu leaves out', extra.director.length > 9 && extra.director.every(h => d.more.includes(h)), extra.director.filter(h => !d.more.includes(h)));
+  const m = strip('management', true, true);
+  ok('management, Apple look: the strip is as before', m.html.length > 500 && !m.hidden);
+}
 
 console.log('\n3 · without the sidebar script nothing is marked');
 {

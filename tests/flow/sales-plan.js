@@ -83,7 +83,7 @@ const html = read('sales-plan.html'), js = read('js/sales-plan.js'), auth = read
 ok('the page: theme.js first, the model before the page script, its own stylesheet before ledger and apple',
    /<body class="flow-screen">\s*<script src="js\/theme\.js"><\/script>/.test(html) && /js\/sales-plan-model\.js[\s\S]*js\/sales-plan\.js/.test(html) && /css\/sales-plan\.css[\s\S]*css\/ledger\.css[\s\S]*css\/apple\.css/.test(html));
 ok('the guard admits sales, the director and management', /const FLOW_SALES_PLAN_ROLES = \['sales', 'director', 'management'\];/.test(auth) && /requireSalesPlanAccess\(\)/.test(js) && /renderNavbar\('sales-plan'\)/.test(js));
-ok('the classic navbar links it for sales, the director and management', (auth.match(/href="sales-plan\.html"/g) || []).length === 3);
+ok('the classic navbar links it for sales, the director and management', (auth.match(/href="sales-plan\.html"|\['sales-plan', 'Sales plan'\]/g) || []).length === 3);
 ok('the Apple sidebar links it for the same three', (nav.match(/\['sales-plan\.html', 'Sales plan'\]/g) || []).length === 3);
 ok('the rep\'s home: the card, hidden until read, its model and script', /id="salesPlanCard" style="display:none;"/.test(home) && /js\/sales-plan-model\.js[\s\S]*js\/sales-plan-card\.js[\s\S]*js\/auth\.js/.test(home));
 ok('the page reads through the secured actions only', /postFlow\('getSalesPlan'/.test(js) && /postFlow\('getSalesActivity'/.test(js) && !/fetchFlow\(/.test(js));

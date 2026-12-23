@@ -146,7 +146,7 @@ html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-locked .ap-fab {
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-toasts { bottom: calc(var(--ap-tab-h) + env(safe-area-inset-bottom) + 10px); }
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .fc-toasts, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .toast,
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell #tm-toast, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.lg #msg.lg-toast { bottom: calc(var(--ap-tab-h) + env(safe-area-inset-bottom) + 12px); }
-html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .cv-bulk { bottom: calc(var(--ap-tab-h) + env(safe-area-inset-bottom) + 8px); }
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .cv-bulk, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dd-bar { bottom: calc(var(--ap-tab-h) + env(safe-area-inset-bottom) + 8px); }
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-kb .hx-toasts { bottom: max(1rem, env(safe-area-inset-bottom)); }
 
 /* ─── 7 · Sheets: a section's pages, More, Create ─────────────────────────────────────────── */
@@ -244,6 +244,12 @@ html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-deck .
 /* the large title */
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast { display: flex; flex-flow: row wrap; align-items: center; gap: 12px 8px; padding: 0 4px; }
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast > *, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast > div { flex: 1 0 100%; min-width: 0; }   /* the title takes its own line; the director's buttons share the next */
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh.dh-day .dh-mast { display: grid; grid-template-columns: minmax(0, 1fr) auto; }   /* A444: the home's one button sits beside the date */
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh.dh-day .dh-mast > div { display: contents; }
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh.dh-day .dh-mast h1 { grid-column: 1 / -1; }
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh.dh-day .dh-mast .dh-btn { grid-column: 2; grid-row: 2; }
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh.dh-day .dh-mast .dd-when { grid-column: 1 / -1; grid-row: 3; }   /* A447: when it was read, under the date */
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh.dh-day .dh-mast .dd-when:empty { display: none; }
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast h1, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast h1,
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.lg #greeting { margin: 0; font: 700 2.125rem/1.12 var(--l-display); letter-spacing: -.022em; color: var(--l-p-ink); }
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast h1 span { color: inherit; }
@@ -253,7 +259,7 @@ html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast .
   display: flex; flex-wrap: nowrap; gap: 8px; margin: 0 -16px; padding: 0 16px 2px; overflow-x: auto; scrollbar-width: none; scroll-padding: 16px;
 }
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast .hx-actions::-webkit-scrollbar { display: none; }
-html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast .hx-actions > .btn, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast > .dh-btn,
+html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-mast .hx-actions > .btn, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast > .dh-btn, html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast .dd-mast > .dh-btn,
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell body.dh .dh-mast .dh-actions > * { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; font: 500 .875rem/1 var(--l-sans); white-space: nowrap; }
 /* today's numbers: the figure, then its facts as one sideways row of tiles */
 html[data-skin="ledger"][data-look="apple"][data-phone="on"].ap-shell .hx-deck .hx-facts { display: flex; gap: 8px; margin: 12px -16px 0; padding: 12px 16px 2px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 16px; }

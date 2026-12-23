@@ -144,7 +144,7 @@ console.log('\n== the role navbars: the entry stays, the SOON tag follows the ro
 {
   const fs2 = require('fs'), path2 = require('path');
   const D2 = path2.join(__dirname, '..', '..', 'dashboard') + '/';
-  const labels = { sales: 'Commission Requests', director: 'Commissions for Payroll', management: 'Sales Commissions' };
+  const labels = { sales: 'Commission Requests', director: 'Commissions for payroll', management: 'Sales Commissions' };
   const p = page([], 'flow-commissions.html', sess('sales'));
   /* renderNavbar walks the strip it just wrote to mark the active link, so the stub element needs a
      queryable shape as well as an innerHTML. */

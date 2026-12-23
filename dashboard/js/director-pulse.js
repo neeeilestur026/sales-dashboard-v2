@@ -1,4 +1,4 @@
-/* director-pulse.js — A288 · the Pulse band on the director's home.
+/* director-pulse.js — A288 · the Trends tab of the director's Payroll page (A444; it was the Pulse band on his home).
  *
  * Four pictures from data the page already has or can ask for cheaply:
  *   - payroll cost per cutoff, from the payroll-approvals ledger (apiGetPayrollApprovals): the
@@ -7,8 +7,6 @@
  *   - the 13th-month accrual as a ring (months elapsed of twelve, and the pesos accrued so far);
  *   - the headcount as a dot row (active / inactive, fixed pay marked);
  *   - salary deductions as one collected-versus-remaining bar across the active agreements.
- * It also sizes a hairline bar under each rep in the two shared team panels, from the numbers they
- * already print, without touching those scripts.
  *
  * The transforms are pure and exposed on window.dhPulse.t for tests. Colours are read from the
  * page's custom properties at draw time (never literals here), so the dark theme re-themes the
@@ -121,11 +119,6 @@
     });
     d.pct = d.total > 0 ? Math.max(0, Math.min(1, d.paid / d.total)) : 0;
     return d;
-  };
-  T.teamBars = function (values) {
-    var max = 0;
-    (values || []).forEach(function (v) { if (num(v) > max) max = num(v); });
-    return (values || []).map(function (v) { return max > 0 ? Math.max(0, Math.min(1, num(v) / max)) : 0; });
   };
   T.money = function (n) { return '₱' + num(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   T.esc = function (s) { return hxEsc(s); };
@@ -244,23 +237,8 @@
     setVar(bar, '--dh-w', d.pct);
   }
 
-  var parseMoney = function (s) { return parseFloat(String(s || '').replace(/[^0-9.\-]/g, '')) || 0; };
-  function teamBarsFromPanel(panelId, rowSel, valSel) {
-    var panel = $(panelId); if (!panel || typeof panel.querySelectorAll !== 'function') return;
-    var rows = Array.prototype.slice.call(panel.querySelectorAll(rowSel));
-    var vals = rows.map(function (r) { var v = r.querySelector(valSel); return v ? parseMoney(v.textContent) : 0; });
-    T.teamBars(vals).forEach(function (pct, i) { setVar(rows[i], '--dh-w', pct); });
-  }
-  function watchTeam() {
-    if (typeof MutationObserver !== 'function') return;
-    var pending = null;
-    var run = function () { pending = null; teamBarsFromPanel('qtwPanel', '.qtw-rep', '.qtw-rephead .val'); teamBarsFromPanel('iwpPanel', '.iwp-row', '.n'); };
-    var mo = new MutationObserver(function () { if (pending) clearTimeout(pending); pending = setTimeout(run, 60); });
-    ['qtwPanel', 'iwpPanel'].forEach(function (id) { var el = $(id); if (el) mo.observe(el, { childList: true, subtree: true }); });
-  }
-
   function currentPeriod() {
-    var y = G(function () { return _currentYear; }), m = G(function () { return _currentMonth; }), c = G(function () { return _kpiCutoff; }) || 'B';
+    var y = G(function () { return _currentYear; }), m = G(function () { return _currentMonth; }), c = G(function () { return _payCutNow(); }) || G(function () { return _kpiCutoff; }) || 'B';
     return (y && m) ? y + '-' + m + '-' + c : '';
   }
   function liveCutoffs() {
@@ -341,12 +319,12 @@
     try { S.reduced = !!(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
     on(document, 'dh:kpis', onKpis);
     on(document, 'dh:theme', onTheme);
-    watchTeam();
     var emps = G(function () { return _employees; }); drawHeads(T.headcount(Array.isArray(emps) ? emps : []));
-    // after the payroll's own eight calls have gone out
-    setTimeout(function () { loadCost(); loadRing(); loadDed(); }, 900);
+    // after the payroll's own eight calls have gone out; the bars wait for their tab (a chart drawn in a closed one has no width)
+    setTimeout(function () { S.ready = true; if (S.want) show(); loadRing(); loadDed(); }, 900);
   }
+  function show() { S.want = true; if (!S.ready || S.shown) return; S.shown = true; loadCost(); }
 
-  window.dhPulse = { t: T, mount: mount, redraw: onKpis, retheme: onTheme, state: S };
+  window.dhPulse = { t: T, mount: mount, show: show, redraw: onKpis, retheme: onTheme, state: S };
   on(document, 'DOMContentLoaded', mount);
 })();

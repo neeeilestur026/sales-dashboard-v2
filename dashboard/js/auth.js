@@ -187,7 +187,7 @@ function requireAccountingOrAdmin() {
  * call hands management a live write. The precedent is flow-inventory.js:12, where the guard admits
  * and the page decides.
  *
- * Director is deliberately NOT here. That is a separate permissions decision, not a detail of this one.
+ * A443 — the director too (Neil, 23 Dec 2026): these pages open for him view only, exactly as they do for management.
  */
 function requireFlowOperations() {
   const session = getSession();
@@ -195,7 +195,7 @@ function requireFlowOperations() {
     window.location.href = 'index.html';
     return null;
   }
-  if (!['admin', 'accounting', 'management'].includes(session.role)) {
+  if (!['admin', 'accounting', 'management', 'director'].includes(session.role)) {
     window.location.href = _homeForRole(session.role);
     return null;
   }
@@ -204,7 +204,7 @@ function requireFlowOperations() {
 
 /** True when this session may only look. Kept beside the guard so the two are read together. */
 function isFlowViewerRole(session) {
-  return !!session && session.role === 'management';
+  return !!session && (session.role === 'management' || session.role === 'director');   // A443
 }
 
 /* ── A280 · WHO SEES EVERYONE'S RECORDS, AND WHO SEES ONLY THEIR OWN ─────────────────────────
@@ -1108,115 +1108,22 @@ function renderNavbar(activePage) {
         </div>
       </div>`;
   } else if (session.role === 'director') {
-    const dirPayablesActive = ['supplier-list', 'flow-payment-requests', 'flow-other-payables', 'director-expenses', 'flow-commissions', 'commission-payout-report', 'commission-rates', 'flow-travel', 'flow-payments'].includes(activePage);   // A207 · A212 · A223
-    const dirReportsActive = ['director-sales-orders', 'accounting-summary', 'balance-sheet', 'ap-aging-monthly', 'flow-month-check', 'flow-order-recording'].includes(activePage);   // A426
-    const dirTeamActive = ['all-daily-reports', 'team-daily-reports', 'team-performance', 'management-itinerary', 'client-visits', 'calendar', 'bulletin', 'sales-plan', 'clients-today'].includes(activePage);   // A216, A366, A369, A390, A391, A393, A403
-    const dirAcctActive = ['director-emails', 'email-setup', 'change-password', 'pf-admin', 'collection-details'].includes(activePage);
-    // A175: one quotation page — the builder and the history live together on flow-quotations.html.
-    const dirQuoteActive = ['flow-quotations', 'quotation-board', 'client-tracker', 'website-requests', 'quotation-status'].includes(activePage);   // A217 · A338
-    navLinks = `
-      <a href="director-home.html" class="${activePage === 'director-home' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        Home
-      </a>
-      <a href="product-finder.html" class="${activePage === 'product-finder' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        Product Finder
-      </a>
-      <a href="director-pricing-engine.html" class="${activePage === 'director-pricing-engine' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-        Pricing Engine
-      </a>
-      <a href="director-client-book.html" class="${activePage === 'director-client-book' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-        Client Book
-      </a>
-      <a href="client-hub.html" class="${activePage === 'client-hub' ? 'active' : ''}">   <!-- A396 -->
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1"/></svg>
-        Client Hub
-      </a>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${dirQuoteActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          Quotations
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <a href="website-requests.html" class="${activePage === 'website-requests' ? 'active' : ''}">Website Requests</a>
-          <a href="flow-quotations.html" class="${activePage === 'flow-quotations' ? 'active' : ''}">All Quotations</a>
-          <a href="quotation-board.html" class="${activePage === 'quotation-board' ? 'active' : ''}">Quotation Board</a>
-          <a href="quotation-status.html" class="${activePage === 'quotation-status' ? 'active' : ''}">Quotation Status</a>   <!-- A382 -->
-          <a href="client-tracker.html" class="${activePage === 'client-tracker' ? 'active' : ''}">Client Tracker</a>
-        </div>
-      </div>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${dirPayablesActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-          Payables
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <a href="supplier-list.html" class="${activePage === 'supplier-list' ? 'active' : ''}">Supplier List</a>   <!-- A374 -->
-          <a href="flow-payment-requests.html" class="${activePage === 'flow-payment-requests' ? 'active' : ''}">Payment Requests</a>
-          <a href="flow-other-payables.html" class="${activePage === 'flow-other-payables' ? 'active' : ''}">Other Payables</a>
-          <a href="flow-payments.html" class="${activePage === 'flow-payments' ? 'active' : ''}">Payment Register</a>
-          <a href="director-expenses.html" class="${activePage === 'director-expenses' ? 'active' : ''}">Expenses</a>
-          <a href="flow-travel.html" class="${activePage === 'flow-travel' ? 'active' : ''}">Travel Allowance</a>
-          <a href="commission-payout-report.html" class="${activePage === 'commission-payout-report' ? 'active' : ''}">Commissions for Payroll${_soon(session.role)}</a>
-          <a href="commission-rates.html" class="${activePage === 'commission-rates' ? 'active' : ''}">Commission Rates${_soon(session.role)}</a>
-        </div>
-      </div>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${dirReportsActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          Reports
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <a href="director-sales-orders.html" class="${activePage === 'director-sales-orders' ? 'active' : ''}">Sales Orders</a>
-          <a href="accounting-summary.html" class="${activePage === 'accounting-summary' ? 'active' : ''}">Accounting Summary</a>
-          <a href="balance-sheet.html" class="${activePage === 'balance-sheet' ? 'active' : ''}">Balance Sheet</a>
-          <a href="payroll-books.html" class="${activePage === 'payroll-books' ? 'active' : ''}">Payroll in the Books</a>
-          <a href="ap-aging-monthly.html" class="${activePage === 'ap-aging-monthly' ? 'active' : ''}">Monthly AP Aging</a>
-          <a href="month-check.html" class="${activePage === 'flow-month-check' ? 'active' : ''}">Month check</a>   <!-- A331 -->
-          <a href="order-recording.html" class="${activePage === 'flow-order-recording' ? 'active' : ''}">Order recording</a>   <!-- A426 -->
-        </div>
-      </div>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${dirTeamActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Team
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <a href="all-daily-reports.html" class="${activePage === 'all-daily-reports' ? 'active' : ''}">Daily Reports</a>
-          <a href="team-daily-reports.html" class="${activePage === 'team-daily-reports' ? 'active' : ''}">New Daily Reports</a>   <!-- A366 -->
-          <a href="client-visits.html" class="${activePage === 'client-visits' ? 'active' : ''}">Client Visits</a>   <!-- A369 -->
-          <a href="management-itinerary.html" class="${activePage === 'management-itinerary' ? 'active' : ''}">Older Itineraries</a>   <!-- A407 — the weekly itineraries, before client visits -->
-          <a href="team-performance.html" class="${activePage === 'team-performance' ? 'active' : ''}">Team Performance</a>
-          <a href="calendar.html" class="${activePage === 'calendar' ? 'active' : ''}">Calendar</a>   <!-- A434 — the calendar (it took over the A391 shutdown calendar) -->
-          <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">Clients for Today</a>   <!-- A438 -->
-          <a href="sales-plan.html" class="${activePage === 'sales-plan' ? 'active' : ''}">Sales Plan</a>   <!-- A403 -->
-          <a href="bulletin.html" class="${activePage === 'bulletin' ? 'active' : ''}">Bulletin Board</a>   <!-- A390 -->
-        </div>
-      </div>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${dirAcctActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/></svg>
-          Account
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <a href="director-emails.html" class="${activePage === 'director-emails' ? 'active' : ''}">Email</a>
-          <a href="email-setup.html" class="${activePage === 'email-setup' ? 'active' : ''}">Connect Email</a>
-          <a href="pf-admin.html" class="${activePage === 'pf-admin' ? 'active' : ''}">PF Data Admin</a>
-          <a href="scan.html" class="${activePage === 'scan' ? 'active' : ''}">Scanner</a>
-          <a href="item-book.html" class="${activePage === 'item-book' ? 'active' : ''}">Items</a>   <!-- A387 — the Item Book -->
-          <a href="collect.html" class="${activePage === 'collect' ? 'active' : ''}">Collect</a>
-          <a href="collection-details.html" class="${activePage === 'collection-details' ? 'active' : ''}">Collection details</a>   <!-- A384 -->
-          <a href="change-password.html" class="${activePage === 'change-password' ? 'active' : ''}">Change Password</a>
-        </div>
-      </div>`;
+    /* A445 — the same groups, links and names as his Apple menu (LEDGER_NAV.director in ledger-nav.js; tests/flow/a445-director-menu.js
+       compares the two). A link is [page, label, the page's own nav name when it is not the file name]. */
+    const ico = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+    const isOn = (l) => activePage === (l[2] || l[0]);
+    const one = (l, d) => `<a href="${l[0]}.html" class="${isOn(l) ? 'active' : ''}">${ico(d)} ${l[1]}</a>`;
+    const grp = (label, d, links) => `<div class="nav-dropdown"><button class="nav-dropdown-btn ${links.some(isOn) ? 'active' : ''}">${ico(d)} ${label} <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg></button><div class="nav-dropdown-menu">${links.map(l => `<a href="${l[0]}.html" class="${isOn(l) ? 'active' : ''}">${l[1]}</a>`).join('')}</div></div>`;
+    navLinks = one(['director-home', 'Home'], '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>') +
+      one(['calendar', 'Calendar'], '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>') +
+      one(['clients-today', 'Clients for today'], '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>') +
+      grp('Payroll', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>', [['director-payroll', 'Payroll'], ['hr-dtr', 'Daily time records'], ['salary-notices', 'Salary notices'], ['commission-payout-report', 'Commissions for payroll' + _soon(session.role)]]) +
+      grp('Clients', '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>', [['client-hub', 'Client hub'], ['director-client-book', 'Client Book']]) +
+      grp('Sales', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>', [['flow-quotations', 'Quotations'], ['director-sales-orders', 'Sales orders'], ['sales-plan', 'Sales plan'], ['website-requests', 'Website requests'], ['product-finder', 'Product finder'], ['director-pricing-engine', 'Pricing engine']]) +
+      grp('Money', '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>', [['flow-payment-requests', 'Payment requests'], ['flow-purchase-orders', 'Purchase orders'], ['supplier-list', 'Supplier list'], ['flow-ar-aging', 'AR aging'], ['flow-payments', 'Payment register'], ['director-expenses', 'Expenses'], ['flow-travel', 'Travel allowance']]) +
+      grp('Reports', '<path d="M18 20V10M12 20V4M6 20v-6"/>', [['accounting-summary', 'Accounting summary'], ['ap-aging-monthly', 'Monthly AP aging'], ['month-check', 'Month check', 'flow-month-check']]) +
+      grp('Team', '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>', [['team-daily-reports', 'Daily reports'], ['team-performance', 'Team performance'], ['bulletin', 'Bulletin board']]) +
+      grp('Tools', '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>', [['director-emails', 'Email'], ['item-book', 'Items'], ['order-recording', 'Order recording', 'flow-order-recording'], ['commission-rates', 'Commission rates' + _soon(session.role)], ['payroll-books', 'Payroll in the books'], ['pf-admin', 'Product finder data', 'pf-admin'], ['email-setup', 'Connect email'], ['change-password', 'Change password']]);
   } else if (session.role === 'leadgen') {
     // A277 — three links and an account menu. Deliberately no Process Flow dropdown: the role's
     // whole surface is its own page, and the sales nav below is what an unlisted role would get.
@@ -1600,9 +1507,14 @@ async function flowComputeActions(session) {
     } catch (e) { return false; }
   };
   const jobs = [];
+  /* A447 — the director's lines come from one small read (flowDirectorDay, shared with his Home). Where it is not there, and
+     for every other role, each line reads its list as before. */
+  const day = isDir && typeof flowDirectorDay === 'function' ? flowDirectorDay('needs,chase') : null;
+  const mine = (key, read) => (day ? day.then(d => (d.needs && Array.isArray(d.needs[key]) ? { success: true, data: d.needs[key] } : read())) : read());
 
   // Low stock — oversight roles (existing behaviour). Real stocks only; "low" = 0 < balance < 10.
-  if (isAdmin || isAcct || isMgmt || isDir) {
+  // A444 — not the director's: nobody waits on him for it (it is on Items).
+  if (isAdmin || isAcct || isMgmt) {
     jobs.push(fetchFlow('getInventory').then(r => {
       const stockOnly = (typeof flowStockItems === 'function') ? flowStockItems((r && r.data) || []) : ((r && r.data) || []);
       const low = stockOnly.filter(i => { const b = parseFloat(i.balance) || 0; return b > 0 && b < 10; });
@@ -1626,16 +1538,18 @@ async function flowComputeActions(session) {
      told about one sent back: the client-visit nudge below is theirs. */
   if (isDir || isMgmt) {
     const stage = isDir ? 'Pending Director' : 'Pending Management';
-    jobs.push(fetchFlow('getWeeklyItineraries').then(r => {
-      const n = ((r && r.data) || []).filter(x => x.status === stage).length;
+    jobs.push(mine('itins', () => fetchFlow('getWeeklyItineraries')).then(r => {
+      /* A444 — the director is asked only while the week is not over; a past week needs no decision */
+      const day = typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10);
+      const n = ((r && r.data) || []).filter(x => x.status === stage && (!isDir || String(x.weekEnd || '').slice(0, 10) >= day)).length;
       if (n) add('report', 'warn', n + ' weekly itinerar' + (n === 1 ? 'y' : 'ies') + ' awaiting your approval',
-                 isDir ? 'director-home.html' : 'management-home.html');
+                 isDir ? 'director-home.html#inbox' : 'management-home.html');
     }).catch(() => {}));
   }
   /* A369 — client visits, the new itinerary: the director sees the visits waiting for them, a rep their own sent back.
      A secured read (the server scopes a rep to their own); quiet before FlowAPI 186. */
   if ((isDir || isSales) && typeof postFlow === 'function' && typeof flowVersionAtLeast === 'function') {
-    jobs.push(flowVersionAtLeast(186).then(ready => (ready ? postFlow('getVisitPlans', {}) : null)).then(r => {
+    jobs.push(mine('visits', () => flowVersionAtLeast(186).then(ready => (ready ? postFlow('getVisitPlans', {}) : null))).then(r => {
       if (!r || !r.success) return;
       const n = (r.data || []).filter(v => v.status === (isDir ? 'Pending Director' : 'Rejected')).length;
       if (n && isDir) add('report', 'warn', n + ' client visit' + (n === 1 ? '' : 's') + ' awaiting your approval', 'client-visits.html');
@@ -1660,12 +1574,13 @@ async function flowComputeActions(session) {
 
   /* A208 — the same picture across the team, for the two tiers who chase it. One fetch, no mailbox. */
   if (isMgmt || isDir) {
-    jobs.push(Promise.all([
+    const lists = () => Promise.all([
       fetchFlow('getQuotations').catch(() => ({ data: [] })),
       fetchFlow('getSalesOrders').catch(() => ({ data: [] })),
       fetchFlow('getQuotationEmails').catch(() => ({ data: [] })),
       fetchFlow('getFlowSettings').catch(() => ({ data: null })),
-    ]).then(([q, so, le, cf]) => {
+    ]);
+    jobs.push((day ? day.then(d => (d.chase ? [{ data: d.chase.quotes }, null, { data: d.chase.mails }, { data: d.chase.settings }] : lists())) : lists()).then(([q, so, le, cf]) => {
       if (typeof flowFollowUp !== 'function') return;
       const rows = (q && q.data) || [];
       const hasSO = {}; ((so && so.data) || []).forEach(s => { if (s.quotationNo) hasSO[String(s.quotationNo)] = true; });
@@ -1684,14 +1599,14 @@ async function flowComputeActions(session) {
 
   // Purchase orders awaiting management/director approval.
   if (isMgmt || isDir) {
-    jobs.push(fetchFlow('getPurchaseOrders').then(r => {
+    jobs.push(mine('pos', () => fetchFlow('getPurchaseOrders')).then(r => {
       const n = ((r && r.data) || []).filter(p => p.status === 'Pending Management').length;
       if (n) add('report', 'warn', n + ' purchase order(s) awaiting your approval', 'flow-purchase-orders.html?status=Pending%20Management', null, 'Approve');
     }).catch(() => {}));
   }
   // Management: pricing requests waiting for final prices (previously unsurfaced on any home).
   if (isMgmt || isDir) {
-    jobs.push(fetchFlow('getPricingRequests').then(r => {
+    jobs.push(mine('prices', () => fetchFlow('getPricingRequests')).then(r => {
       const n = ((r && r.data) || []).filter(p => !p.archived && p.status === 'For Mgmt Pricing').length;   // A385 — archived requests are nobody's work
       if (n) add('report', 'info', n + ' pricing request(s) waiting for your final pricing', 'flow-pricing-request.html');
     }).catch(() => {}));
@@ -1720,21 +1635,21 @@ async function flowComputeActions(session) {
      jobs here, and each is shown only the one they can actually act on — surfacing the other tier's
      queue is what trains people to ignore the list. */
   if (_commLive && (isDir || isMgmt)) {
-    const mine = isDir ? 'Pending Director' : 'Pending Management';
-    jobs.push(postFlow('getCommissionRequests', { status: mine }).then(r => {
+    const step = isDir ? 'Pending Director' : 'Pending Management';
+    jobs.push(mine('comms', () => postFlow('getCommissionRequests', { status: step })).then(r => {
       const rows = (r && r.data) || [];
       if (rows.length) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.netPayable) || 0), 0);
         add('report', 'warn', rows.length + ' commission request(s) awaiting your approval'
             + (value ? ' (\u20b1' + Math.round(value).toLocaleString() + ')' : ''),
-            isDir ? 'director-home.html' : 'management-home.html');
+            isDir ? 'director-home.html#inbox' : 'management-home.html');
       }
     }).catch(() => {}));
   }
   /* The director again, wearing the payroll hat: approved commissions still to be keyed into a
      cutoff. Without this an approved claim can sit unpaid indefinitely — nothing else chases it. */
   if (_commLive && isDir) {
-    jobs.push(postFlow('getCommissionRequests', { status: 'Approved' }).then(r => {
+    jobs.push(mine('commPay', () => postFlow('getCommissionRequests', { status: 'Approved' })).then(r => {
       const rows = ((r && r.data) || []).filter(x => !x.releasedAt);
       if (rows.length) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.netPayable) || 0), 0);
@@ -1749,7 +1664,7 @@ async function flowComputeActions(session) {
      getTravelReplenishments is session-scoped server-side, so a rep asking gets only their own. */
   if (isAcct || isDir) {
     const myStage = isAcct ? 'Pending Accounting' : 'Pending Director';
-    jobs.push(postFlow('getTravelReplenishments', { status: myStage }).then(r => {
+    jobs.push(mine('travel', () => postFlow('getTravelReplenishments', { status: myStage })).then(r => {
       const rows = (r && r.data) || [];
       if (rows.length) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.totalSpent) || 0), 0);
@@ -1778,7 +1693,7 @@ async function flowComputeActions(session) {
   // A156: one chain for both types — Admin → Management → Director → Approved → Paid.
   // The two legacy statuses are still matched so requests submitted before v92 keep surfacing.
   if (isMgmt || isDir || isAcct || isAdmin) {
-    jobs.push(fetchFlow('getPaymentRequests').then(r => {
+    jobs.push(mine('prs', () => fetchFlow('getPaymentRequests')).then(r => {
       const prs = (r && r.data) || [];
       // A158: counted per TYPE, because the two types live on different pages — a director sent to
       // flow-payment-requests.html for an Other-type request lands on a page that filters it out.
@@ -1839,7 +1754,7 @@ async function flowComputeActions(session) {
   if ((isAdmin || isDir) && typeof postFlow === 'function') jobs.push(postFlow('getWebRequests', { countOnly: true }).then(r => {
     if (!r || !r.success) return;
     const n = +r.count || 0;
-    if (n) add('report', 'warn', n + ' website request' + (n === 1 ? '' : 's') + ' to answer', 'website-requests.html');
+    if (n && isAdmin) add('report', 'warn', n + ' website request' + (n === 1 ? '' : 's') + ' to answer', 'website-requests.html');
     if (r.health && r.health.stale) add('urgent', 'urgent', 'Website requests are not reaching the portal — check the connection', 'website-requests.html');
   }).catch(() => {}));
   // Admin/Accounting procurement follow-ups: sales orders with no PO, POs not yet received.

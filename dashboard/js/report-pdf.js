@@ -218,7 +218,7 @@ function _fpdDayStrip(days) {
   return `<div class="days">${days.map(d => `<div class="day${d.submitted ? ' on' : ''}">
     <div class="d">${_fpdEsc(d.dayName)}</div>
     <div class="v">${d.future ? '—' : _fpdNum(d.moves)}</div>
-    <div class="s">${d.future ? '' : (d.submitted ? '✓ report' : '— no report')}</div>
+    <div class="s">${d.future || d.rest ? '' : (d.submitted ? '✓ report' : '— no report')}</div>
   </div>`).join('')}</div>`;
 }
 
@@ -227,7 +227,7 @@ function _fpdDayStrip(days) {
 function _fpdSubmissions(subs, days) {
   const byDate = {};
   (subs || []).forEach(s => { byDate[s.date] = s; });
-  const list = (days && days.length) ? days.filter(d => !d.future).map(d => ({ date: d.date, rec: byDate[d.date] }))
+  const list = (days && days.length) ? days.filter(d => !d.future && !d.rest).map(d => ({ date: d.date, rec: byDate[d.date] }))
                                      : (subs || []).map(s => ({ date: s.date, rec: s }));
   if (!list.length) return '<div class="muted">No days in range.</div>';
   return list.map(({ date, rec }) => {

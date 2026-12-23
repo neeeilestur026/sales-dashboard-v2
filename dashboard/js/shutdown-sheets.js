@@ -22,7 +22,7 @@ async function shdSuggestions() {
     typeof apiGetUsers === 'function' ? apiGetUsers().then(r => (r && (r.data || r.users)) || []).catch(() => []) : Promise.resolve([])
   ]);
   SHD.master = master; SHD.book = book;
-  SHD.roster = users.filter(u => ['sales', 'director', 'management'].indexOf(String(u.role || '').toLowerCase()) >= 0)
+  SHD.roster = flowShown(users).filter(u => ['sales', 'director', 'management'].indexOf(String(u.role || '').toLowerCase()) >= 0)
     .map(u => String(u.fullName || u.name || u.username || '').trim()).filter(Boolean).sort();
 }
 

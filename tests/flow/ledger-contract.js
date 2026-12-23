@@ -249,7 +249,7 @@ const hrefs = (html) => [...new Set((html.match(/href="([a-z0-9-]+\.html)"/g) ||
    not open before. */
 const HOME_EXTRA = {
   admin: ['admin-reports.html', 'admin-summary.html', 'admin-team.html', 'hr-dtr.html', 'order-recording.html'],   // A422 — daily time records · A432 order recording (review 4.5 Setup)
-  director: ['flow-purchase-orders.html', 'hr-dtr.html', 'salary-notices.html'],   // A440 — salary notices
+  director: ['flow-ar-aging.html', 'flow-purchase-orders.html', 'hr-dtr.html', 'salary-notices.html'],   // A440 — salary notices · A443 — what clients owe
   accounting: ['accounting-billing.html', 'order-recording.html'],
   management: ['management-sales-orders.html', 'hr-dtr.html', 'order-recording.html'],
   sales: [], marketing: [], leadgen: [],

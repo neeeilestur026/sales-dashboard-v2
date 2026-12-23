@@ -37,7 +37,7 @@ ok('  and one hidden section per other team, each with the head and body the tea
    new RegExp('<section class="dh-glass dh-sr dh-tr" id="' + id + '" hidden>\\s*<div class="dh-head sr-head" data-tr="head"></div>\\s*<div class="sr-body" data-tr="body">').test(H)));
 ok('the list, the toolbar, the date stepper, the back button and the empty pane', ['tdrList', 'tdrChips', 'tdrQ', 'tdrPrev', 'tdrDate', 'tdrNext', 'tdrBack', 'tdrEmpty', 'tdrPane', 'tdrSplit', 'tdrNotice'].every(id => H.includes('id="' + id + '"')));
 eq('the scripts the reports need, then the page\'s, in order', (H.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]),
-   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'clients-today-model.js', 'clients-today-report.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'team-daily-reports-model.js', 'team-daily-reports.js']);
+   ['theme.js', 'api.js', 'auth.js', 'hx-tabs.js', 'ledger-nav.js', 'flow-api.js', 'itinerary-week.js', 'sales-report-model.js', 'clients-today-model.js', 'clients-today-report.js', 'sales-report.js', 'team-report-model.js', 'team-report.js', 'team-daily-reports-model.js', 'hidden-people.js', 'team-daily-reports.js']);
 ok('no inline script or style', !/<script>/.test(H) && !/style="/.test(H) && !/<style/.test(H));
 {
   const CSS = read('css/team-daily-reports.css').replace(/\/\*[\s\S]*?\*\//g, ''), bad = [];
@@ -248,7 +248,7 @@ async function card(role, version, hhmm, failRead) {
   sec('6 · the navbars');
   const AUTH = read('js/auth.js'), NAV = read('js/ledger-nav.js');
   ok('the classic navbar: management\'s "New Daily Reports" right after its Daily Reports', /Daily Reports\s*<\/a>\s*<a href="team-daily-reports\.html" class="\$\{activePage === 'team-daily-reports' \? 'active' : ''\}">/.test(AUTH));
-  ok('  the director\'s in the Team menu, which lights up for it', />Daily Reports<\/a>\s*<a href="team-daily-reports\.html"[^>]*>New Daily Reports<\/a>/.test(AUTH) && /dirTeamActive = \['all-daily-reports', 'team-daily-reports',/.test(AUTH));
+  ok('  the director\'s in the Team menu, as his Daily reports (A445)', /grp\('Team'[^\n]*\[\['team-daily-reports', 'Daily reports'\]/.test(AUTH));
   const navFor = (role) => { const c = {}; vm.createContext(c); vm.runInContext(NAV + ';this.__l = LEDGER_NAV;', c); return JSON.stringify(c.__l[role] || []); };
   eq('the Apple sidebar links it for management, the director and (A397) HR, and nobody else', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(r => /team-daily-reports\.html/.test(navFor(r))),
      ['director', 'hr']);
@@ -256,7 +256,7 @@ async function card(role, version, hhmm, failRead) {
   const TABS = read('js/hx-tabs.js');
   ok('  management: a tab of its Daily reports, beside the old ones', /\['all-daily-reports\.html', 'Daily reports'\]/.test(NAV.slice(NAV.indexOf('  management: ['))) &&
      /\['all-daily-reports\.html', 'All daily reports', \[[^\]]*'management'[^\]]*\]\],\s*\['team-daily-reports\.html', 'New daily reports', \['management'\]\]/.test(TABS));
-  ok('  the director\'s menu still has both, side by side', /\['all-daily-reports\.html', 'Daily reports'\], \['team-daily-reports\.html', 'New daily reports'\]/.test(NAV));
+  ok('  the director\'s menu has the new ones as Daily reports; the search finds the old (A445)', /\['Team', 'users', \[\['team-daily-reports\.html', 'Daily reports'\]/.test(NAV) && /\['all-daily-reports\.html', 'Old daily reports'\]/.test(NAV));
 
   sec('7 · the site rules');
   const SRC = read('js/team-daily-reports.js') + read('js/team-daily-reports-model.js') + read('js/team-daily-reports-card.js');

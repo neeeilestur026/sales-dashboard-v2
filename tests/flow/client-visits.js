@@ -294,15 +294,16 @@ function fakeForm(date, stops, no) {
     ok('the guard admits sales, the director, accounting and management', /\['sales', 'director', 'accounting', 'management'\]\.includes\(session\.role\)/.test(g));
     const ctx = {}; vm.createContext(ctx); vm.runInContext(L + '\nthis.__N = LEDGER_NAV;', ctx);
     const has = (role) => JSON.stringify(ctx.__N[role]).indexOf('client-visits.html') >= 0;
-    eq('the new navigation: the director, accounting and management (A434: a rep plans on the Calendar)', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(has), ['director', 'accounting', 'management']);
+    eq('the new navigation: accounting and management (A434: a rep plans on the Calendar; A445: so does the director, and the search finds the page)', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(has), ['accounting', 'management']);
+    ok('  the director\'s search finds both pages', /\['client-visits\.html', 'Client visits'\], \['management-itinerary\.html', 'Older itineraries'\]/.test(L.slice(L.indexOf('const LEDGER_MORE'))));
     const field = ctx.__N.sales.filter(s => s[0] === 'Field')[0][2];
     eq('  a rep\'s Field: no Client visits (A434: the Calendar) and no weekly itinerary (A407)', field.map(x => x[0]), ['flow-travel.html', 'flow-commissions.html', 'sales-emails.html']);
     const older = (role) => ctx.__N[role].filter(s => s[0] === 'Team')[0][2].map(x => x.join(':')).filter(x => /client-visits|management-itinerary/.test(x));
-    ok('  the director and management: Client visits, then the weekly itineraries as "Older itineraries" (A407), in both looks',
-       ['director', 'management'].every(r => JSON.stringify(older(r)) === JSON.stringify(['client-visits.html:Client visits', 'management-itinerary.html:Older itineraries'])) &&
-       (A.match(/Client Visits<\/a>   <!-- A369 -->\s*<a href="management-itinerary\.html" class="\$\{activePage === 'management-itinerary' \? 'active' : ''\}">Older Itineraries<\/a>/g) || []).length === 2 && !/Weekly Itineraries</.test(A));
+    ok('  management: Client visits, then the weekly itineraries as "Older itineraries" (A407), in both looks',
+       ['management'].every(r => JSON.stringify(older(r)) === JSON.stringify(['client-visits.html:Client visits', 'management-itinerary.html:Older itineraries'])) &&
+       (A.match(/Client Visits<\/a>   <!-- A369 -->\s*<a href="management-itinerary\.html" class="\$\{activePage === 'management-itinerary' \? 'active' : ''\}">Older Itineraries<\/a>/g) || []).length === 1 && !/Weekly Itineraries</.test(A));
     ok('  accounting: under Team, before the travel allowance (A432 regroup)', JSON.stringify(ctx.__N.accounting.filter(s => s[0] === 'Team')[0][2]).indexOf('["client-visits.html","Client visits"],["flow-travel.html","Travel allowance"]') >= 0);
-    ok('the classic navbar carries it for the three roles (A434: not sales)', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 3);
+    ok('the classic navbar carries it for the two roles (A434: not sales; A445: not the director)', (A.match(/<a href="client-visits\.html" class="\$\{activePage === 'client-visits' \? 'active' : ''\}">Client Visits<\/a>/g) || []).length === 2);
     const bell = A.slice(A.indexOf('A369 — client visits, the new itinerary: the director sees'), A.indexOf('A209 — for a role commissions'));
     ok('the bell: a rep is no longer told about a weekly itinerary sent back (A407)', !/weekly-itinerary\.html/.test(A) && !/getWeeklyItineraries', \{ user: session\.name \}/.test(A));
     ok('the bell: the director\'s waiting visits, a rep\'s visits sent back, only from 186, by a private read',
@@ -467,26 +468,15 @@ function fakeForm(date, stops, no) {
     const MC = fs.readFileSync(D + 'css/management-itinerary.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     ok('  the sheet: scoped to body.flow-screen, tokens only', !/#[0-9a-fA-F]{3,6}\b|rgba?\(/.test(MC) && MC.split('}').map(r => r.split('{')[0].trim()).filter(x => x && !/^@media/.test(x)).every(x => x.split(',').every(y => /^body\.flow-screen /.test(y.trim()))));
 
-    async function da(plans) {
-      const el = { innerHTML: '' }, posts = [];
-      const c = vm.createContext({ console, Math, JSON, Date, Promise, encodeURIComponent, hxEsc: esc, setTimeout: () => 0,
-        document: { addEventListener() {}, getElementById: (id) => (id === 'dirApprovals' ? el : null) },
-        flowCommissionsLiveFor: () => false,
-        fetchFlow: () => Promise.resolve({ success: true, data: [] }),
-        postFlow: (a, p) => { posts.push(a); return Promise.resolve(a === 'getVisitPlans' ? { success: true, data: plans } : { success: true, data: [] }); } });
-      vm.runInContext(fs.readFileSync(D + 'js/director-approvals.js', 'utf8'), c, { filename: 'director-approvals.js' });
-      await vm.runInContext('daLoad()', c);
-      return { html: el.innerHTML, posts };
-    }
-    const one = await da(PLANS);
-    ok('the director\'s approvals: the visits waiting on him, one row per rep, each to its visit on client-visits.html',
-      (one.html.match(/Client visit<\/span>/g) || []).length === 2 && /<td class="da-who">Gerald Lucena<\/td>\s*<td class="da-amt da-n">Zeta Mining<div class="da-sub">Thu 29 Oct<\/div><\/td>/.test(one.html)
-      && /<a class="link-btn" href="client-visits\.html\?visit=VP-2">Review<\/a>/.test(one.html) && /href="client-visits\.html\?visit=VP-6">Review</.test(one.html) && one.posts.indexOf('getVisitPlans') >= 0, one.html.slice(0, 900));
-    const two = await da(PLANS.concat([V('VP-11', { user: K, status: 'Pending Director', decision: '', date: '2026-10-30', time: '15:00', company: 'Kim Second Co', clientNo: 'CB-8' })]));
-    ok('  several from one rep: how many, the companies, the days, and the Waiting list', /<td class="da-no">2 visits<\/td>\s*<td class="da-who">Kim Reyes<\/td>\s*<td class="da-amt da-n">Kim Client Co, Kim Second Co<div class="da-sub">Wed 28 Oct to Fri 30 Oct<\/div>/.test(two.html)
-      && /Client visits<\/span>/.test(two.html) && /<a class="link-btn" href="client-visits\.html">Review<\/a>/.test(two.html), two.html.slice(0, 1500));
-    const zero = await da(PLANS.filter(v => v.status !== 'Pending Director'));
-    ok('  nothing waiting: nothing waiting on you', /Nothing waiting on you\./.test(zero.html));
+    /* A444 — the director's home: one row per rep under "Client visits to approve" (js/director-day-model.js) */
+    const M = require(D + 'js/director-day-model.js'), needs = (plans) => (M.ddNeeds({ prs: [], pos: [], visits: plans, comms: [], commPay: [], prices: [], travel: [], itins: [] }, Date.parse('2026-10-27T04:00:00Z'), '2026-10-27').kinds[0] || { rows: [] });
+    const row = (k, who) => k.rows.filter(r => r.who === who)[0] || {}, one = needs(PLANS);
+    ok('the director\'s home: the visits waiting on him, one row per rep, each to its own visit',
+      one.key === 'visits' && one.rows.length === 2 && one.n === 2 && row(one, G).no === 'VP-2' && row(one, G).what === 'Zeta Mining' && row(one, G).when === 'Thu 29 Oct' && row(one, K).no === 'VP-6', one.rows);
+    const two = needs(PLANS.concat([V('VP-11', { user: K, status: 'Pending Director', decision: '', date: '2026-10-30', time: '15:00', company: 'Kim Second Co', clientNo: 'CB-8' })]));
+    ok('  several from one rep: counted, the companies, the days, and no single visit to open', two.n === 3 && row(two, K).count === 2 && row(two, K).no === '' && row(two, K).what === 'Kim Client Co, Kim Second Co' && row(two, K).when === 'Wed 28 Oct to Fri 30 Oct', two.rows);
+    ok('  the row opens that visit, or the page', /r\.no \? 'client-visits\.html\?visit=' \+ encodeURIComponent\(r\.no\) : 'client-visits\.html'/.test(fs.readFileSync(D + 'js/director-day.js', 'utf8')));
+    ok('  nothing waiting: the kind is not there', needs(PLANS.filter(v => v.status !== 'Pending Director')).rows.length === 0);
   }
 
   console.log(FAIL ? `\n${FAIL} of ${N} FAILED\n` : `\nall ${N} passed\n`);

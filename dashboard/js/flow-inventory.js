@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (invReadOnly) {
     const form = document.getElementById('invFormCard');
     if (form) form.style.display = 'none';
+    const add = document.getElementById('invAddTop'); if (add) add.hidden = true;   // A443 — it only scrolled to the hidden form
   } else {
     /* A273 — collapse the form so the catalogue below owns the screen and is the only thing that
        scrolls. Read-only roles skip this: their form is hidden outright, so there is nothing to

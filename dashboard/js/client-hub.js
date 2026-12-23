@@ -23,7 +23,12 @@ const CH = { me: '', role: '', may: { edit: false, collection: false }, ok: true
              sales: null, sq: { quietDays: 30, salesDays: 180, tier: false }, sOk: true, sMsg: '', sStale: false, skey: '', lens: 'accred', lensBuilt: false };
 const CH_TABS = [['overview', 'Overview'], ['contacts', 'Contacts'], ['billing', 'Billing & collection'], ['accred', 'Accreditation']];
 /** The client's tabs: Sales after Overview for the director and management (A404). */
-function chTabList() { return CH.may.sales ? [CH_TABS[0], ['sales', 'Sales']].concat(CH_TABS.slice(1)) : CH_TABS; }
+function chTabList() {
+  const t = CH.may.sales ? [CH_TABS[0], ['sales', 'Sales']].concat(CH_TABS.slice(1)) : CH_TABS;
+  return chHasHistory() ? t.slice(0, 2).concat([['history', 'History']], t.slice(2)) : t;
+}
+/** A445 — the director's card holds the client's history (the Client tracker left his menu); js/client-hub-history.js draws it. */
+function chHasHistory() { return CH.role === 'director' && typeof chhHtml === 'function'; }
 
 function _chE(s) { return typeof flowEsc === 'function' ? flowEsc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _chId(id) { return document.getElementById(id); }
@@ -58,11 +63,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   else if (early) await early;
 });
 
-/* ── load: one read, drawn at once from this browser's last copy (today's only) ─────────────────── */
+/* ── load: one read, drawn at once from this browser's last copy ──────────────────────────────────
+   A447 — a copy of an earlier day too; it says which day it is from until the new one is in. */
 
 function chFromCache() {
-  try { const c = JSON.parse(localStorage.getItem(CH.key) || 'null'); return c && c.success && Array.isArray(c.cards) && c.today === (typeof flowToday === 'function' ? flowToday() : '') ? c : null; } catch (e) { return null; }
+  try { const c = JSON.parse(localStorage.getItem(CH.key) || 'null'); return c && c.success && Array.isArray(c.cards) && chRecent(c.today) ? c : null; } catch (e) { return null; }
 }
+function _chToday() { return typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10); }
+function chRecent(day) { const t = Date.parse(_chToday()) - Date.parse(day); return t >= 0 && t <= 7 * 86400000; }
+/** 'Updating…', and the day a copy is from when it is not today's. */
+function chSync(day, updating) { const t = typeof hxCopyNote === 'function' ? hxCopyNote(day, _chToday(), updating) : updating ? 'Updating…' : ''; return t ? '. <span class="ch-sync">' + _chE(t) + '</span>' : ''; }
 function chToCache(r) { try { localStorage.setItem(CH.key, JSON.stringify(r)); } catch (e) { /* storage full or blocked: fine */ } }
 function chSkeleton() {
   return '<div class="ch-skel" aria-hidden="true">' + Array.from({ length: 7 }, () => '<span class="ch-skrow"><span></span><span></span></span>').join('') + '</div>' +
@@ -75,7 +85,7 @@ function chTake(r) {
   CH.cards = r.cards || [];
   CH.lists = r.lists || CH.lists;
   CH.may = r.may || CH.may;
-  CH.today = r.today || CH.today;
+  CH.today = r.today || CH.today; CH.from = r.today || '';   // A447 — the day these cards are from
   CH.renewDays = r.renewDays || CH.renewDays;
 }
 async function chLoad() {
@@ -157,7 +167,7 @@ function chRender() {
   else {
     const sum = chSummary(CH.cards), f = CH.f;
     _chId('chProgress').innerHTML = CH.cards.length ? '<span class="n">' + sum.accredited + '</span> accredited, <span class="n">' + sum.renew + '</span> to renew soon and <span class="n">' +
-      sum.expired + '</span> expired, of <span class="n">' + sum.all + '</span> clients' + (CH.stale ? ' <span class="ch-sync">Updating…</span>' : '') : '';
+      sum.expired + '</span> expired, of <span class="n">' + sum.all + '</span> clients' + chSync(CH.from, CH.stale) : '';
     _chId('chChips').innerHTML = CH_SEGS.filter(s => s[0] === 'all' || sum[s[0]] || f.seg === s[0]).map(s => '<button type="button" class="ch-chip' + (f.seg === s[0] ? ' on' : '') +
       '" data-seg="' + s[0] + '" aria-pressed="' + (f.seg === s[0]) + '">' + _chE(s[1]) + ' <span class="n">' + sum[s[0]] + '</span></button>').join('');
   }
@@ -359,17 +369,19 @@ function chDetail(key, back) {
     '<p class="ch-sub">' + tags + (owners ? '<span>' + _chE(owners) + '</span>' : '') + '</p></div>' +
     '<button type="button" class="btn btn-secondary ch-close" data-close>Close</button></div>' + chTabsHtml() + '</header>';
   const panel = (k, html) => '<div class="ch-panel" role="tabpanel" id="chPanel-' + k + '" aria-labelledby="chTab-' + k + '"' + (CH.tab === k ? '' : ' hidden') + '>' + html + '</div>';
-  const box = chShow(head + '<div class="ch-body">' + panel('overview', chOverviewHtml(c)) + (CH.may.sales ? panel('sales', chSalesHtml(c)) : '') + panel('contacts', chPeopleHtml(c)) +
+  const box = chShow(head + '<div class="ch-body">' + panel('overview', chOverviewHtml(c)) + (CH.may.sales ? panel('sales', chSalesHtml(c)) : '') + (chHasHistory() ? panel('history', chhHtml(c)) : '') + panel('contacts', chPeopleHtml(c)) +
     panel('billing', chBillingHtml(c)) + panel('accred', chAccredHtml(c)) + '</div>', back);
   chMarkOpen();
   chPlaceThumb(box.querySelector('.ch-tabs'), true);
   chWire(box, c);
+  if (CH.tab === 'history' && chHasHistory()) chhOpen();
 }
 function chSetTab(box, k, focus) {
   CH.tab = k;
   box.querySelectorAll('.ch-tab').forEach(b => { const on = b.getAttribute('data-tab') === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus && b.focus) b.focus(); });
   box.querySelectorAll('.ch-panel').forEach(p => { p.hidden = p.id !== 'chPanel-' + k; });
   chPlaceThumb(box.querySelector('.ch-tabs'), false);
+  if (k === 'history' && chHasHistory()) chhOpen();
 }
 
 /* ── wiring: tabs, dates, files ─────────────────────────────────────────────────────────────────── */
@@ -409,6 +421,8 @@ function chWire(box, c) {
     else if (t.hasAttribute('data-archive')) chArchive(t.getAttribute('data-archive'), false);
     else if (t.hasAttribute('data-reuse')) chReuse(t, c);
     else if (t.hasAttribute('data-tier')) chSetTier(c, t.getAttribute('data-tier'));   // A404
+    else if (t.hasAttribute('data-hist-all')) { CHH.more[c.key] = true; chhDraw(); }   // A445
+    else if (t.hasAttribute('data-hist-again')) { CHH.state = ''; chhOpen(); }
   });
   box.addEventListener('change', (e) => { const inp = e.target; if (inp && inp.hasAttribute && inp.hasAttribute('data-upload')) chUpload(inp, c); });
 }
@@ -532,7 +546,7 @@ function chLensSync() {
   const lede = document.querySelector && document.querySelector('.ch-lede');
   if (lede) lede.textContent = CH.lens === 'sales' ? 'Every client in one place: who has it, where it stands, and the latest from the reps.'
     : 'Every client\'s details in one place, and where each one stands with its accreditation.';
-  const sel = _chId('chRep'), reps = chReps(CH.cards, CH.sales), sig = reps.join('|');
+  const sel = _chId('chRep'), reps = flowShown(chReps(CH.cards, CH.sales)), sig = reps.join('|');
   if (sel) {
     if (sel.getAttribute('data-sig') !== sig) {
       sel.setAttribute('data-sig', sig);
@@ -565,7 +579,7 @@ function chRenderSalesHead() {
   const f = CH.f, sum = chSalesSummary(CH.cards, CH.sales, CH.sq.quietDays), qd = CH.sq.quietDays;
   _chId('chProgress').innerHTML = !CH.cards.length ? '' : !CH.sales ? (CH.sOk ? 'Reading the sales updates…' : '')
     : '<span class="n">' + sum.fresh + '</span> of the reps\' <span class="n">' + sum.owned + '</span> clients updated in the last ' + qd + ' days, <span class="n">' + sum.quiet +
-      '</span> quiet and <span class="n">' + sum.nolabel + '</span> without a label' + (CH.sStale || CH.stale ? ' <span class="ch-sync">Updating…</span>' : '');
+      '</span> quiet and <span class="n">' + sum.nolabel + '</span> without a label' + chSync([CH.from, CH.sRaw && CH.sRaw.today].filter(Boolean).sort()[0], CH.sStale || CH.stale);
   _chId('chChips').innerHTML = CH_SALES_SEGS.filter(s => s[0] === 'all' || sum[s[0]] || f.sseg === s[0]).map(s => '<button type="button" class="ch-chip' + (f.sseg === s[0] ? ' on' : '') +
     '" data-seg="' + s[0] + '" aria-pressed="' + (f.sseg === s[0]) + '"' + (s[0] === 'quiet' ? ' title="No update in ' + qd + ' days or more"' : '') + '>' + _chE(s[0] === 'quiet' ? 'Quiet ' + qd + '+ days' : s[1]) +
     ' <span class="n">' + sum[s[0]] + '</span></button>').join('');
@@ -584,7 +598,7 @@ function chRowSales(c) {
 
 /* the read: drawn at once from this browser's copy of today, then the fresh one */
 function chSalesFromCache() {
-  try { const c = JSON.parse(localStorage.getItem(CH.skey) || 'null'); return c && c.success && Array.isArray(c.clients) && c.today === (typeof flowToday === 'function' ? flowToday() : '') ? c : null; } catch (e) { return null; }
+  try { const c = JSON.parse(localStorage.getItem(CH.skey) || 'null'); return c && c.success && Array.isArray(c.clients) && chRecent(c.today) ? c : null; } catch (e) { return null; }
 }
 function chSalesToCache(r) { try { localStorage.setItem(CH.skey, JSON.stringify(r)); } catch (e) { /* storage full or blocked: fine */ } }
 function chSalesTake(r) {

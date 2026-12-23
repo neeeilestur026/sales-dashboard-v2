@@ -109,7 +109,7 @@ function bbpRender() {
 }
 async function bbpRoster() {
   if (BBP.roster || typeof apiGetUsers !== 'function') return;
-  try { const r = await apiGetUsers(); BBP.roster = (r && (r.data || r.users)) || []; } catch (e) { BBP.roster = []; }
+  try { const r = await apiGetUsers(); await flowHiddenLoad(); BBP.roster = flowShown((r && (r.data || r.users)) || []); } catch (e) { BBP.roster = []; }
   if (BBP.seg === 'manage') bbpRender();
 }
 function bbpFind(no) { return ['board', 'manage', 'history'].map(k => (BBP.data[k] || []).find(x => x.bulletinNo === no)).filter(Boolean)[0] || null; }

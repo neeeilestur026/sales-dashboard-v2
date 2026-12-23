@@ -142,7 +142,7 @@ function calTake(y, r, cached) {
   SHD.today = CAL.today; SHD.may = { add: !!CAL.may.shutdowns };
   const reps = {};
   (CAL.reps || []).concat(r.reps || []).forEach(n => { if (n) reps[String(n).toLowerCase()] = n; });
-  CAL.reps = Object.keys(reps).map(k => reps[k]).sort();
+  CAL.reps = flowShown(Object.keys(reps).map(k => reps[k])).sort();   // A446
   calMerge();
   _calId('calNotice').innerHTML = '';
   _calId('calAdd').hidden = !CAL.may.plan;

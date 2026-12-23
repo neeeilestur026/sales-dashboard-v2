@@ -76,7 +76,7 @@ function ctNotice(r) {
     : (r && r.message) || 'The list could not be read.') + '</p>';
 }
 function ctTake(r, cached) {
-  CTD.d = r; if (r.today) CTD.today = r.today;
+  CTD.d = Object.assign({}, r, { people: flowShown(r.people) }); if (r.today) CTD.today = r.today;
   const pending = CTD.rows.filter(x => x.pending);
   CTD.rows = (r.rows || []).concat(pending.filter(p => !(r.rows || []).some(x => x.key === p.key && x.status === 'Open' && x.planned === p.planned)));
   if (r.suggestions) { CTD.sug = r.suggestions; CTD.quotesBy = r.quotesBy || {}; }

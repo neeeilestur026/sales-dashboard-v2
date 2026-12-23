@@ -72,7 +72,7 @@ ok('no native confirm or prompt', !/\b(confirm|prompt|alert)\(/.test(JS.replace(
 
 sec('reachable');
 ok('the director\'s Ledger menu', /\['order-recording\.html', 'Order recording'\]/.test(D('js/ledger-nav.js')));
-ok('the director\'s classic menu', /href="order-recording\.html"/.test(D('js/auth.js')));
+ok('the director\'s classic menu', /\['order-recording', 'Order recording', 'flow-order-recording'\]/.test(D('js/auth.js')));
 ok('the month check links to it, hidden until the director or the new way', /id="mcOrderRec"[^>]*hidden/.test(D('month-check.html')) &&
   /orLink\.hidden = !\(mcSession\.role === 'director' \|\| mcData\.o2c\)/.test(D('js/month-check.js')));
 ok('the page loads its own script and styles', /js\/order-recording\.js/.test(D('order-recording.html')) && /css\/order-recording\.css/.test(D('order-recording.html')));

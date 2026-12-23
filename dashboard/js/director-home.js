@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════
-   director-home.js — Dynamic Payroll Dashboard
-   Tabs: EE | HOURS A | PAY A | HOURS B | PAY B
+   director-home.js — the director's payroll (director-payroll.html since A444; the name is from when
+   payroll was the bottom of the director's home)
+   Tabs: Employees | Hours | Pay | 13th month | Deductions | Changes | Trends, with one cutoff switch
    ═══════════════════════════════════════════════ */
 
 // ── State ─────────────────────────────────────────────────────
@@ -48,6 +49,7 @@ let _currentMonth = null;
    keeps the saved figures too and says so. `null` = not checked yet (nothing loaded). */
 let _cutoffStateA = null;   // null | 'open' | 'approved' | 'unknown'
 let _cutoffStateB = null;
+let _cutoffWait = { A: false, B: false };   // A444 — sent for approval and not decided: shown on the switch, nothing is worked out from it
 
 /* BIR withholding tax table on compensation, SEMI-MONTHLY, in force from 1 January 2023 (TRAIN law,
    RR 11-2018). Taxable pay over `over` pays `base` plus `rate` of the amount over it; ₱10,417 a
@@ -168,11 +170,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const session = requireDirector();
   if (!session) return;
 
-  renderNavbar('director-home');
-  document.getElementById('greeting').innerHTML = getGreeting(session.name);
+  renderNavbar('director-payroll');
 
   // Restore last used period from localStorage, fall back to current month
-  const saved = _loadSavedPeriod();
+  const asked = /[?&]cutoff=(\d{4})-(\d{2})-([AB])(?:&|$)/.exec((typeof location === 'object' && location && location.search) || '');   // A444 — the home's payroll line opens the cutoff it names
+  if (asked) { _payCut = asked[3]; _payCutBy = parseInt(asked[1]) + '-' + asked[2]; }
+  const saved = asked ? { year: asked[1], month: asked[2] } : _loadSavedPeriod();
   const now   = new Date();
   document.getElementById('payMonth').value = saved ? saved.month : String(now.getMonth() + 1).padStart(2, '0');
   document.getElementById('payYear').value  = saved ? saved.year  : now.getFullYear();
@@ -188,7 +191,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ── Tab switching ─────────────────────────────────────────────
-const _TAB_MAP = { ee: 'EE', hoursA: 'HoursA', payA: 'PayA', hoursB: 'HoursB', payB: 'PayB', thirteenth: 'Thirteenth', deductions: 'Deductions' };
+const _TAB_MAP = { ee: 'EE', hours: 'Hours', pay: 'Pay', thirteenth: 'Thirteenth', deductions: 'Deductions', changes: 'Changes', trends: 'Trends' };
+const _PANELS = ['EE', 'HoursA', 'PayA', 'HoursB', 'PayB', 'Thirteenth', 'Deductions', 'Changes', 'Trends'];
+/* A444 — one switch says which cutoff the page is on: Hours and Pay show that one, and so do the figures on top. Until it
+   is pressed the page picks: the 1st cutoff until it is approved (or its 2nd half has not begun), then the 2nd. */
+let _payTab = 'ee', _payCut = null, _payCutBy = '';   // _payCutBy: the month the pick was made for, so another month picks again
 // A285 — the payslip download glyph, as an icon rather than a "⬇" that fell back to whatever font had it.
 /* A423 — the incentive slip's download: a ribbon, so it never reads as a second payslip button */
 const _ICO_INC = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/></svg>';
@@ -197,18 +204,48 @@ const _ICO_DL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" str
 const _ICO_SEND = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>';
 
 function switchPayTab(tab) {
+  const m = /^(hours|pay)([AB])$/.exec(tab);   // 'payA' still names one cutoff's grid
+  if (m) { tab = m[1]; _payCut = m[2]; _payCutBy = _currentYear + '-' + _currentMonth; }
+  _payTab = tab;
+  _PANELS.forEach(k => document.getElementById('panel' + k).classList.remove('active'));
   Object.keys(_TAB_MAP).forEach(t => {
-    document.getElementById('panel' + _TAB_MAP[t]).classList.remove('active');
-    document.getElementById('tab'   + _TAB_MAP[t]).classList.remove('active');
+    const b = document.getElementById('tab' + _TAB_MAP[t]);
+    b.classList.remove('active');
+    if (typeof b.setAttribute === 'function') b.setAttribute('aria-pressed', t === tab ? 'true' : 'false');
   });
-  document.getElementById('panel' + _TAB_MAP[tab]).classList.add('active');
+  const cut = _payCutNow();
+  document.getElementById('panel' + _TAB_MAP[tab] + (tab === 'hours' || tab === 'pay' ? cut : '')).classList.add('active');
   document.getElementById('tab'   + _TAB_MAP[tab]).classList.add('active');
+  _payCutShow(cut);
 
+  if (tab === 'trends' && typeof dhPulse === 'object' && dhPulse && typeof dhPulse.show === 'function') dhPulse.show();   // the chart draws when its tab is on the screen
   if (tab === 'thirteenth') {
     _initThirteenthYearSelector();
     load13thMonth();
   }
   if (tab === 'deductions') loadSalaryDeductions();   // A275 — loaded on demand, like the 13th month
+}
+function switchPayCutoff(cutoff) {
+  _payCut = cutoff === 'A' ? 'A' : 'B';
+  _payCutBy = _currentYear + '-' + _currentMonth;
+  switchPayTab(_payTab);
+  _updateKpis();
+}
+/** The cutoff to open a month on: the one still to be paid. */
+function _payCutGuess() {
+  const open = typeof dtrPeriodOf === 'function' ? _openCutoff() : '';
+  return _cutoffStateA === 'open' || open === _currentYear + '-' + _currentMonth + '-A' ? 'A' : 'B';
+}
+function _payCutNow() { return _payCut || _payCutGuess(); }
+function _payCutShow(cut) {
+  ['A', 'B'].forEach(c => {
+    const b = document.getElementById('cut' + c);
+    if (b && typeof b.setAttribute === 'function') b.setAttribute('aria-pressed', c === cut ? 'true' : 'false');
+  });
+  const el = document.getElementById('cutState'), st = _cutoffWait[cut] ? 'waiting' : cut === 'A' ? _cutoffStateA : _cutoffStateB;
+  if (!el) return;
+  el.textContent = st === 'approved' ? 'Approved' : st === 'waiting' ? 'Waiting for approval' : st === 'open' ? 'Not approved yet' : '';
+  el.className = st === 'approved' ? 'ok' : st === 'waiting' ? 'wait' : '';
 }
 
 // ── Period Load ───────────────────────────────────────────────
@@ -240,6 +277,10 @@ async function loadPeriod() {
     `1st Cutoff Timesheet — ${prevMonthName} 26 – ${curMonthName} 10`;
   document.getElementById('hoursBTitle').textContent =
     `2nd Cutoff Timesheet — ${curMonthName} 11 – ${curMonthName} 25`;
+  [['cutADates', `${prevMonthName} 26 to ${curMonthName} 10`], ['cutBDates', `${curMonthName} 11 to 25`]].forEach(([id, t]) => {
+    const el = document.getElementById(id); if (el) el.textContent = t;   // A444 — on the switch itself
+  });
+  if (_payCutBy !== year + '-' + month) _payCut = null;   // another month: pick its cutoff again
 
   const periodA = year + '-' + month + '-A';
   const periodB = year + '-' + month + '-B';
@@ -250,6 +291,7 @@ async function loadPeriod() {
   /* A409 — whether each cutoff is approved decides whether its withholding tax is worked out. Started
      here so it runs alongside the reads below, but kept OUT of their Promise.all: the older suites pin
      that literal, and this read never fails the load (it answers 'unknown' instead). */
+  _cutoffWait = { A: false, B: false };
   _cutoffStateA = null; _cutoffStateB = null;   // the last period's answer is not this one's
   const statesP = _readCutoffStates(periodA, periodB);
   const ytdP = _readBenefitsYtd(year);           // A411 — this year's bonuses, for the ₱90,000 cap
@@ -307,6 +349,10 @@ async function loadPeriod() {
   renderHoursGrid('B');
   renderPayGrid('A');
   renderPayGrid('B');
+  const wait = (p, st) => st === 'open' && (states.rows || []).some(r => String((r || {}).period || '') === p && String((r || {}).status || '') === 'For Approval');
+  _cutoffWait = { A: wait(periodA, states.A), B: wait(periodB, states.B) };
+  switchPayTab(_payTab);                                   // A444 — the cutoff this month opens on, now that the approvals are known
+  _updateKpis();
   _prefillEmployerShare(periodA, periodB, states.rows);   // A288 — fire-and-forget; never delays the grids
   _readDtrs(periodA, periodB);                             // A422 — fire-and-forget too; tags the hours grids when it lands
 }
@@ -463,7 +509,7 @@ function renderEETable() {
     return;
   }
   tbody.innerHTML = _employees.map((e, i) => `
-    <tr>
+    <tr${_isFixedPay(e) ? ' class="fixed"' : ''}>
       <td>${i + 1}</td>
       <td>${esc(e.lastName)}</td>
       <td>${esc(e.firstName)}</td>
@@ -479,7 +525,7 @@ function renderEETable() {
       <td>${esc(e.dateHired || '—')}</td>
       <td>${esc(e.username || '—')}</td>
       <td>${esc(e.status)}</td>
-      <td>
+      <td class="ee-act">
         <button class="btn-sm" onclick="openEEModal(${i})">Edit</button>
         <button class="btn-sm" onclick="openRateHistory(${i})" title="Salary change history">Salary</button>
         <button class="btn-sm" onclick="openIncentiveHistory(${i})" title="Every incentive ever given">Incentives</button>
@@ -846,7 +892,7 @@ async function loadRecentIncentives() {
   if (!box) return;
   try {
     const res = await apiGetPayrollIncentives({});
-    const rows = ((res && res.data) || []).slice(0, 12);
+    const rows = ((res && res.data) || []).slice(0, 20);
     if (!rows.length) { box.innerHTML = '<div class="dh-empty">No incentives recorded yet.</div>'; return; }
     box.innerHTML = `<table class="pay-table compact"><thead>
       <tr><th>Employee</th><th>Cutoff</th><th class="num">Amount</th><th>What for</th><th>Reason</th><th>Given by</th></tr></thead><tbody>
@@ -871,13 +917,15 @@ async function loadRateChanges() {
   if (!box) return;
   try {
     const res = await apiGetPayrollRateHistory('');
-    const rows = ((res && res.data) || []).filter(h => h.oldValue !== '').slice(0, 12);   // real changes, not initial records
+    /* real changes, not initial records; A444 — and pay only: the Pag-IBIG, SSS and PhilHealth amounts (all of October's rows
+       were their set-up) stay in each person's salary history */
+    const rows = ((res && res.data) || []).filter(h => h.oldValue !== '' && !/^(HDMF|SSS|PhilHealth) Amount$/.test(h.field || '')).slice(0, 20);
     if (!rows.length) { box.innerHTML = '<div class="dh-empty">No salary changes recorded yet.</div>'; return; }
     box.innerHTML = `<table class="pay-table compact"><thead>
-      <tr><th>Employee</th><th>Effective</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>Reason</th><th>By</th><th></th></tr></thead><tbody>
+      <tr><th>Employee</th><th>What</th><th>Starts</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>Reason</th><th>By</th><th></th></tr></thead><tbody>
       ${rows.map(h => {
         const chgCls = h.change === '' ? '' : h.change >= 0 ? 'dh-pos' : 'dh-neg';
-        return `<tr><td>${esc(h.employee)}</td><td>${_rhWhen(h)}</td>
+        return `<tr><td>${esc(h.employee)}</td><td>${esc(({ 'Daily Rate': 'Daily rate', 'Other Income': 'Other income', 'Fixed Amount': 'Fixed salary', 'Pay Type': 'Pay type' })[h.field] || h.field || '')}</td><td>${_rhWhen(h)}</td>
           <td class="num">${_rhVal(h, h.oldValue)}</td><td class="num">${_rhVal(h, h.newValue)}</td>
           <td class="num ${chgCls}">${h.change === '' ? '—' : (h.change >= 0 ? '+' : '') + peso(h.change)}</td>
           <td>${esc(h.reason || '')}</td><td>${esc(h.changedBy || '')}</td><td>${_rhNoticeBtn(h, rows)}</td></tr>`;
@@ -2490,7 +2538,7 @@ function _updateKpis() {
     if (typeof dhSetNumber === 'function') dhSetNumber(el, v); else el.textContent = v;
   };
   set('kpiActive', String(_employees.filter(e => String(e.status) === 'Active').length));
-  const C = _kpiCutoff;
+  const C = _kpiCutoff ? _payCutNow() : null;   // A444 — the cutoff on the switch, once a register has been drawn
   if (C && _currentYear && _currentMonth) {
     let gross = 0, ded = 0;
     _employees.forEach(emp => {
@@ -2508,7 +2556,7 @@ function _updateKpis() {
     set('kpiNet', peso(net));
     set('kpiShare', peso(share));
     const tag = document.getElementById('spotTag');
-    if (tag) tag.textContent = C === 'A' ? '1st Cutoff' : '2nd Cutoff';
+    if (tag) tag.textContent = C === 'A' ? '1st cutoff' : '2nd cutoff';
     // A288 — the page's rail (composition bar) and the Pulse band listen; the numbers above stay the
     // only thing this function writes. Guarded: the test harness has no CustomEvent.
     if (typeof CustomEvent === 'function' && typeof document.dispatchEvent === 'function') {

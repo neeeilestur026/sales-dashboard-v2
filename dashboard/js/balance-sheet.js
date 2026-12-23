@@ -114,7 +114,11 @@ function renderBS() {
 
   const balanced = Math.abs(totalAssets - (totalLiabilities + equity)) < 0.005;
 
-  document.getElementById('bsBody').innerHTML = `
+  /* A446 — Neil, 23 Dec 2026: without the opening cash, this Cash is only what the portal recorded since it began. */
+  const missing = [openCash ? '' : 'cash', openInv ? '' : 'inventory'].filter(Boolean).join(' and ');
+  const note = missing ? `<div class="flow-banner warn" role="note"><b>The opening ${missing} ${openCash || openInv ? 'is' : 'balances are'} not entered.</b> ${openCash ? 'Inventory below starts from zero.' : 'Cash below counts only what the portal recorded since it began. It is not your bank balance.'}</div>` : '';
+
+  document.getElementById('bsBody').innerHTML = note + `
     <div class="bs-kpis">
       <div class="bs-kpi assets"><div class="l">Total Assets</div><div class="v">${_bm(totalAssets)}</div></div>
       <div class="bs-kpi"><div class="l">Total Liabilities</div><div class="v">${_bm(totalLiabilities)}</div></div>

@@ -328,6 +328,9 @@ html[data-motion="off"] .ch-thumb { transition: none; }
 .ch-upd { list-style: none; margin: 0; padding: 0; }
 .ch-upd li { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: .75rem; padding: .625rem .875rem; border-bottom: 1px solid var(--hx-hair-2); }
 .ch-upd li:last-child { border-bottom: 0; }
+.ch-hval { margin-left: .375rem; font-weight: 600; font-variant-numeric: tabular-nums; }   /* A445 — the History tab */
+.ch-price { grid-template-columns: minmax(0, 1fr) auto; }
+.ch-price .ch-fv { text-align: right; font-variant-numeric: tabular-nums; }
 .ch-uday { font: 600 .78rem/1.45 var(--hx-text); color: var(--hx-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ch-umain { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
 .ch-ukind { font: 600 .8125rem/1.4 var(--hx-text); color: var(--hx-ink); }
@@ -340,6 +343,8 @@ html[data-motion="off"] .ch-thumb { transition: none; }
   .ch-segbtn { min-height: 2.5rem; flex: 1; }
   .ch-seg { display: flex; }
   .ch-upd li { grid-template-columns: minmax(0, 1fr); gap: .125rem; }
+  .ch-price { grid-template-columns: minmax(0, 1fr); }
+  .ch-price .ch-fv { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .ch-lthumb, .ch-segbtn { transition: none; } .ch-lbtn:active, .ch-segbtn:active { transform: none; } }
 html[data-motion="off"] .ch-lthumb { transition: none; }
