@@ -82,9 +82,9 @@ console.log('\n4 · the buttons stay in view');
 {
   const apple = read('css/apple.css'), home = read('css/director-home.css'), pages = read('css/director-pages.css');
   ok('theme.js tells the CSS whose page it is', /setAttribute\('data-role', role\(\) \|\| ''\)/.test(read('js/theme.js')));
-  ok('the director\'s lists, 1200 px and wider: the buttons stick on the right, the number on the left', /@media \(min-width: 1200px\) \{\s*[^{]*\[data-role="director"\] \.hx-l-table \.hx-l-act \{ position: sticky; right: 0;/.test(apple) && /\[data-role="director"\] \.hx-l-table tr > td:first-child:not\(\[colspan\]\)[^{]*\{ position: sticky; left: 0;/.test(apple));
-  ok('  narrower: a row is a card, its amount on the first line and its buttons last', /@media \(max-width: 1199px\) \{[\s\S]*?\.hx-l-table tr > td\.num \{ order: 1;[\s\S]*?\.hx-l-table tr > td\.hx-l-act \{ order: 3;/.test(apple));
-  ok('  another role\'s lists are untouched', !/\[data-look="apple"\] \.hx-l-table [^{]*\{ position: sticky/.test(apple));
+  ok('the director\'s lists, 1200 px and wider: the buttons stick on the right, the number on the left', /@media \(min-width: 1200px\) \{\s*[^{]*:is\(\[data-role="director"\],\[data-role="admin"\]\) :is\(\.hx-l-table,\.hx-wide\) :is\(\.hx-l-act,\.hx-w-act\) \{ position: sticky; right: 0;/.test(apple) && /:is\(\[data-role="director"\],\[data-role="admin"\]\) :is\(\.hx-l-table,\.hx-wide\) tr > td:first-child:not\(\[colspan\]\)[^{]*\{ position: sticky; left: 0;/.test(apple));
+  ok('  narrower: a row is a card, its amount on the first line and its buttons last', /@media \(max-width: 1199px\) \{[\s\S]*?:is\(\.hx-l-table,\.hx-wide\) tr > td\.num \{ order: 1;[\s\S]*?:is\(\.hx-l-table,\.hx-wide\) tr > td:is\(\.hx-l-act,\.hx-w-act\) \{ order: 3;/.test(apple));
+  ok('  another role\'s lists are untouched', !/\[data-look="apple"\] (\.hx-l-table|\.hx-wide|:is\(\.hx-l-table,\.hx-wide\)) [^{]*\{ position: sticky/.test(apple));
   ok('both commission tables use it', ['commission-payout-report', 'commission-rates'].every(f => /hx-stick-x"><table class="c[pr] hx-stick"/.test(read('js/' + f + '.js')) && /hx-l-act/.test(read('js/' + f + '.js'))));
   ok('Employees: its buttons stick too', /<td class="ee-act">/.test(read('js/director-home.js')) && /#eeTable td\.ee-act[^{]*\{ position: sticky; right: 0;/.test(read('css/director-payroll.css')));
   /* A444 — the approvals table became a list on the new home: tests/flow/director-day.js */

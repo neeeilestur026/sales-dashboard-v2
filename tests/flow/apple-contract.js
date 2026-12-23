@@ -63,7 +63,7 @@ sec('1 · apple.css cannot leak');
 {
   ok('one @media screen block holds everything (keyframes inside it)', TOP.length === 1 && TOP[0].at === '@media screen', TOP.map(n => n.at || n.sel));
   const bad = [];
-  STYLE.forEach(r => r.sel.split(',').map(s => s.trim()).forEach(s => { if (!s.startsWith(SCOPE)) bad.push(s); }));
+  STYLE.forEach(r => r.sel.split(/,(?![^(]*\))/).map(s => s.trim()).forEach(s => { if (!s.startsWith(SCOPE)) bad.push(s); }));
   ok('every one of ' + STYLE.length + ' rules is scoped to ' + SCOPE, bad.length === 0 && STYLE.length > 120, bad.slice(0, 5));
   ok('no url(), no @font-face, no @import (the system font, nothing downloaded)', !/url\(|@font-face|@import/.test(SRC));
   const lit = [];

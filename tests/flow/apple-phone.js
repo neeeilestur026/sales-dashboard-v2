@@ -161,11 +161,11 @@ sec('4 · the shell stays out of the way');
   ok('theme.js loads css/apple-phone.css and js/apple-phone.js once each, inside the look, the stylesheet holding first paint',
     (THEME.match(/'css\/apple-phone\.css'/g) || []).length === 1 && (THEME.match(/'js\/apple-phone\.js'/g) || []).length === 1
     && THEME.indexOf("'js/apple-phone.js'") > THEME.indexOf('if (skin) {') && THEME.indexOf("'js/apple-phone.js'") < THEME.indexOf('} else if (loginPage()') && /setAttribute\('blocking', 'render'\)/.test(THEME));
-  ok('?phone=off / ?phone=on set and clear hx_phone; data-phone="on" unless it is off', /ph === 'off'\) put\('hx_phone', 'off'\); else if \(ph === 'on'\) put\('hx_phone', null\)/.test(THEME) && /get\('hx_phone', \['off'\]\) !== 'off'\) h\.setAttribute\('data-phone', 'on'\)/.test(THEME));
+  ok('?phone=off / ?phone=on set and clear hx_phone; data-phone="on" unless it is off', /ph === 'off'\) put\('hx_phone', 'off'\); else if \(ph === 'on'\) put\('hx_phone', null\)/.test(THEME) && /get\('hx_phone', \['off'\]\) !== 'off' && h\.getAttribute\('data-page'\) !== 'scan'\) h\.setAttribute\('data-phone', 'on'\)/.test(THEME));
   const PAGES = fs.readdirSync(D).filter(f => f.endsWith('.html'));
   const direct = PAGES.filter(f => /apple-phone\.(js|css)/.test(read(f)));
   ok('no page links the phone files itself (theme.js does)', direct.length === 0, direct);
-  ok('scan and collect never get the look (no ledger.css), so never the shell', !/css\/ledger\.css/.test(read('scan.html')) && !/css\/ledger\.css/.test(read('collect.html')));
+  ok('collect never gets the look (no ledger.css); the scanner has it (A448) but never the shell', /h\.getAttribute\('data-page'\) !== 'scan'\) h\.setAttribute\('data-phone', 'on'\)/.test(THEME) && !/css\/ledger\.css/.test(read('collect.html')));
   ok('the sidebar drawer stays (the tab bar is its own element in <body>, the drawer markup untouched)', /document\.body\.appendChild\(bar\)/.test(PHONE) && /\.ap-shell \.a-menu/.test(read('css/apple-phone.css')));
   ok('Android back closes the top layer first (pushState / popstate), entries from an earlier load count as none', /history\.pushState\(\{ apLayer: stack\.length, apDoc: doc \}/.test(PHONE) && /addEventListener\('popstate'/.test(PHONE) && /st\.apDoc === doc/.test(PHONE));
   ok('sheets are dialogs: aria-modal, Escape, focus kept inside and handed back', /setAttribute\('aria-modal', 'true'\)/.test(PHONE) && /e\.key === 'Escape'/.test(PHONE) && /e\.key !== 'Tab'/.test(PHONE) && /opener\.focus\(\{ preventScroll: true \}\)/.test(PHONE));

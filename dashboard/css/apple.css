@@ -380,8 +380,10 @@ html[data-skin="ledger"][data-look="apple"][data-motion="off"] .a-side { transit
   /* A443 — wide tables. On a wide screen the buttons stay in view on the right (and the record's number on the left) while the
      middle scrolls; the faded edge is the panel's own colour, so it only shows where a cell really slides under it. Below
      1200 px each row is a short card: the number and the amount first, the rest under them, then its buttons, so nobody
-     approves an amount that is off the screen. For the director's lists (html[data-role], set by theme.js); the two
-     commission tables (.hx-stick) keep the sticky buttons at every width. */
+     approves an amount that is off the screen. For the director's and admin's lists (html[data-role], set by theme.js); the two
+     commission tables (.hx-stick) keep the sticky buttons at every width. A448 (Neil, 23 Dec 2026): admin has them too, and
+     the tables that are not hx-l-table take part as .hx-wide with their buttons in .hx-w-act; a cell whose value says
+     nothing on its own names itself on the card (data-h). */
   html[data-skin="ledger"][data-look="apple"][data-role="director"] a[href^="migrate-"] { display: none; }   /* the old one-time imports: accounting's and admin's pages, which sent him back to Home */
   html[data-skin="ledger"][data-look="apple"] .hx-stick-x, html[data-skin="ledger"][data-look="apple"] .apm-grp-body { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   html[data-skin="ledger"][data-look="apple"] table.cp td, html[data-skin="ledger"][data-look="apple"] table.cr td { white-space: normal; }
@@ -391,31 +393,65 @@ html[data-skin="ledger"][data-look="apple"][data-motion="off"] .a-side { transit
   html[data-skin="ledger"][data-look="apple"] .hx-stick .hx-l-act { position: sticky; right: 0; z-index: 2; overflow: visible; background: var(--l-panel); white-space: nowrap; }
   html[data-skin="ledger"][data-look="apple"] .hx-stick td.hx-l-act::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 18px; pointer-events: none; background: linear-gradient(to left, var(--l-panel), transparent); }
   @media (min-width: 1200px) {
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .hx-l-act { position: sticky; right: 0; z-index: 2; overflow: visible; background: var(--l-panel); white-space: nowrap; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table td.hx-l-act::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 18px; pointer-events: none; background: linear-gradient(to left, var(--l-panel), transparent); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td:first-child:not([colspan]), html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > th:first-child { position: sticky; left: 0; z-index: 2; background: var(--l-panel); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table thead .hx-l-act, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table thead tr > th:first-child { z-index: 3; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr:hover > td.hx-l-act, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr:hover > td:first-child:not([colspan]) { background: linear-gradient(var(--a-fill-2), var(--a-fill-2)), var(--l-panel); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) :is(.hx-l-act,.hx-w-act) { position: sticky; right: 0; z-index: 2; overflow: visible; background: var(--l-panel); white-space: nowrap; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) td:is(.hx-l-act,.hx-w-act)::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 18px; pointer-events: none; background: linear-gradient(to left, var(--l-panel), transparent); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td:first-child:not([colspan]), html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > th:first-child { position: sticky; left: 0; z-index: 2; background: var(--l-panel); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) thead :is(.hx-l-act,.hx-w-act), html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) thead tr > th:first-child { z-index: 3; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody tr:hover > td:is(.hx-l-act,.hx-w-act), html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody tr:hover > td:first-child:not([colspan]) { background: linear-gradient(var(--a-fill-2), var(--a-fill-2)), var(--l-panel); }
   }
-  @media (min-width: 1200px) and (max-width: 1399px) { html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table th, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table td { padding-left: 9px; padding-right: 9px; } }   /* one more column fits beside the side menu */
+  @media (min-width: 1200px) and (max-width: 1399px) { html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) th, html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) td { padding-left: 9px; padding-right: 9px; } }   /* one more column fits beside the side menu */
   @media (max-width: 1199px) {
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tfoot { display: block; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; padding: 11px 4px; border-bottom: 1px solid var(--a-sep-2); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td { order: 2; display: block; width: auto; max-width: 100%; padding: 0; border: 0; white-space: normal; overflow: visible; font-size: 13px; color: var(--l-ink-2); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td:first-child { order: 0; flex: 1 1 calc(100% - 190px); min-width: 0; font-size: 14.5px; font-weight: 600; color: var(--l-ink); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.num { order: 1; margin-left: auto; font-size: 14.5px; font-weight: 600; color: var(--l-ink); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }   /* the first line ends after the amount */
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.num ~ td.num { order: 2; margin-left: 0; font-size: 13px; font-weight: 500; color: var(--l-ink-2); }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td:empty { display: none; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr > td[colspan], html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tfoot tr > td[colspan] { order: 0; flex: 1 1 calc(100% - 190px); padding: 6px 0 2px; border: 0; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr.l-grp > th { position: static; flex: 1 1 100%; min-width: 0; padding: 8px 0 0; border: 0; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .l-grp-h { flex-wrap: wrap; row-gap: 2px; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.hx-l-act { order: 3; margin-left: auto; }
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tbody tr:hover > td { background: none; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide), html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody, html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tfoot { display: block; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; padding: 11px 4px; border-bottom: 1px solid var(--a-sep-2); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td { order: 2; display: block; width: auto; max-width: 100%; padding: 0; border: 0; white-space: normal; overflow: visible; font-size: 13px; color: var(--l-ink-2); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td:first-child { order: 0; flex: 1 1 calc(100% - 190px); min-width: 0; font-size: 14.5px; font-weight: 600; color: var(--l-ink); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td.num { order: 1; margin-left: auto; font-size: 14.5px; font-weight: 600; color: var(--l-ink); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody tr::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }   /* the first line ends after the amount */
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td.num ~ td.num { order: 2; margin-left: 0; font-size: 13px; font-weight: 500; color: var(--l-ink-2); }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td:empty { display: none; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody tr > td[colspan], html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tfoot tr > td[colspan] { order: 0; flex: 1 1 calc(100% - 190px); padding: 6px 0 2px; border: 0; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody tr.l-grp > th { position: static; flex: 1 1 100%; min-width: 0; padding: 8px 0 0; border: 0; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) .l-grp-h { flex-wrap: wrap; row-gap: 2px; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td:is(.hx-l-act,.hx-w-act) { order: 3; margin-left: auto; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tbody tr:hover > td { background: none; }
   }
   @media (max-width: 640px) {
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table tr > td.hx-l-nophone { display: block; }   /* a card has room for it */
-    html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .hx-l-main, html[data-skin="ledger"][data-look="apple"][data-role="director"] .hx-l-table .hx-l-more { height: 40px; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) tr > td.hx-l-nophone { display: block; }   /* a card has room for it */
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) .hx-l-main, html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) .hx-l-more { height: 40px; }
   }
+  /* A448 — the .hx-wide tables as cards: their fixed widths let go, and a bare value carries its heading */
+  @media (max-width: 1199px) {
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) .hx-wide { min-width: 0; table-layout: auto; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) .hx-wide colgroup { display: none; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) :is(.hx-l-table,.hx-wide) td[data-h]:not(:empty)::before { content: attr(data-h) " "; color: var(--l-ink-3); font-weight: 500; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) .sl2-gb { overflow: visible; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) .sl2-gb .hx-wide tr { padding-left: 12px; padding-right: 12px; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) .sl2-gb .hx-wide td.sl2-acts { min-width: 0; margin-left: 0; flex: 1 1 100%; text-align: left; }
+  }
+  /* A448 — Expenses was one window-high box with the rows scrolling inside it: on a small window or a phone nothing was left
+     for them. 25 rows a page now, so the page itself scrolls. */
+  html[data-skin="ledger"][data-look="apple"][data-role="admin"][data-page="flow-expenses"] .report-sheet { max-height: none; }
+  html[data-skin="ledger"][data-look="apple"][data-role="admin"][data-page="flow-expenses"] :is(.report-body, #container, .ex-group, .ex-group-body) { display: block; }
+  html[data-skin="ledger"][data-look="apple"][data-role="admin"][data-page="flow-expenses"] .ex-scroll { min-height: 0; overflow-y: hidden; }
+  @media (max-width: 1199px) { html[data-skin="ledger"][data-look="apple"][data-role="admin"][data-page="flow-expenses"] .ex-scroll { padding: 0 12px; } }
+  @media (max-width: 640px) {
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"][data-page="flow-expenses"] :is(.report-head, .report-body) { padding-left: 14px; padding-right: 14px; }
+    html[data-skin="ledger"][data-look="apple"]:is([data-role="director"],[data-role="admin"]) .hx-wide td.hx-w-act button { min-height: 40px; min-width: 40px; }
+    /* the new request's lines: each on its own block, the remove button beside the remarks */
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items, html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items tbody { display: block; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items tr { display: grid; grid-template-columns: 1fr 1fr 44px; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--a-sep-2); }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td { display: block; padding: 0; border: 0; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:nth-child(-n+2) { grid-column: 1 / -1; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:nth-child(5) { grid-column: 1 / 3; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:nth-child(3)::before { content: "Qty"; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:nth-child(4)::before { content: "Unit"; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:nth-child(5)::before { content: "Remarks"; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:nth-child(n+3)::before { display: block; margin-bottom: 3px; text-align: left; color: var(--l-ink-3); font: 500 12px/1.3 var(--l-sans); }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:last-child { text-align: center; align-self: center; }
+    html[data-skin="ledger"][data-look="apple"][data-role="admin"] #salesFormCard .flow-items td:last-child button { min-width: 44px; min-height: 44px; margin: 0; }
+  }
+  /* A448 — admin's older pages: no date box beside the title (the day is on Home and in the Calendar) */
+  html[data-skin="ledger"][data-look="apple"][data-role="admin"] :is(.hband, .page-header, .hx-mast, .report-head) .dpill { display: none; }
 }

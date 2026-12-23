@@ -22,10 +22,8 @@ let ivCostPv = null;
 function ivO2cHook(s) { if (typeof ivDrLoad === 'function') ivDrLoad(s); }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  /* A268 — collapse the form so the list below can own the screen and be the only thing that
-     scrolls. Without this the list starts below the fold and there is no height to give it. */
-  flowFormToggleInit('New Invoice', () => flowFitScroll('listContainer'));
-
+  /* A448 — the older fold (flowFormToggleInit, A268) went: flowFormFold below does the job, and with both the form's title and
+     the new button ended inside the old one's bar, which the folded card hides. Nobody saw "+ New invoice" on a computer. */
   ivSession = requireFlowOperations();                  // A231 — management admitted as a viewer
   if (!ivSession) return;
   ivViewer = isFlowViewerRole(ivSession);

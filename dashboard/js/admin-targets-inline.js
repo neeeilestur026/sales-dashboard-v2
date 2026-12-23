@@ -49,12 +49,12 @@ async function loadTargets() {
 
       rows += `<tr>
         <td><strong>${escapeHtml(agent.name)}</strong></td>
-        <td><input type="number" id="qt-${idx}" value="${qTarget}" min="0"></td>
-        <td style="text-align:center;">${agent.quotations || 0}</td>
-        <td><input type="number" id="pt-${idx}" value="${prTarget}" min="0"></td>
-        <td style="text-align:center;">${agent.prs || 0}</td>
-        <td><input type="number" id="ct-${idx}" value="${callTarget}" min="0"></td>
-        <td>
+        <td data-h="Quotations, target"><input type="number" id="qt-${idx}" value="${qTarget}" min="0"></td>
+        <td data-h="actual" style="text-align:center;">${agent.quotations || 0}</td>
+        <td data-h="Requests, target"><input type="number" id="pt-${idx}" value="${prTarget}" min="0"></td>
+        <td data-h="actual" style="text-align:center;">${agent.prs || 0}</td>
+        <td data-h="Calls, target"><input type="number" id="ct-${idx}" value="${callTarget}" min="0"></td>
+        <td class="hx-w-act">
           <button class="save-btn" onclick="saveTarget(${idx})">Save</button>
           <span id="msg-${idx}" class="status-msg"></span>
         </td>
@@ -62,7 +62,7 @@ async function loadTargets() {
     });
 
     container.innerHTML = `
-      <table class="targets-table">
+      <table class="targets-table hx-wide">
         <thead>
           <tr>
             <th>Agent</th>

@@ -145,7 +145,7 @@ function render() {
   const kind = view === 'catalog' || invSlim ? 'list' : 'stock';
   const elsewhere = !list.length && q ? INV_VIEWS.filter(v => v[0] !== view && counts[v[0]]) : [];
   c.innerHTML = chips + `<div class="inv-sub">${sub}</div>` + (list.length
-    ? `<table class="flow-table inv-table">${kind === 'stock' ? stockCols : listCols}
+    ? `<table class="flow-table inv-table hx-wide">${kind === 'stock' ? stockCols : listCols}
          <thead><tr>${kind === 'stock' ? stockHead : listHead}</tr></thead>
          <tbody>${pg.rows.map(kind === 'stock' ? invStockRow : invListRow).join('')}</tbody></table>${pg.pager}`
     : `<p class="flow-empty">None here${q ? ' for this search' : ''}.${elsewhere.map(v => ` <button type="button" class="link-btn" onclick="invViewSet('${v[0]}')">${counts[v[0]]} in ${v[1].toLowerCase()}</button>`).join('')}</p>`);
@@ -224,9 +224,9 @@ function invStockRow(r) {
       : '<span class="inv-muted">—</span>');
 
   return `<tr>${invItemCell(r)}${invDescCell(r)}
-    <td class="num">${bal ? bal.toLocaleString() : '<span class="inv-muted">—</span>'}</td>
+    <td class="num" data-h="On hand">${bal ? bal.toLocaleString() : '<span class="inv-muted">—</span>'}</td>
     <td>${cost}</td>
-    <td class="num">${total ? flowMoney(total, cur) : '<span class="inv-muted">—</span>'}</td>
+    <td class="num" data-h="Total">${total ? flowMoney(total, cur) : '<span class="inv-muted">—</span>'}</td>
     ${invActionsCell(r)}</tr>`;
 }
 

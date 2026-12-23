@@ -17,7 +17,7 @@
  *     party: r => r.customer, partyLabel: 'Client',
  *     status: r => 'Open' | 'Paid' | ...,      // the status filter (optional)
  *     open: r => true|false,                   // makes "Open" the first status and the default view (optional)
- *     cols: [{ h: 'INV No', v: r => html, num: true, phone: false }],
+ *     cols: [{ h: 'INV No', v: r => html, num: true, phone: false, say: 'Items' }],   // say: its name on a card (A448)
  *     detail: r => html,                       // the detail view's body (defaults to the columns)
  *     main: r => ({ label: 'Docs', run: () => openDocsModal(...) }) | null,
  *     more: r => [{ label: 'Void', run: () => ..., danger: true }],
@@ -157,7 +157,7 @@ function _hxlDraw(id, rowsOnly) {
     const m = cfg.main ? cfg.main(r) : null, more = cfg.more ? (cfg.more(r) || []).filter(Boolean) : [];
     const note = cfg.note ? cfg.note(r) : '';
     return `<tr class="hx-l-row${cfg.rowClass ? ' ' + cfg.rowClass(r) : ''}" tabindex="0" onclick="hxListOpen('${id}',${i})" onkeydown="if(event.key==='Enter'){hxListOpen('${id}',${i})}">${
-      cols.map(c => `<td class="${c.num ? 'num' : ''}${c.phone === false ? ' hx-l-nophone' : ''}">${c.v(r)}${c === cols[0] && note ? `<div class="hx-l-note">${note}</div>` : ''}</td>`).join('')
+      cols.map(c => `<td class="${c.num ? 'num' : ''}${c.phone === false ? ' hx-l-nophone' : ''}"${c.say ? ` data-h="${c.say}"` : ''}>${c.v(r)}${c === cols[0] && note ? `<div class="hx-l-note">${note}</div>` : ''}</td>`).join('')
     }<td class="hx-l-act">${m ? `<button type="button" class="hx-l-main" onclick="event.stopPropagation();hxListAct('${id}',${i},-1)">${_hxlEsc(m.label)}</button>` : ''}${
       cfg.moreIsDetail ? `<button type="button" class="hx-l-more" aria-label="Details and more actions" onclick="event.stopPropagation();hxListOpen('${id}',${i})">•••</button>`
       : more.length ? `<button type="button" class="hx-l-more" aria-label="More actions" aria-haspopup="menu" onclick="event.stopPropagation();hxListMore('${id}',${i},this)">•••</button>` : ''}</td></tr>`;
