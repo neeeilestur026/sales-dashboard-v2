@@ -185,7 +185,7 @@ function _renderLists() {
     arC.innerHTML = `<table class="flow-table hx-l-table"><thead><tr>
       <th>AR No</th><th>Customer</th><th class="num">Amount</th><th class="num">Collected</th>
       <th class="num">Outstanding</th><th>Status</th>${colO2C ? '<th class="num">Days late</th>' : ''}</tr></thead><tbody>${pg.rows.map((a, i) => `
-      <tr class="hx-l-row" tabindex="0" onclick="colArOpen(${i})" onkeydown="if(event.key==='Enter'){colArOpen(${i})}"><td>${flowEsc(a.arNo)}<div class="ar-sub">${flowEsc(a.invNo)}</div></td><td>${flowEsc(a.customer)}</td>
+      <tr class="hx-l-row" tabindex="0" onclick="colArOpen(${i})" onkeydown="if(event.key==='Enter'){colArOpen(${i})}"><td>${flowEsc(a.arNo)}<div class="ar-sub">${flowEsc(a.invNo)}</div></td><td class="hx-l-wrap">${flowEsc(a.customer)}</td>
       <td class="num">${flowMoney(a.amountPHP, 'PHP')}</td><td class="num">${flowMoney(a.collectedPHP, 'PHP')}</td>
       <td class="num">${flowMoney(a.outstanding, 'PHP')}</td><td>${flowStatusBadge(a.status)}</td>${colO2C ? `<td class="num">${flowNum(a.outstanding) > 0.005 ? colLate(a.daysLate) : ''}</td>` : ''}</tr>`).join('')}
       <tr style="font-weight:700;"><td colspan="2">Total (${ars.length})</td><td class="num">${flowMoney(tAmt, 'PHP')}</td>

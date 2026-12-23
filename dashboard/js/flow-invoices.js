@@ -456,7 +456,7 @@ function ivListDraw(list, rcv) {
   const cols = [
     { h: 'INV No', v: v => flowEsc(v.invNo) + (v.voided ? ' <span class="flow-badge">Voided</span>' : '') },
     { h: 'Date', v: v => flowDate(v.date) },
-    { h: 'Customer', v: v => flowEsc(v.customer) },
+    { h: 'Customer', v: v => flowEsc(v.customer), wrap: true },
     { h: 'SO', v: v => flowSoLink(v.soNo), phone: false },
     { h: 'Total due', v: v => money(due(v)), num: true }
   ];

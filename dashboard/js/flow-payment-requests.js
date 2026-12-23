@@ -693,7 +693,7 @@ function prRow(r) {
   const B0 = (fn, label) => fn;
   const main = prApprovalActions(r, B0) ? ['prApprove', 'Approve'] : prPayActions(r, B0) ? ['prMarkPaid', 'Mark Paid']
     : (prCanCreate && (st === 'Draft' || st === 'Rejected')) ? ['prSubmit', 'Submit'] : ['prGenPdf', 'PDF'];
-  return `<tr class="hx-l-row" tabindex="0" onclick="prOpenRow(${id})" onkeydown="if(event.key==='Enter'){prOpenRow(${id})}"><td>${flowEsc(r.prNo)}${r.poNo ? `<div class="ar-sub">${flowEsc(r.poNo)}</div>` : ''}</td><td>${flowEsc(r.payee)}</td>
+  return `<tr class="hx-l-row" tabindex="0" onclick="prOpenRow(${id})" onkeydown="if(event.key==='Enter'){prOpenRow(${id})}"><td>${flowEsc(r.prNo)}${r.poNo ? `<div class="ar-sub">${flowEsc(r.poNo)}</div>` : ''}</td><td class="hx-l-wrap">${flowEsc(r.payee)}</td>
     <td class="num">${prAmountCell(r)}</td>
     <td>${flowStatusBadge(st)}${note}<div class="ar-sub">${appr}</div></td>
     <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}</td>

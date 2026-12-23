@@ -54,6 +54,8 @@ const APPLE = read('css/apple.css');
   ok('  no other role is in them', !/\[data-role="(accounting|management|sales|hr|leadgen|marketing)"\]/.test(APPLE));
   ok('  on a card a bare number says what it is', /td\[data-h\]:not\(:empty\)::before \{ content: attr\(data-h\) " ";/.test(APPLE) && /data-h="On hand"/.test(read('js/flow-inventory.js')) && /data-h="Bank"/.test(read('js/flow-suppliers.js')) && /say: 'Items'/.test(read('js/flow-receiving.js')) && /c\.say \? ` data-h="\$\{c\.say\}"`/.test(read('js/hx-list.js')));
   ok('  and its buttons are big enough for a finger', /\.hx-wide td\.hx-w-act button \{ min-height: 40px; min-width: 40px; \}/.test(APPLE));
+  ok('a long name or note takes a second line, so Days late and the Total never sit under the buttons', /@media \(min-width: 1200px\) \{[\s\S]{0,900}\.hx-l-table td\.hx-l-wrap \{ white-space: normal;/.test(APPLE) &&
+    (read('js/flow-ar-aging.js').match(/<td class="hx-l-wrap">/g) || []).length === 2 && (read('js/flow-sales-orders.js').match(/<td class="hx-l-wrap">/g) || []).length === 3 && (read('js/flow-purchase-orders.js').match(/wrap: true/g) || []).length === 3 && /c\.wrap \? ' hx-l-wrap' : ''/.test(read('js/hx-list.js')));
   ok('the old one-time imports stay offered to admin, not to the director', /\[data-role="director"\] a\[href\^="migrate-"\] \{ display: none; \}/.test(APPLE) && !/\[data-role="admin"\][^{]*migrate-/.test(APPLE));
   ok('the date box is gone for admin only', /\[data-role="admin"\] :is\(\.hband, \.page-header, \.hx-mast, \.report-head\) \.dpill \{ display: none; \}/.test(APPLE));
 }

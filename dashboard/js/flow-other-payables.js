@@ -158,7 +158,7 @@ function prRow(r) {
   const B0 = (fn) => fn;
   const main = prApprovalActions(r, B0) ? ['prApprove', 'Approve'] : prPayActions(r, B0) ? ['prMarkPaid', 'Mark Paid']
     : (prCanCreate && (st === 'Draft' || st === 'Rejected')) ? ['prSubmit', 'Submit'] : ['prGenPdf', 'PDF'];
-  return `<tr class="hx-l-row" tabindex="0" onclick="opOpenRow(${id})" onkeydown="if(event.key==='Enter'){opOpenRow(${id})}"><td>${flowEsc(r.prNo)}</td><td>${flowEsc(r.payee)}<div class="ar-sub">${flowEsc(r.purpose)}</div></td>
+  return `<tr class="hx-l-row" tabindex="0" onclick="opOpenRow(${id})" onkeydown="if(event.key==='Enter'){opOpenRow(${id})}"><td>${flowEsc(r.prNo)}</td><td class="hx-l-wrap">${flowEsc(r.payee)}<div class="ar-sub">${flowEsc(r.purpose)}</div></td>
     <td class="num">${flowMoney(r.amount, 'PHP')}</td><td>${flowStatusBadge(st)}${note}<div class="ar-sub">${appr}</div></td>
     <td>${r.dueDate ? flowDate(r.dueDate) : '<span style="color:var(--hx-ink-3);">—</span>'}</td>
     <td class="hx-l-act"><button type="button" class="hx-l-main" onclick="event.stopPropagation();${main[0]}(${id})">${main[1]}</button><button type="button" class="hx-l-more" aria-label="More for ${flowEsc(r.prNo)}" onclick="event.stopPropagation();opOpenRow(${id})">•••</button></td></tr>`;

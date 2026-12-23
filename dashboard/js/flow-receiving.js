@@ -515,7 +515,7 @@ async function loadReceiving() {
         { h: 'MR No', v: m => flowEsc(m.mrNo) },
         { h: 'PO', v: m => m.poNo ? flowEsc(m.poNo) : '<span style="color:var(--hx-ink-3);">no PO</span>' },
         { h: 'Date', v: m => flowDate(m.date) },
-        { h: 'Supplier', v: m => flowEsc(m.supplier) },
+        { h: 'Supplier', v: m => flowEsc(m.supplier), wrap: true },
         { h: 'Items', v: m => String((m.items || []).length), num: true, phone: false, say: 'Items' }
       ],
       title: m => 'Receiving ' + m.mrNo,
