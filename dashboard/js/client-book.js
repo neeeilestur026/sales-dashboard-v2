@@ -11,7 +11,7 @@
  * tablet or phone the client opens as a sheet. The client is four tabs — Overview, Records, Contacts, Timeline — under a
  * sticky header, and every form waits behind its own Update / Edit button. */
 
-const CB = { me: null, all: true, ix: null, raw: null, clients: [], log: [], lists: null, reports: [], roster: [], ok: true, okMsg: '', open: '', back: null, built: false, v180: false, v183: false,
+const CB = { me: null, all: true, ix: null, raw: null, clients: [], log: [], lists: null, reports: [], roster: [], wait: false, late: false, auto: '', book: null, ok: true, okMsg: '', open: '', back: null, built: false, v180: false, v183: false,
              tab: 'overview', wasSplit: null,
              f: { q: '', accreditation: '', tier: '', sector: '', status: '', owner: '', flag: '', archived: false, sort: 'updated' } };
 
@@ -30,7 +30,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   _cbId('cbAdd').addEventListener('click', (e) => cbAddDialog(e.currentTarget));
   _cbId('cbExport').addEventListener('click', cbExport);
   _cbId('cbChips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (b) cbChip(b.getAttribute('data-chip')); });
-  _cbId('cbTable').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) cbDetail(b.getAttribute('data-open'), b); });
+  _cbId('cbTable').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) { CB.auto = ''; cbDetail(b.getAttribute('data-open'), b); } });
   _cbId('cbTable').addEventListener('keydown', cbListKeys);
   if (typeof window.addEventListener === 'function') window.addEventListener('resize', cbOnResize);
   await cbLoad();
@@ -39,34 +39,60 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 /* ── load ─────────────────────────────────────────────────────────────────────────────────────── */
 
+/* A447 — the clients are drawn as soon as they arrive; the requests, quotations, orders and activity (the slow lists) fill
+   in after, and until then the page says they are still being read instead of "None yet". */
 async function cbLoad() {
   _cbId('cbTable').innerHTML = '<p class="cb-empty">Reading the Client Book…</p>';
   const today = flowToday(), from = (() => { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 120); return d.toISOString().slice(0, 10); })();
   const read = (a, p) => fetchFlow(a, p || {}).then(r => (r && r.success !== false ? r.data : null)).catch(() => null);
-  CB.v180 = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(180).catch(() => false) : false;   // A354 — the Major / Minor label saves from 180
-  CB.v183 = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(183).catch(() => false) : false;   // A360 — connecting past records from 183
-  CB.v186 = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(186).catch(() => false) : false;   // A369 — the head office address from 186
-  CB.v204 = typeof flowVersionAtLeast === 'function' ? await flowVersionAtLeast(204).catch(() => false) : false;   // A407 — Developing, other spellings, the guide's follow-ups
-  const [book, quotations, prs, salesOrders, clients, activity, users, reports, guide] = await Promise.all([
-    postFlow('getClientBook', {}).catch(e => ({ success: false, message: String(e && e.message || e) })),
+  const from180 = (n) => (typeof flowVersionAtLeast === 'function' ? flowVersionAtLeast(n).catch(() => false) : Promise.resolve(false));
+  const versions = Promise.all([180, 183, 186, 204].map(from180)).then(([a, b, c, d]) => {
+    CB.v180 = a;   // A354 — the Major / Minor label saves from 180
+    CB.v183 = b;   // A360 — connecting past records from 183
+    CB.v186 = c;   // A369 — the head office address from 186
+    CB.v204 = d;   // A407 — Developing, other spellings, the guide's follow-ups
+  });
+  const rest = Promise.all([
     read('getQuotations'), read('getPricingRequests'), read('getSalesOrders'), read('getClients'),
     read('getActivityLog', { from, to: today }),
     // A358 — the owner list and the Sales Daily Report trial are the director's; a rep reads neither
     CB.all && typeof apiGetUsers === 'function' ? apiGetUsers().then(r => (r && (r.data || r.users)) || []).catch(() => []) : Promise.resolve([]),
     CB.all ? postFlow('getProofReports', { from, to: today }).then(r => (r && r.success ? r.data || [] : [])).catch(() => []) : Promise.resolve([]),
     /* A407 — a rep's "follow-up due" flags come from their follow-up guide, the one list the home card and the daily report show */
-    !CB.all && CB.v204 ? postFlow('getFollowUpGuide', {}).catch(() => null) : Promise.resolve(null)
+    versions.then(() => (!CB.all && CB.v204 ? postFlow('getFollowUpGuide', {}).catch(() => null) : null))
   ]);
-  CB.raw = { today, quotations, prs, salesOrders, clients, activity, fugDue: cbGuideDue(guide) };   // cbTakeBook indexes it with the book's links
-  CB.reports = reports;
-  CB.roster = flowShown(users).filter(u => String(u.role || '').toLowerCase() === 'sales').map(u => String(u.fullName || u.name || u.username || '').trim()).filter(Boolean).sort();
+  const [book] = await Promise.all([postFlow('getClientBook', {}).catch(e => ({ success: false, message: String(e && e.message || e) })), versions]);
+  CB.raw = { today }; CB.wait = true;
   cbTakeBook(book);
   cbRender();
   const ask = new URLSearchParams(location.search || '').get('client');   // a Sales Daily Report line links here
   if (ask && CB.clients.some(c => c.clientNo === ask)) cbDetail(ask, null);
-  else if (cbSplit()) { const first = cbFilter(CB.clients, CB.log, CB.ix, CB.f)[0]; if (first) cbDetail(first.clientNo, null); else cbPaneEmpty(); }
+  else if (cbSplit()) { const first = cbFilter(CB.clients, CB.log, CB.ix, CB.f)[0]; if (first) { cbDetail(first.clientNo, null); CB.auto = first.clientNo; } else cbPaneEmpty(); }
   CB.wasSplit = cbSplit();
   cbFit();
+  const [quotations, prs, salesOrders, clients, activity, users, reports, guide] = await rest;
+  CB.raw = { today, quotations, prs, salesOrders, clients, activity, fugDue: cbGuideDue(guide) };   // cbTakeBook indexes it with the book's links
+  CB.reports = reports;
+  CB.roster = flowShown(users).filter(u => String(u.role || '').toLowerCase() === 'sales').map(u => String(u.fullName || u.name || u.username || '').trim()).filter(Boolean).sort();
+  CB.wait = false;
+  cbTakeBook(CB.book || book);   // the book as it is now: a save may have read it again meanwhile
+  const on = document.activeElement, at = on && on.getAttribute ? on.getAttribute('data-open') : '';
+  cbRender();
+  if (at) { const b = Array.prototype.find.call(_cbId('cbTable').querySelectorAll('.cb-open'), x => x.getAttribute('data-open') === at); if (b) b.focus(); }   // the keys stay where they were
+  cbLate();
+}
+/** The records are in: the open client is drawn again with them, unless something is being typed there; then as soon as that is done. */
+function cbLate() {
+  const pane = _cbId('cbPane'), ov = _cbId('cbOverlay'), sheet = !!ov && ov.classList.contains('open');
+  const host = sheet ? ov : pane;
+  CB.late = false;
+  if (!CB.open || !host || !host.querySelector) return;
+  const typing = Array.prototype.some.call(host.querySelectorAll('form'), f => !f.hidden && f.id !== 'cbArchive') || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && host.contains(document.activeElement));
+  if (typing) { CB.late = true; return; }
+  /* the client opened for them, not by them, follows the list when the records changed its order */
+  const first = CB.auto && CB.auto === CB.open && cbSplit() ? cbFilter(CB.clients, CB.log, CB.ix, CB.f)[0] : null;
+  if (first) CB.auto = first.clientNo;
+  cbDetail(first ? first.clientNo : CB.open, CB.back);
 }
 /** A407 — {quotationNo: step} for the guide's quotation follow-ups due today or still open from earlier; null without a guide. */
 function cbGuideDue(g) {
@@ -76,6 +102,7 @@ function cbGuideDue(g) {
   return out;
 }
 function cbTakeBook(book) {
+  CB.book = book;
   CB.ok = !!(book && book.success);
   CB.okMsg = CB.ok ? '' : (book && book.message) || '';
   CB.clients = CB.ok ? book.clients || [] : [];
@@ -138,6 +165,7 @@ function cbListKeys(e) {
   if (!next) return;
   e.preventDefault();
   next.focus();
+  CB.auto = '';
   if (cbSplit()) cbDetail(next.getAttribute('data-open'), next);
 }
 /** The open client is marked in the list. */
@@ -219,7 +247,7 @@ function cbRenderTable() {
   }
   t.innerHTML = rows.length ? rows.map(cbRow).join('') : '<p class="cb-empty">No client matches.</p>';
   const of = CB.clients.filter(c => !!c.archivedAt === CB.f.archived).length;
-  _cbId('cbFoot').textContent = (rows.length === of ? of + (of === 1 ? ' client' : ' clients') : rows.length + ' of ' + of + ' clients') + (CB.f.archived ? ', archived' : '');
+  _cbId('cbFoot').textContent = (rows.length === of ? of + (of === 1 ? ' client' : ' clients') : rows.length + ' of ' + of + ' clients') + (CB.f.archived ? ', archived' : '') + (CB.wait ? '. Reading their requests, quotations and orders…' : '');
 }
 
 function cbBadge(text, tone) { return '<span class="cb-badge ' + (tone || '') + '">' + _cbE(text) + '</span>'; }
@@ -339,6 +367,7 @@ function cbClose() {
   document.body.classList.remove('cb-open-dlg');
   if (!cbSplit()) CB.open = '';                              // beside the list the client stays open
   if (CB.back && CB.back.focus) CB.back.focus();
+  if (CB.late) cbLate();
 }
 function cbMsg(box, text, bad) { const m = box.querySelector('.cb-msg'); if (m) { m.textContent = text; m.className = 'cb-msg' + (bad ? ' bad' : ' ok'); } }
 
@@ -466,7 +495,7 @@ function cbDetail(no, back) {
     : kind === 'quotation' ? '<a href="flow-quotations.html?review=' + encodeURIComponent(ref) + '">' + _cbE(ref) + '</a>' : '<b>' + _cbE(ref) + '</b>';
   /* A360 — from FlowAPI 183 a record can be connected here (Link), taken off (Take off), or found and connected below.
      A rep only connects their own records (the server checks it too); a sales order follows its quotation. */
-  const canLink = live && CB.v183;
+  const canLink = live && CB.v183 && !CB.wait;   // A447 — not before the records are in
   const mineRec = (x) => CB.all || (x.owners || []).some(o => o.toLowerCase() === String(CB.me || '').toLowerCase());
   const HOW = { made: 'Linked on the PR', linked: 'Linked', pr: 'Through its PR', quotation: 'Through its quotation' };
   const key = (x) => _cbE(x.kind + '|' + x.ref);
@@ -526,7 +555,7 @@ function cbDetail(no, back) {
       fact('Next step', c.nextStep || c.nextStepDate ? _cbE(c.nextStep || '—') + (c.nextStepDate ? ' <span class="cb-fsub' + (fl.nextOverdue ? ' cb-warnt' : '') + '">' + _cbE(cbDay(c.nextStepDate)) + (fl.nextOverdue ? ' — overdue' : '') + '</span>' : '')
         : '<span class="cb-dim">None set</span>', live ? '<button type="button" class="cb-recbtn cb-act" data-edit>Edit</button>' : '') +
       fact('Portal records', r.total ? _cbE(r.prs.length + ' PR' + (r.prs.length === 1 ? '' : 's') + ' · ' + r.quotes.length + ' quotation' + (r.quotes.length === 1 ? '' : 's') + ' · ' + r.sos.length + ' sales order' + (r.sos.length === 1 ? '' : 's')) +
-        (r.openValue ? ' <span class="cb-fsub">' + _cbE(cbMoney(r.openValue)) + ' open</span>' : '') : '<span class="cb-dim">None yet</span>', goto('records', 'See them')) +
+        (r.openValue ? ' <span class="cb-fsub">' + _cbE(cbMoney(r.openValue)) + ' open</span>' : '') : '<span class="cb-dim">' + (CB.wait ? 'Reading…' : 'None yet') + '</span>', goto('records', 'See them')) +
       fact('Addresses', c.siteAddress || c.headOfficeAddress ? [c.siteAddress ? '<span class="cb-addr"><b>Plant</b> ' + _cbE(c.siteAddress) + '</span>' : '',
         c.headOfficeAddress ? '<span class="cb-addr"><b>Head office</b> ' + _cbE(c.headOfficeAddress) + '</span>' : ''].join('')
         : '<span class="cb-dim">None yet</span>', live ? '<button type="button" class="cb-recbtn cb-act" data-edit>Edit</button>' : '') +   // A369
@@ -541,14 +570,14 @@ function cbDetail(no, back) {
       (lines.length ? '<ul class="cb-hist">' + lines.map((l, i) => '<li' + (i >= SR_SHOWN ? ' class="cb-more" hidden' : '') + '><span class="tm">' + _cbE(cbDay(l.day)) + '</span><span>' + _cbE(l.type) + ' — ' + _cbE([l.person, l.note].filter(Boolean).join(', ') || l.company) +
         (l.result ? '<span class="cb-sub">' + _cbE(l.result) + '</span>' : '') + '<span class="cb-sub">' + _cbE(l.user) + '</span></span></li>').join('') + '</ul>' +
         (lines.length > SR_SHOWN ? '<button type="button" class="cb-link" data-showmore>Show all ' + lines.length + '</button>' : '')
-        : '<p class="cb-sub">No lines about this client in the Sales Daily Report yet.</p>') + '</section>');
+        : '<p class="cb-sub">' + (CB.wait ? 'Reading the daily reports…' : 'No lines about this client in the Sales Daily Report yet.') + '</p>') + '</section>');
 
   const records = '<div class="cb-sec cb-flat" id="cbRecs">' +
       (r.total ? '<p class="cb-sub">' + (canLink ? 'Linked records stay with this client whatever the company is called on them; the rest are matched by its name. Link one to keep it here.'
                                                 : 'Records linked on a PR made for this client are marked; the rest are matched by the company name.') + '</p>' +
         (loose.length > 1 ? '<div class="cb-recsbar"><button type="button" class="btn btn-secondary" data-linkall>Link all ' + loose.length + ' matched by name</button></div>' : '') +
         '<ul class="cb-recs">' + r.sos.map(recRow).join('') + r.quotes.map(recRow).join('') + r.prs.map(recRow).join('') + '</ul>'
-             : '<p class="cb-sub">No purchase requests, quotations or sales orders under this company name yet.</p>') +
+             : '<p class="cb-sub">' + (CB.wait ? 'Reading the purchase requests, quotations and sales orders…' : 'No purchase requests, quotations or sales orders under this company name yet.') + '</p>') +
       (canLink ? '<p class="cb-msg" role="status"></p><div class="cb-find"><h5>Connect a past purchase request or quotation</h5>' +
         (sugg.items.length ? '<p class="cb-sub">Similar company names' + (CB.all ? '' : ' among yours') + ':</p><ul class="cb-recs">' + sugg.items.map(findRow).join('') + '</ul>' +
           (sugg.more ? '<p class="cb-sub">' + sugg.more + ' more with a similar name — find them by number or name below.</p>' : '') : '') +
@@ -680,10 +709,12 @@ function cbWireTabs(box) {
     if (id === 'cbEdit') { const list = box.querySelector('#cbPeople'); if (list) list.hidden = !f.hidden; }
     const first = !f.hidden && f.querySelector('input:not([type="hidden"]):not([type="radio"]), select, textarea');
     if (first) first.focus(); else if (f.hidden && btn && btn.focus) btn.focus();
+    if (f.hidden && CB.late) cbLate();   // A447 — the records that came while this was open
   };
   box.addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab], [data-goto], [data-reveal], [data-edit], [data-cancel], [data-showmore]');
     if (!t) return;
+    CB.auto = '';
     if (t.hasAttribute('data-tab')) pick(t.getAttribute('data-tab'), false);
     else if (t.hasAttribute('data-goto')) pick(t.getAttribute('data-goto'), true);
     else if (t.hasAttribute('data-reveal')) open(t.getAttribute('data-reveal'), t);

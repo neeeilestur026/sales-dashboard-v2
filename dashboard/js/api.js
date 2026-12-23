@@ -96,6 +96,32 @@ function hxClearCaches() {
       if (k && (k.startsWith('api_') || k.startsWith('flowCache:') || k.startsWith('flowLast:'))) sessionStorage.removeItem(k);   // A432 — the last-known copies too: the next person on this tab must not see them
     }
   } catch (e) {}
+  /* A447 — and the last copy a page keeps to draw at once (Home, Sales plan, Client hub) */
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && HX_COPIES.some(p => k.startsWith(p))) localStorage.removeItem(k); }
+  } catch (e) {}
+}
+/* ── A447 — the last copy of a slow page ─────────────────────────────────────────────────────────
+   Drawn at once while the page reads again, always with the time it was read. Kept per person on this computer, for at
+   most a week, and gone at sign-out. It is only something to look at: every save and approval still reads first. */
+const HX_COPIES = ['hx_dd1:', 'hx_sp1:', 'hx_ch1:', 'hx_chs1:'];
+function hxCopyRead(key) {
+  try { const c = JSON.parse(localStorage.getItem(key) || 'null'); return c && c.at && Date.now() - c.at < 7 * 86400000 && Date.now() >= c.at - 60000 ? c : null; } catch (e) { return null; }
+}
+function hxCopyKeep(key, data) { try { localStorage.setItem(key, JSON.stringify(Object.assign({ at: Date.now() }, data))); } catch (e) { try { localStorage.removeItem(key); } catch (e2) {} } }
+/** Beside a page drawn from its copy: what it is from, and whether the new one is on its way. day, today: yyyy-mm-dd. */
+function hxCopyNote(day, today, updating) {
+  const old = day && today && day !== today ? hxCopyWhen(Date.parse(day + 'T12:00:00+08:00'), Date.parse(today + 'T12:00:00+08:00')).replace(/,? \d+:\d+ [AP]M$/, '') : '';
+  return updating ? 'Updating…' + (old ? ' This is from ' + old + '.' : '') : old ? 'This is from ' + old + '. It could not be updated.' : '';
+}
+/** "9:12 AM", "yesterday 5:40 PM", "Mon 21 Dec, 5:40 PM": when a copy was read, in Manila. */
+function hxCopyWhen(at, now) {
+  const d = new Date(at), day = (t) => new Date(t + 8 * 3600000).toISOString().slice(0, 10), n = now || Date.now();
+  const time = d.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' ');
+  if (day(at) === day(n)) return time;
+  if (day(at) === day(n - 86400000)) return 'yesterday ' + time;
+  const p = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(d).forEach(x => { p[x.type] = x.value; });
+  return p.weekday + ' ' + p.day + ' ' + p.month + ', ' + time;
 }
 /* ── A399 — accounting may not delete any record (Neil, 14 Nov 2026) ─────────────────────────────
    One rule for both backends: an action whose name starts with delete, remove, purge, erase or clear

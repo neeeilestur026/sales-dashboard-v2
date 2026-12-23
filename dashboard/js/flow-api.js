@@ -77,6 +77,7 @@ function flowKeepFresh(load) {
 }
 
 function _flowCacheClear() {
+  if (typeof _flowDay !== 'undefined') Object.keys(_flowDay).forEach(k => { delete _flowDay[k]; });   // A447 — the director's shared reads too
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const k = sessionStorage.key(i);
@@ -265,6 +266,7 @@ const FLOW_SECURED_ACTIONS = [
   'getItemBook', 'getItemCard', 'getItemHistory', 'getItemPhotos', 'saveItemDetails',   // A387 — the Item Book
   'getBulletin', 'getBulletinFile', 'saveBulletin', 'archiveBulletin', 'ackBulletin', 'previewBulletinMemos', 'importBulletinMemos',   // A390
   'getShutdowns', 'saveShutdown', 'archiveShutdown',   // A391 — the shutdown calendar
+  'getDirectorDay',   // A447 — the director's home in small reads
   'getClientDay', 'checkClientDay', 'saveClientDay', 'logClientDay', 'undoClientDay',   // A438 — clients for today
   'getCalendar',   // A434 — the calendar
   'getFollowUpGuide', 'setFollowUpPlan',   // A393 — the follow-up guide
@@ -643,6 +645,30 @@ async function flowHiddenSave(names) {
   const r = await postFlow('setFlowSettings', { settings: JSON.stringify({ hiddenPeople: JSON.stringify(list) }) });
   if (!r || !r.success) throw new Error((r && r.message) || 'The names could not be saved.');
   return _flowHiddenKeep(list);
+}
+
+/* A447 — the director's day in small reads (getDirectorDay, FlowAPI 215). Home and the bell of every page he opens share
+   them: a part asked for twice within 45 seconds is read once, and any save drops them all (_flowCacheClear). A part is
+   null when it could not be read or an older FlowAPI does not have it; the callers then read the whole lists as before. */
+const _flowDay = {};
+let _flowDayOld = false;
+function flowDirectorDay(parts, o) {
+  const list = String(parts).split(','), fresh = !!(o && o.fresh), now = Date.now(), none = {};
+  list.forEach(k => { none[k] = null; });
+  if (_flowDayOld) return Promise.resolve(none);
+  const ask = list.filter(k => fresh || !_flowDay[k] || now - _flowDay[k].at > 45000);
+  if (ask.length) {
+    const p = postFlow('getDirectorDay', Object.assign({ parts: ask.join(',') }, fresh ? { fresh: true } : {})).then(r => {
+      if (r && /unknown action|not a secured action/i.test(String(r.message || ''))) _flowDayOld = true;
+      return (r && r.success && r.parts) || null;
+    }).catch(() => null);
+    ask.forEach(k => {
+      const one = { at: now, p: p.then(x => (x && x[k] && x[k].success ? x[k] : null)) };
+      _flowDay[k] = one;
+      one.p.then(v => { if (!v && _flowDay[k] === one) delete _flowDay[k]; });   // a read that failed is asked again
+    });
+  }
+  return Promise.all(list.map(k => _flowDay[k].p)).then(v => { const out = {}; list.forEach((k, i) => { out[k] = v[i]; }); return out; });
 }
 
 /* A424 — a version read that failed is not remembered: the next ask reads again. It was kept for the page's life, so one

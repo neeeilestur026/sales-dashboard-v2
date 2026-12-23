@@ -9,13 +9,15 @@
  * others stand. Right before, the list is read again, and a payment that changed or was decided elsewhere is skipped.
  *
  * Drawing never moves what he is on: a kind that is open stays open and what is ticked stays ticked, by its number. */
-const DD = { me: null, d: {}, needs: null, open: {}, all: {}, picked: {}, team: {}, sheet: null, loadedAt: 0, seq: 0, firstDraw: false };
+const DD = { me: null, d: {}, needs: null, open: {}, all: {}, picked: {}, team: {}, sheet: null, loadedAt: 0, seq: 0, firstDraw: false,
+             key: '', run: 0, busy: false, from: 0, readAt: 0 };   // A447 — the last copy: its key, when it was read
 
 const _ddE = (v) => (typeof hxEsc === 'function' ? hxEsc(v) : String(v == null ? '' : v));
 const _ddId = (id) => document.getElementById(id);
 const _ddMoney = (v, cur) => (typeof flowMoney === 'function' ? flowMoney(v, cur || 'PHP') : String(v));
 const _ddToday = () => (typeof flowToday === 'function' ? flowToday() : hxToday());
 const _ddMin = () => { const d = new Date(); return ((d.getUTCHours() + 8) % 24) * 60 + d.getUTCMinutes(); };   // Manila, UTC+8
+const DD_READS = ['prs', 'pos', 'prices', 'itins', 'visits', 'travel', 'comms', 'commPay'];
 const DD_FIRST = 8;          // rows of a kind shown before "Show the other N"
 const DD_AWAY = 3 * 60000;   // back on this tab after this long: read again
 const DD_ICO = {
@@ -31,10 +33,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const s = requireDirector();
   if (!s) return;
   DD.me = s;
+  DD.key = 'hx_dd1:' + (s.username || s.name);
   renderNavbar('director-home');
   _ddId('greeting').innerHTML = getGreeting(s.name);
   if (typeof hxDatePill === 'function') hxDatePill();
   ddWire();
+  ddFromCopy();
   ddLoad();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - DD.loadedAt > DD_AWAY && !DD.sheet) ddLoad(); });
 });
@@ -43,55 +47,104 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const _ddRows = (p) => p.then(r => (r && r.success !== false && Array.isArray(r.data) ? r.data : null)).catch(() => null);
 
+/* A447 — FlowAPI 215 gives Home its blocks in small reads, shared with the bell (flowDirectorDay, js/flow-api.js). A part that
+   did not come, or an older FlowAPI, gives null, and its lists are read as before. */
+const ddAsk = (parts, fresh) => (typeof flowDirectorDay === 'function' ? flowDirectorDay(parts, { fresh: !!fresh }) : Promise.resolve(null));
+const _ddPart = (ask, k) => Promise.resolve(ask).then(p => (p && p[k]) || null);
+
 function ddLoad(fresh) {
-  DD.loadedAt = Date.now();
+  const run = ++DD.run;
+  DD.loadedAt = Date.now(); DD.busy = true;
+  ddSayWhen();
   if (fresh && typeof _flowCacheClear === 'function') _flowCacheClear();
-  ddLoadNeeds();
-  ddLoadMoney();
-  ddLoadTeam();
-  ddLoadPay();
+  const at = Date.now();
+  return Promise.all([ddLoadNeeds(ddAsk('needs', fresh)), ddLoadMoney(ddAsk('money', fresh), ddAsk('sales', fresh)), ddLoadTeam(ddAsk('team,chase', fresh)), ddLoadPay()].map(p => p.catch(() => null))).then(() => {
+    if (run !== DD.run) return;   // a later load is on its way
+    DD.busy = false; DD.readAt = at; DD.from = 0;
+    ddKeep();
+    ddSayWhen();
+  });
 }
 /** Called after anything was approved or sent back (js/director-approvals.js calls it too): only the list and the bell. */
 function ddReload() {
-  ddLoadNeeds();
+  ddLoadNeeds().then(ddKeep);
   if (typeof flowRefreshActions === 'function') flowRefreshActions();
 }
 
-function ddLoadNeeds() {
+/* A447 — the last copy, drawn at once and dated, while everything is read again (Neil, 23 Dec 2026). The team's block only
+   comes from a copy of the same day, payroll's from the same cutoff. It is for looking: approving reads the list first. */
+function ddFromCopy() {
+  const c = typeof hxCopyRead === 'function' ? hxCopyRead(DD.key) : null;
+  if (!c || !c.d) return;
+  DD.from = c.at;
+  DD.d = c.d; ddDrawNeeds();
+  if (c.money) { DD.money = c.money; ddDrawMoney(); }
+  if (c.pay && c.pay.cur === dtrPeriodOf(_ddToday())) { DD.pay = c.pay; ddDrawPay(); }
+  if (c.team && c.team.day === _ddToday()) { DD.team = c.team; ddDrawTeam(); }
+}
+function ddKeep() {
+  if (!DD.key || !DD.readAt || !ddWhole(DD.d) || typeof hxCopyKeep !== 'function') return;   // a list that could not be read is never kept as an empty one
+  const M = DD.money || {};
+  hxCopyKeep(DD.key, { at: DD.readAt, d: ddTrim(DD.d), money: M.ar && M.ap && M.sales ? M : null, team: ddTrimTeam(DD.team), pay: DD.pay && DD.pay.list ? ddTrimPay(DD.pay) : null });
+}
+/** "As of 9:12 AM. Updating…" while the copy is shown, "Updated 9:14 AM" after. */
+function ddSayWhen() {
+  const el = _ddId('ddWhen');
+  if (!el) return;
+  el.textContent = DD.busy ? (DD.from ? 'As of ' + hxCopyWhen(DD.from) + '. Updating…' : DD.readAt ? 'Updating…' : '') : DD.readAt && ddWhole(DD.d) ? 'Updated ' + hxCopyWhen(DD.readAt) : '';
+}
+
+function ddLoadNeeds(ask) {
   const seq = ++DD.seq, d = {}, live = typeof flowCommissionsLiveFor !== 'function' || flowCommissionsLiveFor('director');
-  const reads = {
-    prs: _ddRows(fetchFlow('getPaymentRequests')), pos: _ddRows(fetchFlow('getPurchaseOrders')), prices: _ddRows(fetchFlow('getPricingRequests')), itins: _ddRows(fetchFlow('getWeeklyItineraries')),
-    visits: _ddRows(postFlow('getVisitPlans', {})), travel: _ddRows(postFlow('getTravelReplenishments', { status: 'Pending Director' })),
-    comms: live ? _ddRows(postFlow('getCommissionRequests', { status: 'Pending Director' })) : Promise.resolve([]),
-    commPay: live ? _ddRows(postFlow('getCommissionRequests', { status: 'Approved' })) : Promise.resolve([])
-  };
-  const take = () => { if (seq === DD.seq) { DD.d = d; ddDrawNeeds(); } };
-  /* one drawing when everything is in; a slow read does not hold the others back past three seconds */
-  const slow = setTimeout(take, 3000);
-  return Promise.all(Object.keys(reads).map(k => reads[k].then(v => { d[k] = v; }))).then(() => { clearTimeout(slow); take(); });
+  /* what has not come yet stays as it was on the screen */
+  const take = () => { if (seq === DD.seq) { DD.d = Object.assign({}, DD.d, d); ddDrawNeeds(); } };
+  return _ddPart(ask || ddAsk('needs'), 'needs').then(p => {
+    if (p) {
+      DD_READS.forEach(k => { d[k] = Array.isArray(p[k]) ? p[k] : null; });
+      if (!live) d.comms = d.commPay = [];
+      return take();
+    }
+    const reads = {
+      prs: _ddRows(fetchFlow('getPaymentRequests')), pos: _ddRows(fetchFlow('getPurchaseOrders')), prices: _ddRows(fetchFlow('getPricingRequests')), itins: _ddRows(fetchFlow('getWeeklyItineraries')),
+      visits: _ddRows(postFlow('getVisitPlans', {})), travel: _ddRows(postFlow('getTravelReplenishments', { status: 'Pending Director' })),
+      comms: live ? _ddRows(postFlow('getCommissionRequests', { status: 'Pending Director' })) : Promise.resolve([]),
+      commPay: live ? _ddRows(postFlow('getCommissionRequests', { status: 'Approved' })) : Promise.resolve([])
+    };
+    /* one drawing when everything is in; a slow read does not hold the others back past three seconds */
+    const slow = setTimeout(take, 3000);
+    return Promise.all(Object.keys(reads).map(k => reads[k].then(v => { d[k] = v; }))).then(() => { clearTimeout(slow); take(); });
+  });
 }
 
-async function ddLoadMoney() {
-  const [ar, ap] = await Promise.all([_ddRows(fetchFlow('getARAging')), fetchFlow('getAPAging').catch(() => null)]);
-  DD.money = Object.assign({}, DD.money, { ar: ddOwed(ar, Date.now()), ap: ap && ap.success !== false && Array.isArray(ap.data) ? ddOwed(ap.data, Date.now(), { o2c: !!ap.o2c }) : null, read: true });
-  ddDrawMoney();
-  const plan = await postFlow('getSalesPlan', { year: parseInt(_ddToday().slice(0, 4), 10), all: true }).catch(() => null);   // the slow one: it never holds the others
-  DD.money = Object.assign({}, DD.money, { sales: ddSales(plan), salesRead: true });
-  ddDrawMoney();
+async function ddLoadMoney(ask, askSales) {
+  const set = (v) => { DD.money = Object.assign({}, DD.money, v); ddDrawMoney(); };
+  const owed = _ddPart(ask, 'money').then(async p => {
+    const [ar, ap] = p ? [Array.isArray(p.ar) ? p.ar : null, p.ap] : await Promise.all([_ddRows(fetchFlow('getARAging')), fetchFlow('getAPAging').catch(() => null)]);
+    set({ ar: ddOwed(ar, Date.now()), ap: ap && ap.success !== false && Array.isArray(ap.data) ? ddOwed(ap.data, Date.now(), { o2c: !!ap.o2c }) : null, read: true });
+  });
+  const year = _ddPart(askSales, 'sales').then(async p => {
+    if (!p) await owed;   // the slow one of the old reads: it never holds the others
+    const plan = p ? p.plan : await postFlow('getSalesPlan', { year: parseInt(_ddToday().slice(0, 4), 10), all: true }).catch(() => null);
+    set({ sales: ddSales(plan), salesRead: true });
+  });
+  await Promise.all([owed, year]);
 }
 
-async function ddLoadTeam() {
-  const day = _ddToday(), T = { day, clients: undefined, reports: undefined, board: undefined, chase: undefined };
-  const put = (k, v) => { T[k] = v; DD.team = T; ddDrawTeam(); };
+async function ddLoadTeam(ask) {
+  const day = _ddToday(), was = DD.team && DD.team.day === day ? DD.team : {};   // what is on the screen stays until the new comes
+  const T = { day, clients: was.clients, reports: was.reports, board: was.board, chase: was.chase, starts: was.starts, off: was.off, trial: was.trial };
+  const put = (k, v) => { T[k] = v; DD.team = T; ddDrawTeam(); }, part = _ddPart(ask, 'team'), quotes = _ddPart(ask, 'chase');
   const roster = async () => {
     const keep = (list) => (list || []).filter(u => ['sales', 'accounting', 'leadgen', 'admin'].indexOf(String(u.role || '').toLowerCase()) >= 0);
     const users = typeof apiGetUsers === 'function' ? await apiGetUsers().then(r => keep((r && (r.data || r.users)) || [])).catch(() => []) : [];
     return users.length || typeof apiFetchEmailUsers !== 'function' ? users : apiFetchEmailUsers().then(r => keep(r && r.success ? r.users : [])).catch(() => []);
   };
-  flowHiddenLoad().then(() => { if (DD.team) ddDrawTeam(); });   // A446 — the names left out of the lists
+  /* A446 — the names left out of the lists */
+  part.then(p => (p ? _flowHiddenKeep(flowHiddenParse(p.hiddenPeople)) : flowHiddenLoad())).then(() => { if (DD.team) ddDrawTeam(); });
   await Promise.all([
-    Promise.all([roster(), _ddRows(postFlow('getProofReports', { kind: 'all', from: day, to: day }))]).then(([users, rows]) => put('reports', users.length || rows ? tdrGroups(users, rows || [], day, day, _ddMin()) : null)).catch(() => put('reports', null)),
-    postFlow('getClientDay', {}).then(r => {
+    Promise.all([roster(), part.then(p => (p ? (Array.isArray(p.reports) ? p.reports : null) : _ddRows(postFlow('getProofReports', { kind: 'all', from: day, to: day }))))])
+      .then(([users, rows]) => put('reports', users.length || rows ? tdrGroups(users, rows || [], day, day, _ddMin()) : null)).catch(() => put('reports', null)),
+    part.then(p => (p ? p.clients : postFlow('getClientDay', {}))).then(r => {
       if (!r || !r.success) return put('clients', null);
       T.starts = r.start && r.today < r.start ? r.start : '';   // counting starts later: say so instead of "0 of 0"
       T.off = !ctmWorkday(r.today, r);
@@ -101,7 +154,8 @@ async function ddLoadTeam() {
       T.trial = !!(r && r.start && r.today < r.start);
       put('board', r && r.success && r.on ? attBoard(r.today, r.people, r.rows, r.holidays, r.office, r.today) : null);
     }).catch(() => put('board', null)),
-    Promise.all([fetchFlow('getQuotations'), fetchFlow('getSalesOrders'), fetchFlow('getQuotationEmails').catch(() => ({ data: [] })), fetchFlow('getFlowSettings').catch(() => ({ data: null }))]).then(([q, so, le, cf]) => {
+    quotes.then(p => (p ? [{ data: p.quotes }, null, { data: p.mails }, { data: p.settings }]
+      : Promise.all([fetchFlow('getQuotations'), fetchFlow('getSalesOrders'), fetchFlow('getQuotationEmails').catch(() => ({ data: [] })), fetchFlow('getFlowSettings').catch(() => ({ data: null }))]))).then(([q, so, le, cf]) => {
       const hasSO = {}, links = {}, chase = {};
       ((so && so.data) || []).forEach(x => { if (x.quotationNo) hasSO[String(x.quotationNo)] = true; });
       ((le && le.data) || []).forEach(l => { const k = String(l.quotationNo || ''); if (k) (links[k] = links[k] || []).push(l); });
@@ -116,7 +170,7 @@ async function ddLoadPay() {
   const cur = dtrPeriodOf(_ddToday()), from = dtrPeriodRange(cur).from, prev = dtrPeriodOf(new Date(new Date(from + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10));
   const [led, a, b] = await Promise.all([apiGetPayrollApprovals().catch(() => null), apiGetDtrs(cur).catch(() => null), apiGetDtrs(prev).catch(() => null)]);
   const dtr = [a, b].filter(r => r && r.success && !r.off && (r.data || []).length)[0] || (a && a.success && !a.off ? a : null);
-  DD.pay = { list: led && led.success !== false && Array.isArray(led.data) ? ddPay(led.data, cur, prev) : null, dtr };
+  DD.pay = { cur, list: led && led.success !== false && Array.isArray(led.data) ? ddPay(led.data, cur, prev) : null, dtr };
   ddDrawPay();
 }
 

@@ -1507,6 +1507,10 @@ async function flowComputeActions(session) {
     } catch (e) { return false; }
   };
   const jobs = [];
+  /* A447 — the director's lines come from one small read (flowDirectorDay, shared with his Home). Where it is not there, and
+     for every other role, each line reads its list as before. */
+  const day = isDir && typeof flowDirectorDay === 'function' ? flowDirectorDay('needs,chase') : null;
+  const mine = (key, read) => (day ? day.then(d => (d.needs && Array.isArray(d.needs[key]) ? { success: true, data: d.needs[key] } : read())) : read());
 
   // Low stock — oversight roles (existing behaviour). Real stocks only; "low" = 0 < balance < 10.
   // A444 — not the director's: nobody waits on him for it (it is on Items).
@@ -1534,7 +1538,7 @@ async function flowComputeActions(session) {
      told about one sent back: the client-visit nudge below is theirs. */
   if (isDir || isMgmt) {
     const stage = isDir ? 'Pending Director' : 'Pending Management';
-    jobs.push(fetchFlow('getWeeklyItineraries').then(r => {
+    jobs.push(mine('itins', () => fetchFlow('getWeeklyItineraries')).then(r => {
       /* A444 — the director is asked only while the week is not over; a past week needs no decision */
       const day = typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10);
       const n = ((r && r.data) || []).filter(x => x.status === stage && (!isDir || String(x.weekEnd || '').slice(0, 10) >= day)).length;
@@ -1545,7 +1549,7 @@ async function flowComputeActions(session) {
   /* A369 — client visits, the new itinerary: the director sees the visits waiting for them, a rep their own sent back.
      A secured read (the server scopes a rep to their own); quiet before FlowAPI 186. */
   if ((isDir || isSales) && typeof postFlow === 'function' && typeof flowVersionAtLeast === 'function') {
-    jobs.push(flowVersionAtLeast(186).then(ready => (ready ? postFlow('getVisitPlans', {}) : null)).then(r => {
+    jobs.push(mine('visits', () => flowVersionAtLeast(186).then(ready => (ready ? postFlow('getVisitPlans', {}) : null))).then(r => {
       if (!r || !r.success) return;
       const n = (r.data || []).filter(v => v.status === (isDir ? 'Pending Director' : 'Rejected')).length;
       if (n && isDir) add('report', 'warn', n + ' client visit' + (n === 1 ? '' : 's') + ' awaiting your approval', 'client-visits.html');
@@ -1570,12 +1574,13 @@ async function flowComputeActions(session) {
 
   /* A208 — the same picture across the team, for the two tiers who chase it. One fetch, no mailbox. */
   if (isMgmt || isDir) {
-    jobs.push(Promise.all([
+    const lists = () => Promise.all([
       fetchFlow('getQuotations').catch(() => ({ data: [] })),
       fetchFlow('getSalesOrders').catch(() => ({ data: [] })),
       fetchFlow('getQuotationEmails').catch(() => ({ data: [] })),
       fetchFlow('getFlowSettings').catch(() => ({ data: null })),
-    ]).then(([q, so, le, cf]) => {
+    ]);
+    jobs.push((day ? day.then(d => (d.chase ? [{ data: d.chase.quotes }, null, { data: d.chase.mails }, { data: d.chase.settings }] : lists())) : lists()).then(([q, so, le, cf]) => {
       if (typeof flowFollowUp !== 'function') return;
       const rows = (q && q.data) || [];
       const hasSO = {}; ((so && so.data) || []).forEach(s => { if (s.quotationNo) hasSO[String(s.quotationNo)] = true; });
@@ -1594,14 +1599,14 @@ async function flowComputeActions(session) {
 
   // Purchase orders awaiting management/director approval.
   if (isMgmt || isDir) {
-    jobs.push(fetchFlow('getPurchaseOrders').then(r => {
+    jobs.push(mine('pos', () => fetchFlow('getPurchaseOrders')).then(r => {
       const n = ((r && r.data) || []).filter(p => p.status === 'Pending Management').length;
       if (n) add('report', 'warn', n + ' purchase order(s) awaiting your approval', 'flow-purchase-orders.html?status=Pending%20Management', null, 'Approve');
     }).catch(() => {}));
   }
   // Management: pricing requests waiting for final prices (previously unsurfaced on any home).
   if (isMgmt || isDir) {
-    jobs.push(fetchFlow('getPricingRequests').then(r => {
+    jobs.push(mine('prices', () => fetchFlow('getPricingRequests')).then(r => {
       const n = ((r && r.data) || []).filter(p => !p.archived && p.status === 'For Mgmt Pricing').length;   // A385 — archived requests are nobody's work
       if (n) add('report', 'info', n + ' pricing request(s) waiting for your final pricing', 'flow-pricing-request.html');
     }).catch(() => {}));
@@ -1630,8 +1635,8 @@ async function flowComputeActions(session) {
      jobs here, and each is shown only the one they can actually act on — surfacing the other tier's
      queue is what trains people to ignore the list. */
   if (_commLive && (isDir || isMgmt)) {
-    const mine = isDir ? 'Pending Director' : 'Pending Management';
-    jobs.push(postFlow('getCommissionRequests', { status: mine }).then(r => {
+    const step = isDir ? 'Pending Director' : 'Pending Management';
+    jobs.push(mine('comms', () => postFlow('getCommissionRequests', { status: step })).then(r => {
       const rows = (r && r.data) || [];
       if (rows.length) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.netPayable) || 0), 0);
@@ -1644,7 +1649,7 @@ async function flowComputeActions(session) {
   /* The director again, wearing the payroll hat: approved commissions still to be keyed into a
      cutoff. Without this an approved claim can sit unpaid indefinitely — nothing else chases it. */
   if (_commLive && isDir) {
-    jobs.push(postFlow('getCommissionRequests', { status: 'Approved' }).then(r => {
+    jobs.push(mine('commPay', () => postFlow('getCommissionRequests', { status: 'Approved' })).then(r => {
       const rows = ((r && r.data) || []).filter(x => !x.releasedAt);
       if (rows.length) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.netPayable) || 0), 0);
@@ -1659,7 +1664,7 @@ async function flowComputeActions(session) {
      getTravelReplenishments is session-scoped server-side, so a rep asking gets only their own. */
   if (isAcct || isDir) {
     const myStage = isAcct ? 'Pending Accounting' : 'Pending Director';
-    jobs.push(postFlow('getTravelReplenishments', { status: myStage }).then(r => {
+    jobs.push(mine('travel', () => postFlow('getTravelReplenishments', { status: myStage })).then(r => {
       const rows = (r && r.data) || [];
       if (rows.length) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.totalSpent) || 0), 0);
@@ -1688,7 +1693,7 @@ async function flowComputeActions(session) {
   // A156: one chain for both types — Admin → Management → Director → Approved → Paid.
   // The two legacy statuses are still matched so requests submitted before v92 keep surfacing.
   if (isMgmt || isDir || isAcct || isAdmin) {
-    jobs.push(fetchFlow('getPaymentRequests').then(r => {
+    jobs.push(mine('prs', () => fetchFlow('getPaymentRequests')).then(r => {
       const prs = (r && r.data) || [];
       // A158: counted per TYPE, because the two types live on different pages — a director sent to
       // flow-payment-requests.html for an Other-type request lands on a page that filters it out.

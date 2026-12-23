@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 214;   // A439 — clients for today linked with the calendar and the daily reports (A327 takes 215+). History: see CHANGELOG.
+var FLOW_VERSION = 215;   // A447 — faster reads: getDirectorDay, answers kept until a save changes them (A327 takes 216+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -744,6 +744,7 @@ var _O2C_EARLY_MEMO = { createReceiving: 1, createInvoice: 1, createDelivery: 1,
   reverseReceiving: 1, markPaymentRequestPaid: 1, recordCashPurchase: 1, updateShipment: 1, setInvoiceReceived: 1, voidDelivery: 1,
   setOrderMode: 1 };   // A430 P1 — a move read 21 tabs over 13 (the cost sheet refresh re-read them)
 function _ss() {
+  if (_RV_WRITE && !_SS_READ && !_IN_SHEET) _RV_WRITE['*'] = 1;   // A447 — an unnamed handle in a save could write any tab
   if (_MEMO_PER_SHEET && !_SS_READ && !_IN_SHEET) { _ROWS_MEMO = null; _MEMO_PER_SHEET = false; }   // A429 — an unnamed handle: no memo from here
   if (_MEMO_UNTIL_WRITE && !_SS_READ) { _ROWS_MEMO = null; _MEMO_UNTIL_WRITE = false; }
   if (_SS) return _SS;
@@ -779,6 +780,8 @@ function _textColumns(name, sh) {
 function _idNorm(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/^0+(?=.)/, ''); }
 
 function _sheet(name) {
+  if (_RV_WRITE && !_SS_READ) _RV_WRITE[name] = 1;   // A447 — a save took this tab to write: the answers made from it are out of date
+  if (_RV_DEPS) _RV_DEPS[name] = 1;
   if (_MEMO_DIRTY && !_SS_READ) { _MEMO_DIRTY[name] = true; if (_ROWS_MEMO) delete _ROWS_MEMO[name]; }   // A429 — this tab may be written: read it fresh from now on
   var ss;
   _IN_SHEET = true;
@@ -830,6 +833,7 @@ function _rowsMemo(name) { return _rows(name); }   // AS-2 — _rows memoises ra
    reads each tab once. Mutations are never memoised: they write and re-read within one execution.
    Fresh row objects are built on every call, so one caller's edits never reach another. */
 function _rawRows(name) {
+  if (_RV_DEPS) _RV_DEPS[name] = 1;   // A447
   var dirty = !!(_MEMO_DIRTY && _MEMO_DIRTY[name]);   // A429 — a tab this save has taken a write handle to is never memoised
   if (_ROWS_MEMO && _ROWS_MEMO[name] && !dirty) return _ROWS_MEMO[name];
   var sh;
@@ -991,6 +995,7 @@ var _SECURED = {
   saveClientBookNames: 1, getOrderQuotationLinks: 1, linkOrderQuotations: 1,   // A407 — other spellings; orders to their quotations (director)
   getVisitPlans: 1, saveVisitPlan: 1, submitVisitPlans: 1, decideVisitPlans: 1, cancelVisitPlan: 1, markVisitPlanDone: 1,   // A369 — client visits
   getCalendar: 1,   // A434 — the calendar (the read is secured: every rep's visits and the client contacts named)
+  getDirectorDay: 1,   // A447 — the director's home (payments, orders, commissions, the team's day)
   getClientDay: 1, checkClientDay: 1, saveClientDay: 1, logClientDay: 1, undoClientDay: 1,   // A438 — clients for today (reads secured: clients, contacts and quotations by rep)
   getSupplierBook: 1, saveSupplierBookSupplier: 1, mergeSupplierBookSupplier: 1, archiveSupplierBookSupplier: 1, importSupplierBookHistory: 1, importSupplierBookList: 1,   // A374 — the supplier list (contacts and buy prices, so its read is secured too)
   updateAPAging: 1, updateARAging: 1, updateCommissionRequest: 1, updateExpense: 1, updateInventoryItem: 1, updatePRSourcing: 1,
@@ -1142,6 +1147,7 @@ function _dispatch(params) {
   _SG_CFG = null; _SG_INTERNAL = false;           // A331 — the safeguard switches are read once per call
   _O2C_CFG = _O2C_MODES = null; _O2C_CASH_INTERNAL = false;                  // A426 — the order-to-collection switches and order ways, once per call
   _FAST_JE = null;                                                            // A433 — the fastJournal switch, read once per call
+  _RV_WRITE = MUTATIONS[action] ? {} : null; _RV_DEPS = MUTATIONS[action] ? null : {}; _RV_MAP = null;   // A447
   try {
     var handler = HANDLERS[action];
     if (!handler) return _json({ success: false, message: 'Unknown action: ' + action });
@@ -1158,7 +1164,7 @@ function _dispatch(params) {
         var out = handler(params);
         if (out && out.success && action !== 'saveDailyNote') _logActivity(action, params, out);
         return _json(_stampMs(out));
-      } finally { lock.releaseLock(); }
+      } finally { _rvDone(); lock.releaseLock(); }   // A447 — before the next save starts, whatever this one wrote is marked
     }
     return _json(_stampMs(handler(params)));
   } catch (err) {
@@ -1167,8 +1173,180 @@ function _dispatch(params) {
     _ROWS_MEMO = null;                             // AS-2 — the read memo never outlives its dispatch
     _MEMO_UNTIL_WRITE = false;
     _MEMO_PER_SHEET = false; _MEMO_DIRTY = null;
+    _RV_WRITE = _RV_DEPS = _RV_MAP = null;         // A447
   }
 }
+/* ═══ A447 · answers kept until a save changes them ═══════════════════════════════════════════════════════════════════
+ * Neil, 23 Dec 2026: the Sales plan took 30–40 s and the client pages 13–21 s, every time, for figures that had not changed
+ * since the last look. A slow read (getSalesPlan, getClientBook, getClientHub, getClientHubSales, getDirectorDay) keeps its
+ * answer in the script cache with the tabs it was made from. Every save marks the tabs it took to write, inside the lock and
+ * after its writes are flushed, so the next look after a save that touched them is worked out again; a save elsewhere leaves
+ * the answer standing. What no save marks (a cell typed in the sheet by hand, a timed job) shows within _RV_TTL seconds, and
+ * a new day or a new version starts afresh. Only answers that succeeded are kept; no permission is decided from one: the key
+ * holds the role, and the person wherever the answer is theirs. Anything wrong with the cache = the plain read. */
+var _RV_KEY = 'a447_rev', _RV_TTL = 600, _RV_PART = 90000, _RV_PARTS = 12;
+var _RV_WRITE = null, _RV_DEPS = null, _RV_MAP = null;
+function _rvCache() { try { return typeof CacheService === 'undefined' ? null : CacheService.getScriptCache(); } catch (e) { return null; } }
+/** {_: base, tab: stamp}: when each tab was last taken to write. A lost map is a new base, and every kept answer is out. */
+function _rvMap(c) {
+  var m = null;
+  try { m = JSON.parse(c.get(_RV_KEY) || 'null'); } catch (e) { m = null; }
+  if (!m || !m._) { m = { _: Utilities.getUuid() }; c.put(_RV_KEY, JSON.stringify(m), 21600); }
+  return m;
+}
+/** A write phase outside a save (the website's timer, a check that fills a list): opened inside its own lock, closed by _rvDone. */
+function _rvOpen() { _RV_WRITE = {}; }
+/** The end of a save (inside the lock, also when it failed half way): flush, then mark what it took to write. */
+function _rvDone() {
+  var tabs = Object.keys(_RV_WRITE || {}), c = tabs.length ? _rvCache() : null;
+  _RV_WRITE = null;
+  if (!c) return;
+  try { SpreadsheetApp.flush(); } catch (e) { /* the save's own error, if any, is already its answer */ }
+  try {
+    var m = _rvMap(c), at = Utilities.getUuid().slice(0, 13);
+    tabs.forEach(function (t) { m[t] = at; });
+    c.put(_RV_KEY, JSON.stringify(m), 21600);
+  } catch (e) { try { c.remove(_RV_KEY); } catch (e2) { /* the kept answers run out by themselves */ } }
+}
+function _rvZip(text) { return Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(text, 'text/plain', 'a')).getBytes()); }
+function _rvUnzip(z) { return Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(z), 'application/x-gzip', 'a.gz')).getDataAsString(); }
+/** The kept answer for `key`, else make() (kept when it succeeded). p.fresh works it out again. */
+function _cachedRead(key, p, make) {
+  var c = _RV_DEPS && String((p && p.actorName) || '').trim() ? _rvCache() : null;
+  if (!c) return make();
+  var today = _lgDay(_now()), k = 'a447:' + FLOW_VERSION + ':' + Utilities.base64Encode(Utilities.computeHmacSha256Signature(encodeURIComponent(key), 'a447')), map;
+  try {
+    map = _RV_MAP = _RV_MAP || _rvMap(c);   // once per call and before anything is read, so an answer is never marked newer than its rows
+    var h = p.fresh === true || String(p.fresh) === 'true' ? null : JSON.parse(c.get(k) || 'null');
+    if (h && h.day === today && h.base === map._ && Object.keys(h.deps).every(function (t) { return (map[t] || 0) === h.deps[t]; })) {
+      var names = [], i;
+      for (i = 0; i < h.n; i++) names.push(k + ':' + h.id + ':' + i);
+      var got = c.getAll(names), z = names.map(function (x) { return got[x] || ''; });
+      if (z.every(Boolean)) {
+        var kept = JSON.parse(_rvUnzip(z.join('')));
+        Object.keys(h.deps).forEach(function (t) { _RV_DEPS[t] = 1; });
+        kept._age = Math.max(0, Math.round((Date.now() - h.at) / 1000));
+        return kept;
+      }
+    }
+  } catch (e) { map = _RV_MAP; }
+  var out = make();
+  try {
+    if (!map || !out || out.success !== true) return out;
+    var text = _rvZip(JSON.stringify(out)), n = Math.ceil(text.length / _RV_PART), id = Utilities.getUuid().slice(0, 8), all = {}, deps = { '*': map['*'] || 0 };
+    if (n > _RV_PARTS) return out;
+    for (var j = 0; j < n; j++) all[k + ':' + id + ':' + j] = text.substr(j * _RV_PART, _RV_PART);
+    Object.keys(_RV_DEPS).forEach(function (t) { deps[t] = map[t] || 0; });   // everything read in this call so far: never too few
+    c.putAll(all, _RV_TTL);
+    c.put(k, JSON.stringify({ id: id, n: n, at: Date.now(), day: today, base: map._, deps: deps }), _RV_TTL);
+  } catch (e) { /* not kept: worked out again next time */ }
+  return out;
+}
+/** What the answer is for: the action, the role, the person when the answer is theirs, and what was asked. */
+function _rvKey(action, p, mine, what) { return JSON.stringify([action, _ibRole(p), mine ? String((p && p.actorName) || '').trim().toLowerCase() : '', what || '']); }
+
+/* ── the director's home ──────────────────────────────────────────────────────────────────────────────────────────────
+ * Home asked for about sixteen lists, some with every line item and every PDF's layout, to draw four blocks. getDirectorDay
+ * gives each block the rows and the fields it draws, made by the same functions those lists come from, so a figure here and
+ * on its own page is one figure. js/director-day-model.js still works everything out; nothing is decided here. */
+function _ddPick(o, keys) { var r = {}; keys.forEach(function (k) { if (o[k] !== undefined) r[k] = o[k]; }); return r; }
+/** The rows of a read, those kept, with the fields named; null when it could not be read (Home then says so). */
+function _ddRows(r, keys, keep) {
+  if (!r || r.success === false || !Array.isArray(r.data)) return null;
+  var d = keep ? r.data.filter(keep) : r.data;
+  return keys ? d.map(function (x) { return _ddPick(x, keys); }) : d;
+}
+var _DD_PARTS = {
+  needs: function (who) {
+    var of = function (status) { return Object.assign({ status: status }, who); };
+    var pays = { 'Pending Director': 1, 'Pending Final': 1, 'Approved': 1 };
+    var comm = function (status) { return _featureBlocked('getCommissionRequests', who) ? { success: true, data: [] } : getCommissionRequests(of(status)); };
+    var priced = _fugCols('PricingRequests', ['Status']).some(function (r) { return String(r['Status']) === 'For Mgmt Pricing'; });
+    var prices = !priced ? [] : _ddRows(getPricingRequests(of('For Mgmt Pricing')), ['prNo', 'status', 'archived', 'salesperson', 'requestedBy', 'customer', 'date', 'updatedAt', 'lastUpdate', 'items'],
+      function (x) { return !x.archived; });
+    (prices || []).forEach(function (x) { x.items = (x.items || []).map(function () { return 1; }); });   // how many, not what
+    return {
+      /* never a bank account: the list Home draws has no use for one */
+      prs: _ddRows(getPaymentRequests({}), ['prNo', 'type', 'poNo', 'soNo', 'supplier', 'payee', 'currency', 'amount', 'amountPHPEst', 'purpose', 'paymentMethod', 'paymentPortion', 'status', 'createdBy',
+        'createdAt', 'updatedAt', 'acctApprovedAt', 'dirApprovedBy', 'dirApprovedAt'], function (x) { return pays[String(x.status)]; }),
+      pos: _rows('PurchaseOrders').filter(function (r) { return String(r['Status']) === 'Pending Management'; }).map(function (r) {
+        return { poNo: r['PO No'], soNo: r['SO No'], date: r['Date'], supplier: r['Supplier'], currency: r['Currency'] || 'PHP', total: _num(r['Total Purchase (FC)']), totalPHP: _num(r['Total (PHP) Est']),
+                 status: r['Status'], createdBy: r['Created By'], createdAt: r['Created At'] }; }),
+      prices: prices,
+      itins: _ddRows(getWeeklyItineraries({ status: 'Pending Director' })),
+      visits: _ddRows(getVisitPlans(who), null, function (x) { return x.status === 'Pending Director'; }),
+      travel: _ddRows(getTravelReplenishments(of('Pending Director')), ['travNo', 'user', 'purpose', 'weekStart', 'weekEnd', 'totalSpent', 'status', 'acctApprovedAt', 'mgmtApprovedAt', 'submittedAt', 'createdAt', 'updatedAt']),
+      comms: _ddRows(comm('Pending Director')),
+      commPay: _ddRows(comm('Approved'), ['commNo', 'status', 'releasedAt', 'salesperson', 'soNo', 'customer', 'netPayable', 'mgmtApprovedAt', 'updatedAt', 'createdAt'])
+    };
+  },
+  money: function () {
+    var open = function (x) { return String(x.status || '').trim().toLowerCase() !== 'paid'; }, ap = getAPAging();
+    return { ar: _ddRows(getARAging({}), ['status', 'outstanding', 'dueDate'], open), ap: { o2c: ap && ap.o2c, data: _ddRows(ap, ['status', 'amountPHP', 'paidPHP', 'dueDate'], open) } };
+  },
+  sales: function (who, today) {
+    var r = getSalesPlan(Object.assign({ year: today.slice(0, 4), all: true }, who));
+    if (!r || !r.success || !r.all) return { plan: null };
+    return { plan: { success: true, all: true, year: r.year, unassigned: r.unassigned.map(function (x) { return { amount: x.amount }; }),
+                     people: r.people.map(function (x) { return { ytd: x.ytd, orders: x.orders, plan: { annual: x.plan.annual } }; }) } };
+  },
+  /* the quotations somebody has to chase: the team's "To chase" column and the bell's line */
+  chase: function () {
+    var set = getFlowSettings().data || {}, so = {}, quotes = [], bare = {}, links = {};
+    _fugCols('SalesOrders', ['Quotation No']).forEach(function (r) { if (r['Quotation No']) so[String(r['Quotation No'])] = true; });
+    /* the quotations that can still be somebody's work, as getQuotations gives them, without their lines and PDFs */
+    _fugCols('Quotations', ['Quotation No', 'Date', 'Status', 'Total', 'Created By', 'Approved At', 'Discount %', 'Recommended Option', 'Sent At', 'Follow Up Days', 'Snooze Until', 'Salesperson', 'Result',
+                            'Last Follow Up']).forEach(function (q) {
+      var no = String(q['Quotation No'] || '');
+      if (!no || so[no] || FLOW_Q_CLOSED_STATUSES_GS.indexOf(String(q['Status'] || '')) >= 0) return;
+      var x = { quotationNo: q['Quotation No'], date: q['Date'], status: q['Status'] || 'Draft', total: _num(q['Total']), createdBy: q['Created By'], salesperson: _quoOwner(q), approvedAt: q['Approved At'] || '',
+                discountPct: _num(q['Discount %']) || 0, sentAt: q['Sent At'] || '', followUpDays: _num(q['Follow Up Days']) || 0, snoozeUntil: q['Snooze Until'] || '', result: String(q['Result'] || ''),
+                lastFollowUp: _dateStr(q['Last Follow Up'] || '') };
+      if (!x.total) bare[no] = { x: x, rec: q['Recommended Option'] || '', items: [] };
+      links[no] = []; quotes.push(x);
+    });
+    if (Object.keys(bare).length) {   // no total on file: the lines' own, as everywhere else
+      _fugCols('QuotationItems', ['Quotation No', 'Quoted Qty', 'Quoted Price', 'Option No']).forEach(function (r) {
+        var b = bare[String(r['Quotation No'])]; if (b) b.items.push({ qty: r['Quoted Qty'], price: r['Quoted Price'], optionNo: r['Option No'] || '' });
+      });
+      Object.keys(bare).forEach(function (no) { bare[no].x.total = _quotationTotal(bare[no].items, bare[no].rec); });
+    }
+    var mails = _fugCols('QuotationEmails', ['Quotation No', 'Sent At', 'Reply At', 'Status']).filter(function (r) { return links[String(r['Quotation No'] || '')] && String(r['Status'] || _QE_ACTIVE) === _QE_ACTIVE; })
+      .map(function (r) { return { quotationNo: String(r['Quotation No']), sentAt: r['Sent At'] || '', replyAt: r['Reply At'] || '', status: _QE_ACTIVE }; });
+    mails.sort(function (a, b) { return new Date(b.sentAt) - new Date(a.sentAt); });
+    return { quotes: quotes, mails: mails, settings: _ddPick(set, ['quotationFollowUpDays', 'quotationNoSODays', 'approvedNotSentDays']) };
+  },
+  team: function (who, today) {
+    var set = getFlowSettings().data || {}, day = getClientDay(who);
+    return {
+      reports: !_powAllowed(who) ? null : _onDays(_fugCols('ProofReports', ['Date', 'User', 'Role', 'Updated At', 'Submitted At', 'Kind']), 'Date', today, today).map(function (r) {
+        return { date: _dateStr(r['Date']), user: String(r['User'] || ''), role: String(r['Role'] || ''), kind: _powKind(r['Kind']), submittedAt: _webIso(r['Submitted At']), updatedAt: _webIso(r['Updated At']) }; }),
+      clients: !day || !day.success ? null : { success: true, today: day.today, start: day.start, workdays: day.workdays, holidays: day.holidays, people: day.people, rows: day.rows.map(function (x) {
+        return _ddPick(x, ['no', 'owner', 'status', 'left', 'planned', 'doneOn', 'statusNote', 'tries', 'source', 'updatedAt']); }) },
+      hiddenPeople: set.hiddenPeople === undefined ? null : set.hiddenPeople
+    };
+  }
+};
+/** getDirectorDay({parts: 'needs' | 'money' | 'sales' | 'team' | 'chase', several with commas}) — the director's home and the
+ *  bell of every page he opens, for the director only.
+ *  → { today, parts: { needs: { success, … }, … } }: a part that could not be made says so and the others stand. */
+function getDirectorDay(p) {
+  p = p || {};
+  if (_ibRole(p) !== 'director') return { success: false, message: 'This page is the director\'s.' };
+  if (!String(p.actorName || '').trim()) return { success: false, message: 'Sign in again — there is no name to read this under.' };
+  var today = _lgDay(_now()), who = { actorRole: p.actorRole, actorName: p.actorName, actorUsername: p.actorUsername }, out = { success: true, today: today, parts: {} };
+  if (p.fresh) who.fresh = p.fresh;
+  String(p.parts || 'needs,money,sales,team,chase').split(',').forEach(function (k) {
+    k = k.trim();
+    if (!Object.prototype.hasOwnProperty.call(_DD_PARTS, k)) return;
+    var make = function () { return Object.assign({ success: true }, _DD_PARTS[k](who, today)); };
+    try { out.parts[k] = k === 'sales' ? make() : _cachedRead(_rvKey('getDirectorDay', p, true, k), p, make); }   // sales: the plan itself is kept
+    catch (e) { out.parts[k] = { success: false, message: String(e && e.message || e) }; }
+  });
+  return out;
+}
+/* ═══ end A447 ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
 /** A429 — how long the server itself took (ms, lock wait included), on every answer that is an object: the next
  *  test can tell the save's own time from the trips and re-reads around it. Nothing reads it to decide anything. */
 function _stampMs(out) {
@@ -2353,20 +2531,53 @@ function _fugNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/
  *  item JSON and the Client Book contacts are most of those sheets and the guide never looks at them (A393 read whole
  *  rows: ~12 s). Rows come back as {rowIndex, header: value}; a missing tab is []. */
 function _fugCols(name, cols) {
-  var sh = _ss().getSheetByName(name), H = SCHEMA[name];
-  if (!sh || !H || sh.getLastRow() < 2) return [];
-  var n = sh.getLastRow() - 1, idx = cols.map(function (h) { return H.indexOf(h); }).filter(function (i) { return i >= 0; }).sort(function (a, b) { return a - b; });
+  if (_RV_DEPS) _RV_DEPS[name] = 1;   // A447
+  var sh = _tabRead(name), H = SCHEMA[name], last = sh && H ? sh.getLastRow() : 0;
+  if (last < 2) return [];
+  var n = last - 1, want = {}, idx = cols.map(function (h) { return H.indexOf(h); }).filter(function (i) { return i >= 0; }).sort(function (a, b) { return a - b; });
   var out = [], runs = [];
   for (var i = 0; i < n; i++) out.push({ rowIndex: i + 2 });
-  idx.forEach(function (c) { var r = runs[runs.length - 1]; if (r && c === r.start + r.len) r.len++; else if (!r || c > r.start + r.len - 1) runs.push({ start: c, len: 1 }); });
+  idx.forEach(function (c) {
+    if (want[c]) return;
+    want[c] = true;
+    var r = runs[runs.length - 1], end = r ? r.start + r.len : 0;
+    if (r && _fugNear(H, end, c)) r.len = c - r.start + 1; else runs.push({ start: c, len: 1 });
+  });
   runs.forEach(function (r) {
-    sh.getRange(2, r.start + 1, n, r.len).getValues().forEach(function (row, i) { for (var k = 0; k < r.len; k++) out[i][H[r.start + k]] = row[k]; });
+    sh.getRange(2, r.start + 1, n, r.len).getValues().forEach(function (row, i) { for (var k = 0; k < r.len; k++) if (want[r.start + k]) out[i][H[r.start + k]] = row[k]; });
   });
   return out;
 }
+/** A447 — more columns for rows _fugCols found (in sheet order), read only from the first of them to the last. */
+function _fugFill(name, rows, cols) {
+  if (!rows.length) return rows;
+  var sh = _tabRead(name), H = SCHEMA[name], lo = rows[0].rowIndex, hi = rows[rows.length - 1].rowIndex, runs = [];
+  cols.map(function (h) { return H.indexOf(h); }).filter(function (i) { return i >= 0; }).sort(function (a, b) { return a - b; }).forEach(function (c) {
+    var r = runs[runs.length - 1];
+    if (r && r.start + r.len === c) r.len++; else runs.push({ start: c, len: 1 });
+  });
+  runs.forEach(function (u) {
+    var v = sh.getRange(lo, u.start + 1, hi - lo + 1, u.len).getValues();
+    rows.forEach(function (r) { for (var k = 0; k < u.len; k++) r[H[u.start + k]] = v[r.rowIndex - lo][k]; });
+  });
+  return rows;
+}
+/** A447 — a few narrow columns between two runs cost less to read along than another trip to the sheet; a wide one never is. */
+function _fugNear(H, from, to) {
+  if (to - from > 5) return false;
+  for (var i = from; i < to; i++) if (/JSON|PDF|Note|Remark|Address|Terms|Body|Link|Description|Reason/i.test(H[i])) return false;
+  return true;
+}
+/** A447 — a tab to read from, never to write: the save's read memo and the kept answers stay as they are. */
+function _tabRead(name) {
+  if (_RV_DEPS) _RV_DEPS[name] = 1;
+  var was = _SS_READ;
+  _SS_READ = true;
+  try { return _ss().getSheetByName(name); } finally { _SS_READ = was; }
+}
 /** The reps' daily reports since `since`, Report JSON read only for the rows that matter (one block, the newest rows). */
 function _fugReports(owners, since) {
-  var sh = _ss().getSheetByName('ProofReports');
+  var sh = _tabRead('ProofReports');
   if (!sh || sh.getLastRow() < 2) return [];
   var mine = function (v) { return owners.some(function (o) { return _cbSame(v, o); }); };
   var rows = _fugCols('ProofReports', ['Date', 'User', 'Updated At', 'Kind']).filter(function (r) {
@@ -3058,8 +3269,11 @@ function _chCards(cfg, collect, today) {
   }).sort(function (a, b) { return a.company.toLowerCase().localeCompare(b.company.toLowerCase()); });
 }
 /** getClientHub() — every client's card, for the hub's roles; the Collection details block only for clientHubCollectionRoles. */
-function getClientHub(p) {
+function getClientHub(p) {   // A447 — kept until a save changes it: the same cards for everyone of a role
   p = p || {};
+  return _cachedRead(_rvKey('getClientHub', p, false), p, function () { return _getClientHub(p); });
+}
+function _getClientHub(p) {
   var cfg = _chCfg(), no = _chDenied(p, cfg, false);
   if (no) return { success: false, message: no };
   var role = _ibRole(p), collect = cfg.collect.indexOf(role) >= 0, today = _lgDay(_now()), sc = _chsCfg();
@@ -3281,7 +3495,7 @@ function _chsBuild(cfg, today) {
     c.ev.push({ day: _lgDayOf(r['Date']), kind: 'Order', by: q ? _quoOwner(q) : '', text: 'Sales order ' + no + ' · ' + _chsPeso(r['Total']) + (String(r['Client PO No'] || '').trim() ? ' · their PO ' + String(r['Client PO No']).trim() : ''),
                 ref: no, stage: 'PO received', rank: 6 });
   });
-  var sh = _ss().getSheetByName('ProofReports');
+  var sh = _tabRead('ProofReports');
   if (sh && sh.getLastRow() >= 2) {
     var reps = _fugCols('ProofReports', ['Date', 'User', 'Updated At', 'Kind']).filter(function (r) {
       return _powKind(r['Kind']) === 'sales' && (_lgDayOf(r['Updated At']) || _lgDayOf(r['Date']) || '') >= since;
@@ -3350,8 +3564,11 @@ function _chsOne(c, cfg, today) {
            updates: updates };
 }
 /** getClientHubSales() — every client's sales picture for the director and management (clientHubSalesRoles). */
-function getClientHubSales(p) {
+function getClientHubSales(p) {   // A447
   p = p || {};
+  return _cachedRead(_rvKey('getClientHubSales', p, false), p, function () { return _getClientHubSales(p); });
+}
+function _getClientHubSales(p) {
   var hub = _chCfg(), cfg = _chsCfg(), no = _chsDenied(p, hub, cfg.sales, 'The client hub\'s sales view is for');
   if (no) return { success: false, message: no };
   var today = _lgDay(_now());
@@ -3628,7 +3845,7 @@ function _spData(owners, year, full, cost, today) {
 function _spReports(owners, since, snap) {
   var rows = _fugReports(owners, since);
   if (!snap || !rows.length) return rows;
-  var sh = _ss().getSheetByName('ProofReports'), col = SCHEMA.ProofReports.indexOf('Snapshot JSON') + 1, lo = rows[0].rowIndex, hi = rows[rows.length - 1].rowIndex;
+  var sh = _tabRead('ProofReports'), col = SCHEMA.ProofReports.indexOf('Snapshot JSON') + 1, lo = rows[0].rowIndex, hi = rows[rows.length - 1].rowIndex;
   var vals = sh.getRange(lo, col, hi - lo + 1, 1).getValues();
   rows.forEach(function (r) { r['Snapshot JSON'] = vals[r.rowIndex - lo][0]; });
   return rows;
@@ -3660,13 +3877,19 @@ function _spAttribute(m) {
     var b = (byCanon[_canonKey(customer)] || []).filter(function (e) { return _cbSame(e.owner, owner); });
     return b.length === 1 ? b[0] : null;
   };
+  /* A447 — the quotations by client, worked out once: this went through every quotation again for each order two reps share */
+  var byClient = null;
   var latestQuoteOwner = function (cands, customer, day) {
-    var k = _canonKey(_cbAliasName(customer)), best = null, bestDay = '';
-    Object.keys(m.quotes).forEach(function (no) {
-      var q = m.quotes[no], d = _lgDayOf(q['Date']);
-      if (_canonKey(_cbAliasName(q['Customer'])) !== k || !d || d > day) return;
-      var o = _quoOwner(q);
-      if (cands.some(function (c) { return _cbSame(c, o); }) && d > bestDay) { best = o; bestDay = d; }
+    var best = null, bestDay = '';
+    if (!byClient) {
+      byClient = Object.create(null);
+      Object.keys(m.quotes).forEach(function (no) {
+        var q = m.quotes[no], d = _lgDayOf(q['Date']), k = d ? _canonKey(_cbAliasName(q['Customer'])) : '';
+        if (d) (byClient[k] = byClient[k] || []).push({ day: d, owner: _quoOwner(q) });
+      });
+    }
+    (byClient[_canonKey(_cbAliasName(customer))] || []).forEach(function (x) {
+      if (x.day <= day && x.day > bestDay && cands.some(function (c) { return _cbSame(c, x.owner); })) { best = x.owner; bestDay = x.day; }
     });
     return best;
   };
@@ -3694,16 +3917,23 @@ function _spPayment(rows, today) {
   if (due && due < today) return { status: 'Overdue', outstanding: left, due: due };
   return { status: got > 0.5 ? 'Partially Paid' : 'Unpaid', outstanding: left, due: due };
 }
-/** One rep's sales of the year (and, for the account status, every order's last date by client). */
-function _spSales(m, who, today) {
+/** What every rep's sales are read from, worked out once per plan (A447: the team's plan did it again for each rep). */
+function _spSalesIx(m) {
+  if (m.ix) return m.ix;
   var invBy = {}, itemsBy = {}, arBy = {}, costBy = {}, invCogs = {};
   m.inv.forEach(function (r) { if (String(r['Voided'] || '') === 'true' || r['Voided'] === true) return; var s = String(r['SO No'] || '').trim(); (invBy[s] = invBy[s] || []).push(String(r['INV No'] || '')); invCogs[s] = (invCogs[s] || 0) + _num(r['Total COGS']); });
   (m.items || []).forEach(function (r) { var s = String(r['SO No'] || '').trim(), n = String(r['Item Name'] || '').trim(); if (s && n) (itemsBy[s] = itemsBy[s] || []).push(n); });
   (m.ar || []).forEach(function (r) { var s = String(r['SO No'] || '').trim(); if (s) (arBy[s] = arBy[s] || []).push(r); });
   (m.costs || []).forEach(function (r) { var s = String(r['SO No'] || '').trim(); if (s && _num(r['Total COGS']) > 0) costBy[s] = _num(r['Total COGS']); });
+  m.ix = { invBy: invBy, itemsBy: itemsBy, arBy: arBy, costBy: costBy, invCogs: invCogs, day: m.so.map(function (r) { return _lgDayOf(r['Date']); }) };
+  return m.ix;
+}
+/** One rep's sales of the year (and, for the account status, every order's last date by client). */
+function _spSales(m, who, today) {
+  var x = _spSalesIx(m), invBy = x.invBy, itemsBy = x.itemsBy, arBy = x.arBy, costBy = x.costBy, invCogs = x.invCogs;
   var out = [], lastSale = {};
-  m.so.forEach(function (r) {
-    var no = String(r['SO No'] || '').trim(), a = m.soOwner[no], day = _lgDayOf(r['Date']), st = String(r['Status'] || '');
+  m.so.forEach(function (r, i) {
+    var no = String(r['SO No'] || '').trim(), a = m.soOwner[no], day = x.day[i], st = String(r['Status'] || '');
     if (!no || !a || !_cbSame(a.owner, who) || /cancel|void/i.test(st)) return;
     if (a.clientNo && day && (!lastSale[a.clientNo] || day > lastSale[a.clientNo])) lastSale[a.clientNo] = day;
     if (!day || day < m.y0 || day > m.y1) return;
@@ -3900,8 +4130,12 @@ function _spMonthsOut(plan, sales) {
 function _spPlanRow(m, who) { return m.plans.filter(function (r) { return _cbSame(r['Owner'], who) && Number(r['Year']) === m.year; })[0] || null; }
 /** getSalesPlan({user?, year?, all?}) — a rep's plan for a year (their own, always: a rep's `user` is ignored). The director
  *  and management may name any rep, or ask `all` for every rep's summary plus the orders credited to nobody. */
-function getSalesPlan(p) {
+function getSalesPlan(p) {   // A447 — kept until a save changes it; the whole team's plan is one answer per oversight role
   p = p || {};
+  var all = p.all === true || String(p.all) === 'true', team = all && _SP_OVER.indexOf(_ibRole(p)) >= 0;
+  return _cachedRead(_rvKey('getSalesPlan', p, !team, [String(p.year || ''), all, team ? '' : String(p.user || ''), String(p.summary) === 'true']), p, function () { return _getSalesPlan(p); });
+}
+function _getSalesPlan(p) {
   var cfg = _spCfg(), no = _spDenied(p, cfg);
   if (no) return { success: false, message: no };
   var today = _lgDay(_now()), year = _spYear(p.year, today), over = _spOver(p, cfg), role = _ibRole(p), cost = cfg.costRoles.indexOf(role) >= 0;
@@ -14491,7 +14725,12 @@ var _LG_REVISIT_MONTHS = 3;
 // ── Dates: Manila, as strings, arithmetic on parts ────────────────────────────────────────────
 /* Formatted in 'Asia/Manila' EXPLICITLY, the way the commission code does — the script timezone is
    not trusted, because A276 found _addTermDays a day early west of UTC when it was. */
-function _lgDay(d)  { return Utilities.formatDate(d || _now(), 'Asia/Manila', 'yyyy-MM-dd'); }
+/** A447 — the day in Manila by arithmetic: UTC+8 all year since 1991. Utilities.formatDate is a call out of the script, and
+ *  the Sales plan made tens of thousands of them. Anything earlier, or not a date, still goes the old way. */
+function _lgDay(d) {
+  var x = d || _now(), t = x && typeof x.getTime === 'function' ? x.getTime() : NaN;
+  return t >= 662688000000 && t < 4102444800000 ? new Date(t + 28800000).toISOString().slice(0, 10) : Utilities.formatDate(x, 'Asia/Manila', 'yyyy-MM-dd');
+}
 function _lgHHmm(d) { return Utilities.formatDate(d || _now(), 'Asia/Manila', 'HH:mm'); }
 /** Any cell — a Date, an ISO string, a typed 'yyyy-MM-dd', a blank — to 'yyyy-MM-dd' or ''. */
 function _lgDayOf(v) {
@@ -17944,7 +18183,7 @@ function auditCommissionIntegrity(p) {
         message: 'Collection ' + colNo + ' has been voided since it was claimed (' + _commMoney(i['Net Cash (PHP)']) + ').' });
       /* A325 — this audit is dispatched as a read (no lock), so its one write takes the lock itself */
       var lk = LockService.getScriptLock();
-      if (lk.tryLock(5000)) { try { _commMarkVoidedAtClaim(commNo, colNo); } finally { lk.releaseLock(); } }
+      if (lk.tryLock(5000)) { try { _rvOpen(); _commMarkVoidedAtClaim(commNo, colNo); } finally { _rvDone(); lk.releaseLock(); } }
     }
     var liveNet = _num(c['Amount (PHP)']) - _num(c['EWT (PHP)']);
     if (Math.abs(liveNet - _num(i['Net Cash (PHP)'])) > 0.01) {
@@ -19928,11 +20167,14 @@ function getProofReports(p) {
   if (mine) return { success: false, message: mine };
   var who = all ? String(p.user || '').trim() : String(p.actorName || '').trim();
   if (!all && !who) return { success: false, message: 'Sign in again — there is no name to read the report under.' };
-  var sh = _ss().getSheetByName('ProofReports');
-  if (!sh || sh.getLastRow() < 2) return { success: true, data: [] };
-  var rows = _rows('ProofReports').filter(function (r) { return every || _powKind(r['Kind']) === kind; });
+  /* A447 — a person or some days: their rows are found by the short columns, and only their reports are read (each holds up to
+     tens of thousands of characters, and every read of one day read them all) */
+  var wide = ['Report JSON', 'Portal JSON', 'Snapshot JSON'], some = !!(who || p.from || p.to);
+  var rows = (some ? _fugCols('ProofReports', SCHEMA.ProofReports.filter(function (h) { return wide.indexOf(h) < 0; })) : _sbRows('ProofReports'))
+    .filter(function (r) { return every || _powKind(r['Kind']) === kind; });
   if (who) rows = rows.filter(function (r) { return String(r['User']).trim().toLowerCase() === who.toLowerCase(); });
   if (p.from || p.to) rows = _onDays(rows, 'Date', p.from || '0000-01-01', p.to || '9999-12-31');
+  if (some) _fugFill('ProofReports', rows, wide);
   return { success: true, data: rows.map(_powOut).sort(function (a, b) { return b.date.localeCompare(a.date) || a.user.localeCompare(b.user); }) };
 }
 
@@ -20040,10 +20282,14 @@ function _cbOut(r) {
 }
 
 /** getClientBook() — every client (archived ones too) and the whole log. A read never creates the tabs. */
-function getClientBook(p) {
-  var no = _cbDenied(p || {});
+function getClientBook(p) {   // A447 — kept until a save changes it, for each person
+  p = p || {};
+  return _cachedRead(_rvKey('getClientBook', p, true), p, function () { return _getClientBook(p); });
+}
+function _getClientBook(p) {
+  var no = _cbDenied(p);
   if (no) return { success: false, message: no };
-  var sh = _ss().getSheetByName('ClientBook'), lg = _ss().getSheetByName('ClientBookLog');
+  var sh = _tabRead('ClientBook'), lg = _tabRead('ClientBookLog');
   var clients = sh && sh.getLastRow() >= 2 ? _rows('ClientBook').map(_cbOut) : [];
   if (!_cbAll(p)) clients = clients.filter(function (c) { return _cbSame(c.owner, p.actorName); });   // A358 — a rep reads their own
   var mine = {}; clients.forEach(function (c) { mine[c.clientNo] = 1; });
@@ -20052,7 +20298,7 @@ function getClientBook(p) {
              to: String(r['To'] || ''), note: String(r['Note'] || ''), ref: String(r['Ref'] || ''), by: String(r['By'] || ''), at: _webIso(r['At']) };
   }) : [];
   // A360 — the records connected to these clients by hand (and the ones taken off a client: blank, record numbers only)
-  var lk = _ss().getSheetByName('ClientBookLinks');
+  var lk = _tabRead('ClientBookLinks');
   var links = lk && lk.getLastRow() >= 2 ? _rows('ClientBookLinks').filter(function (r) { var c = String(r['Client No'] || '').trim(); return !c || mine[c]; }).map(function (r) {
     return { kind: String(r['Kind'] || ''), no: String(r['Record No'] || ''), clientNo: String(r['Client No'] || '').trim(), by: String(r['By'] || ''), at: _webIso(r['At']) };
   }) : [];
@@ -20195,6 +20441,7 @@ function _cbTidyHeadOffices(dry) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    _rvOpen();   // A447
     var norm = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase(); };
     var moved = [], deduped = [], conflicts = [], several = [], bad = [], none = 0;
     var sh = _ss().getSheetByName('ClientBook');
@@ -20230,7 +20477,7 @@ function _cbTidyHeadOffices(dry) {
       (bad.length ? '\nUnreadable:\n' + bad.join('\n') : '');
     return { dry: !!dry, moved: moved.length, deduped: deduped.length, conflicts: conflicts, several: several, unreadable: bad, none: none, text: text2 };
   } finally {
-    lock.releaseLock();
+    _rvDone(); lock.releaseLock();
   }
 }
 
@@ -20254,7 +20501,7 @@ function _cbLinkMaps() {
     var no = String(r['Quotation No'] || '').trim();
     if (no) m.quotes[no] = { owners: [_quoOwner(r), r['Created By']], prNo: String(r['PR No'] || '').trim() };
   });
-  var lk = _ss().getSheetByName('ClientBookLinks');
+  var lk = _tabRead('ClientBookLinks');
   if (lk && lk.getLastRow() >= 2) _rows('ClientBookLinks').forEach(function (r) { m.links[String(r['Kind']) + ':' + String(r['Record No']).trim()] = r; });
   return m;
 }
@@ -20366,7 +20613,7 @@ function _vpAddDays(ymd, n) {
   var d = new Date(+ymd.substring(0, 4), +ymd.substring(5, 7) - 1, +ymd.substring(8, 10) + n);
   return Utilities.formatDate(d, _tz(), 'yyyy-MM-dd');
 }
-function _vpHas(name) { var sh = _ss().getSheetByName(name); return !!(sh && sh.getLastRow() >= 2); }
+function _vpHas(name) { var sh = _tabRead(name); return !!(sh && sh.getLastRow() >= 2); }
 function _vpRows() { return _vpHas('VisitPlans') ? _rows('VisitPlans') : []; }
 function _vpRow(no) {
   var hit = null;
@@ -21114,6 +21361,7 @@ function _ctdApply(settles, fill, me, cfg, today) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    _rvOpen();   // A447
     _ROWS_MEMO = null;   // fresh rows from here
     var rows = _sbRows('ClientDay'), byNo = {}, add = [], logs = [], n = 0, out = { settled: 0, filled: 0 };
     rows.forEach(function (r) { byNo[String(r['No'])] = r; });
@@ -21150,7 +21398,7 @@ function _ctdApply(settles, fill, me, cfg, today) {
     _sbAppendBlock('ClientDayLog', logs);
     SpreadsheetApp.flush();
     return out;
-  } finally { _ROWS_MEMO = null; lock.releaseLock(); }
+  } finally { _ROWS_MEMO = null; _rvDone(); lock.releaseLock(); }
 }
 /** saveClientDay({entries: [{op, …}]}) — the rep's own plan, several changes at once, each on its own:
  *   add {clientNo | company + quotes, date, purpose, purposeNote?, reason?, amount?, quotes?, source?, clientRef}
@@ -21315,7 +21563,7 @@ function _ctdQuotesBack(list) {
 /** The rep's sales report of a day, changed in place (made when there is none yet). change(report) edits it. */
 function _ctdReport(p, day, change) {
   if (!_powAllowed(p) || _powOwnKind(p) !== 'sales') return { success: false, skipped: true };
-  var hit = null, sh = _ss().getSheetByName('ProofReports');
+  var hit = null, sh = _tabRead('ProofReports');
   _fugCols('ProofReports', ['Date', 'User', 'Kind']).forEach(function (r) { if (_dateStr(r['Date']) === day && _cbSame(r['User'], p.actorName) && _powKind(r['Kind']) === 'sales') hit = r; });
   if (hit) {
     var vals = sh.getRange(hit.rowIndex, 1, 1, SCHEMA.ProofReports.length).getValues()[0];
@@ -21656,7 +21904,7 @@ function _ctdCatchUp(owner, cfg, today) {
   if (!late().length) return;
   var lock = LockService.getScriptLock();
   try { lock.waitLock(15000); } catch (e) { return; }   // busy: the next check does it
-  try { _ROWS_MEMO = null; _ctdVisitSync(late(), 'Portal'); SpreadsheetApp.flush(); } finally { _ROWS_MEMO = null; lock.releaseLock(); }
+  try { _ROWS_MEMO = null; _rvOpen(); _ctdVisitSync(late(), 'Portal'); SpreadsheetApp.flush(); } finally { _ROWS_MEMO = null; _rvDone(); lock.releaseLock(); }
 }
 /* ═══ end A438 ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
@@ -21722,6 +21970,8 @@ function _sbNoCode(v) { var s = String(v == null ? '' : v).trim().toLowerCase();
 /** Which item a price is for: its code when it has one, else its name. */
 function _sbItemKey(itemNo, itemName) { return _sbNoCode(itemNo) ? 'name:' + _rawKey(itemName) : 'code:' + _idNorm(itemNo); }
 function _sbRows(name) {
+  if (_RV_DEPS) _RV_DEPS[name] = 1;   // A447 — a tab that is not there yet counts too
+  if (_ROWS_MEMO && _ROWS_MEMO[name] && !(_MEMO_DIRTY && _MEMO_DIRTY[name])) return _rows(name);   // A447 — read already
   var sh;
   _SS_READ = true;   // A426 H3 — a read: it must not end a save's read memo
   try { sh = _ss().getSheetByName(name); } finally { _SS_READ = false; }
@@ -25427,6 +25677,7 @@ function _webCollect() {
   var added = [], seen = [];
   try {
     _ROWS_MEMO = null;                                   // a write phase never reads a memo
+    _rvOpen();                                           // A447
     var have = {};
     _webRing().forEach(function (k) { have[k] = 1; });
     if (list.length) _rows('WebRequests').forEach(function (r) { have[String(r['Key'])] = 1; });
@@ -25447,7 +25698,7 @@ function _webCollect() {
       _webRingAdd(added.map(function (r) { return r['Key']; }));
     }
     if (purgeDue) _webPurge();
-  } finally { lock.releaseLock(); }
+  } finally { _rvDone(); lock.releaseLock(); }
 
   var ackError = '';
   if (seen.length) { try { _webFetch('post', { ack: seen }); } catch (e) { ackError = e.message; } }
@@ -25495,6 +25746,7 @@ function _webAutoConvert() {
     done++;
     try {
       _ROWS_MEMO = null;
+      _rvOpen();                                       // A447
       var r = _webRow(refs[i]);                        // read again under the lock
       if (!r || r['Status'] !== 'New' || r['PR No']) continue;
       var res;
@@ -25507,7 +25759,7 @@ function _webAutoConvert() {
       }
       else { out.failed++; _webSetRow(r, { 'Note': (_WEB_AUTO_FAIL + ': ' + ((res && res.message) || 'no reason given')).slice(0, 200) }); }
       SpreadsheetApp.flush();
-    } finally { lock.releaseLock(); }
+    } finally { _rvDone(); lock.releaseLock(); }
   }
   out.waiting = refs.length - done;
   _webProps().setProperty('web_auto_pending', String(out.waiting));
@@ -28182,6 +28434,7 @@ var HANDLERS = {
   getVisitPlans: getVisitPlans, saveVisitPlan: saveVisitPlan, submitVisitPlans: submitVisitPlans, decideVisitPlans: decideVisitPlans,
   cancelVisitPlan: cancelVisitPlan, markVisitPlanDone: markVisitPlanDone,   // A369
   getCalendar: getCalendar,   // A434
+  getDirectorDay: getDirectorDay,   // A447
   getClientDay: getClientDay, checkClientDay: checkClientDay, saveClientDay: saveClientDay, logClientDay: logClientDay, undoClientDay: undoClientDay,   // A438
   getSupplierBook: getSupplierBook, saveSupplierBookSupplier: saveSupplierBookSupplier, mergeSupplierBookSupplier: mergeSupplierBookSupplier,   // A374
   archiveSupplierBookSupplier: archiveSupplierBookSupplier, importSupplierBookHistory: importSupplierBookHistory, importSupplierBookList: importSupplierBookList,
@@ -28359,6 +28612,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A447 FASTER READS (215; A327 takes 216 or later). Neil, 23 Dec 2026: the director dashboard, release 5. getDirectorDay (secured, director only) gives his home its four blocks in small reads instead of about sixteen lists. getSalesPlan, getClientBook, getClientHub and getClientHubSales keep their answer in the script cache until a save writes a tab it was made from (at most ten minutes, a new day or a new version starts afresh). _lgDay works the day out by arithmetic, _fugCols reads neighbouring runs of columns in one trip, the team's plan goes through the quotations once, and getProofReports reads the long texts of the days asked only. No tab, column, setting or figure changes.
 A439 CLIENTS FOR TODAY LINKED (214; A327 takes 215 or later). Neil, 22 Dec 2026: linked with the calendar (a visit or presentation planned on either is on both; ClientDay gets Visit Plan No), a visit marked done is a line in the daily report.
 A438 CLIENTS FOR TODAY (213; A327 takes 214 or later). Neil, 22 Dec 2026: each sales rep plans the clients to reach out to, 10 a day, with a purpose and an outcome; open quotations are suggested first; a client with no answer or no update is on the next day's list too, until it has an update; a rep sees their own, HR, admin, management and the director see everyone's. New tabs ClientDay and ClientDayLog. New secured actions getClientDay (fast), checkClientDay (finishes what was recorded elsewhere, suggests, fills an unplanned day; takes the lock only to write), saveClientDay, logClientDay, undoClientDay. An update adds its line to the day's ProofReports row (new line type Message) and the ticked quotations' follow-up; _powWrite keeps those lines when an older open page saves. _fugGuide can hand back its touches and checkpoints; its own answer is unchanged. FlowSettings clientsToday, clientsTodayRoles, clientsTodayPerDay 10, clientsTodayStart 2027-01-04. Nothing is ever deleted.
 A434 THE CALENDAR (212; A327 takes 213 or later). Neil, 21 Dec 2026: one calendar for next year with plant visits, office visits, online presentations and client shutdowns, seen by sales, admin, HR, management and the director; a rep plans a monthly or weekly itinerary and turns an entry from planned to actual once the client confirms. His answers: the director still approves a confirmed plant or office visit; a planned entry always has a day; everyone sees every rep's entries. No new tab: VisitPlans gains Kind, Client Confirmed At and Client Confirmed By (28 -> 31; a row with no Kind is a plant visit when its Location is Plant, else an office visit; no backfill), and the status Confirmed (an online presentation the client confirmed: no approval, never travel). getCalendar({from, to}) (secured read; FlowSettings calendar, calendarRoles, default sales, admin, hr, management, director): every rep's visits in the range (never the travel estimate; cancelled ones left out) and every live shutdown overlapping it, the reps, what the caller may do. saveVisitPlan: kind; light (a planned entry needs only the client, kind and day); planning runs to 31 December of next year (was 92 days); send = the client confirmed (stamps Client Confirmed At / By; Pending Director, or Confirmed for an online presentation); entries (up to 40 planned lines, each saved or refused on its own; a twin answers with the existing visit, so a retried line is recognised); moveTo (a planned entry to another day); plan = 'planned' (back to planned, clearing the decision; the log keeps it). submitVisitPlans refuses an entry with no place or people yet and confirms an online presentation instead of sending it. cancelVisitPlan: the rep removes their own planned entry with no reason (Cancel Reason 'Removed from the calendar.', log 'removed') and restore: true puts it back as it was (the Undo). markVisitPlanDone also from Confirmed. Online presentations never reach the travel allowance (_travVisitsFor) or accounting's list (_vpForAccounting); the client hub, the follow-up guide and the Sales plan say 'Online presentation' / 'Online meeting' for them and the Sales plan's last and next visit leave them out. Shutdowns are unchanged. Test: tests/flow/calendar-store.js.

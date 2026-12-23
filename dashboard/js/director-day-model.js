@@ -107,6 +107,30 @@ function ddNeeds(d, now, today) {
   return { kinds: kinds, total: kinds.reduce(function (t, k) { return t + k.n; }, 0), failed: failed, loading: loading };
 }
 
+/* ── A447 · the last copy (js/director-day.js keeps it in this browser and draws it at once) ─────────────────────── */
+
+/** Every list was read (nothing failed, nothing still on its way). */
+function ddWhole(d) { return !!d && ['prs', 'pos', 'prices', 'itins', 'visits', 'travel', 'comms', 'commPay'].every(function (k) { return Array.isArray(d[k]); }); }
+/** Only the rows that can wait on him, and never an account number: ddNeeds says the same from this as from the whole lists. */
+function ddTrim(d) {
+  var of = function (rows, sts, more) { return rows.filter(function (x) { return x && sts.indexOf(_ddS(x.status)) >= 0 && (!more || more(x)); }); };
+  return { prs: of(d.prs, ['Pending Director', 'Pending Final', 'Approved']).map(function (x) { var r = {}; Object.keys(x).forEach(function (k) { if (!/bank|account(name|no|number)|swift|iban/i.test(k)) r[k] = x[k]; }); return r; }),
+    pos: of(d.pos, ['Pending Management']).map(function (x) { return { poNo: x.poNo, soNo: x.soNo, date: x.date, supplier: x.supplier, currency: x.currency, total: x.total, totalPHP: x.totalPHP, status: x.status, createdBy: x.createdBy, createdAt: x.createdAt }; }),
+    prices: of(d.prices, ['For Mgmt Pricing'], function (x) { return !x.archived; }).map(function (x) { return { prNo: x.prNo, status: x.status, salesperson: x.salesperson, requestedBy: x.requestedBy, customer: x.customer, date: x.date, lastUpdate: x.lastUpdate, items: (x.items || []).map(function () { return 1; }) }; }),
+    itins: of(d.itins, ['Pending Director']), visits: of(d.visits, ['Pending Director']), travel: of(d.travel, ['Pending Director']), comms: of(d.comms, ['Pending Director']),
+    commPay: of(d.commPay, ['Approved'], function (x) { return !x.releasedAt; }) };
+}
+function ddTrimTeam(T) {
+  if (!T || !T.day) return null;
+  return { day: T.day, starts: T.starts, off: T.off, trial: T.trial, chase: T.chase || undefined,
+    clients: T.clients ? T.clients.map(function (p) { return { user: p.user, updated: p.updated, total: p.total }; }) : undefined,
+    reports: T.reports ? T.reports.map(function (g) { return { key: g.key, people: g.people.map(function (p) { return { name: p.name, username: p.username, inRoster: p.inRoster, state: p.state, at: p.at, late: p.late }; }) }; }) : undefined,
+    board: T.board ? { list: T.board.list.map(function (x) { return { username: x.username, name: x.name, status: x.status, tin: x.tin, tout: x.tout, late: x.late, expected: x.expected }; }) } : undefined };
+}
+function ddTrimPay(P) {
+  return { cur: P.cur, list: P.list, dtr: P.dtr ? { period: P.dtr.period, data: (P.dtr.data || []).map(function (x) { return { status: x.status }; }), eligible: (P.dtr.eligible || []).map(function (e) { return { hasDtr: e.hasDtr }; }) } : null };
+}
+
 /** The ticked payments as one sentence and one list: { rows, n, sum }. A ticked number that is no longer waiting drops out. */
 function ddPicked(kind, picked) {
   var rows = ((kind && kind.rows) || []).filter(function (r) { return picked[r.no]; });
@@ -207,5 +231,5 @@ function ddPay(rows, cur, prev) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { ddNeeds: ddNeeds, ddSum: ddSum, ddSumText: ddSumText, ddWait: ddWait, ddWaitWord: ddWaitWord, ddDay: ddDay, ddPlural: ddPlural, ddPicked: ddPicked, ddStillSame: ddStillSame,
-    ddOwed: ddOwed, ddSales: ddSales, ddTeam: ddTeam, ddPay: ddPay };
+    ddWhole: ddWhole, ddTrim: ddTrim, ddTrimTeam: ddTrimTeam, ddTrimPay: ddTrimPay, ddOwed: ddOwed, ddSales: ddSales, ddTeam: ddTeam, ddPay: ddPay };
 }

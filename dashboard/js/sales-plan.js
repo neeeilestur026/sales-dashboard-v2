@@ -22,6 +22,7 @@ function _spE(s) { return typeof flowEsc === 'function' ? flowEsc(s) : String(s 
 function _spId(id) { return document.getElementById(id); }
 function _spFail(e) { return { success: false, message: String(e && e.message || e) }; }
 function _spToast(text, tone) { if (typeof window.hxToast === 'function') window.hxToast(text, { tone: tone || 'ok' }); }
+function _spNow() { return typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10); }   // A447 — today itself; _spToday is the day the plan on the screen is from
 function _spToday() { return (SP.data && SP.data.today) || (typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10)); }
 function _spQs(k) { try { return new URLSearchParams(location.search || '').get(k) || ''; } catch (e) { return ''; } }
 function _spFirst(name) { return String(name || '').split(' ')[0] || name; }
@@ -61,14 +62,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 function spLastRep() { try { return localStorage.getItem('hx_sp_rep:' + SP.me) || ''; } catch (e) { return ''; } }
 function spKeepRep() { try { if (SP.over && SP.user) localStorage.setItem('hx_sp_rep:' + SP.me, SP.user); } catch (e) { /* fine */ } }
 
-/* ── load: one read, drawn at once from this browser's last copy (today's only) ─────────────────── */
+/* ── load: one read, drawn at once from this browser's last copy ──────────────────────────────────
+   A447 — a copy of an earlier day too (Neil, 23 Dec 2026: the first open of the day took 30–40 s). It says which day it
+   is from until the new one is in, and keeps saying so when the new one cannot be read. */
 
 function spCacheKey() { return 'hx_sp1:' + SP.me + ':' + (SP.user || 'me') + ':' + SP.year; }
 function spFromCache() {
-  try { const c = JSON.parse(localStorage.getItem(spCacheKey()) || 'null'); return c && c.success && c.today === (typeof flowToday === 'function' ? flowToday() : '') && Array.isArray(c.accounts) ? c : null; }
+  try { const c = JSON.parse(localStorage.getItem(spCacheKey()) || 'null'), t = Date.parse(_spNow()) - Date.parse(c && c.today); return c && c.success && t >= 0 && t <= 7 * 86400000 && Array.isArray(c.accounts) ? c : null; }
   catch (e) { return null; }
 }
 function spToCache(r) { try { localStorage.setItem(spCacheKey(), JSON.stringify(r)); } catch (e) { /* storage full or blocked: fine */ } }
+function spSync() { return typeof hxCopyNote === 'function' ? hxCopyNote(SP.data && SP.data.today, _spNow(), SP.stale) : SP.stale ? 'Updating…' : ''; }
 function spSkeleton() {
   return '<div class="sp-skel" aria-hidden="true"><span class="sp-sk big"></span><span class="sp-sk bar"></span>' +
     Array.from({ length: 6 }, () => '<span class="sp-sk row"></span>').join('') + '</div><p class="sp-sr" role="status">Reading the plan…</p>';
@@ -118,7 +122,7 @@ function spDrawHead() {
     (SP.over && people.length ? '<label class="sp-pick"><span>Rep</span><select id="spUser">' + people.map(u => '<option' + (u === who ? ' selected' : '') + '>' + _spE(u) + '</option>').join('') + '</select></label>' : '') +
     '<label class="sp-pick"><span>Year</span><select id="spYear">' + years.map(y => '<option value="' + y + '"' + (y === SP.year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></label>' +
     '<button type="button" class="btn btn-secondary sp-download" id="spDownload">Download Excel</button>';
-  _spId('spSync').textContent = SP.stale ? 'Updating…' : '';
+  _spId('spSync').textContent = spSync();
 }
 
 function spWire() {
@@ -289,7 +293,7 @@ function spDraw() {
     Object.keys(n).forEach(t => { const el = _spId('spTabN-' + t); if (el) el.textContent = n[t] ? String(n[t]) : ''; });
   }
   requestAnimationFrame(() => spPlaceThumb(true));
-  _spId('spSync').textContent = SP.stale ? 'Updating…' : '';
+  _spId('spSync').textContent = spSync();
   spDrawBody(false);
 }
 function spDrawBody(enter) {
