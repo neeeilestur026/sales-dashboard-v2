@@ -360,8 +360,10 @@
       <div class="flow-actions" style="justify-content:space-between;">
         <h3 style="font-size:0.95rem;font-weight:600;">Quotations</h3>
         <div style="display:flex;gap:0.5rem;align-items:center;">
-          <button class="btn btn-sm btn-secondary" id="qBackfillBtn" style="display:none;" onclick="qOpenBackfill()">Estimate missing send dates</button>
+          <button class="btn btn-sm btn-secondary" id="qBackfillBtn" data-tool="Estimate missing send dates" style="display:none;" onclick="qOpenBackfill()">Estimate missing send dates</button>
+          <a class="btn btn-sm btn-secondary" id="qImportLink" href="admin-import-quotation.html" style="display:none;">Import a quotation</a>   <!-- A450 — it left admin's menu -->
           <button class="btn btn-sm btn-secondary" onclick="loadQuotations()">Refresh</button>
+          <button type="button" class="btn btn-sm btn-secondary hx-tools" data-tools aria-haspopup="menu" aria-expanded="false">Tools</button>
         </div>
       </div>
       <!-- A385: Park and the send-date estimate report here (the worklist card that held this line is gone) -->
@@ -520,6 +522,7 @@
   <script src="js/auth.js"></script>
   <script src="js/hx-tabs.js"></script>
   <script src="js/ledger-nav.js"></script>
+  <script src="js/hx-tools.js"></script>
   <script src="js/flow-api.js"></script>
   <script src="js/flow-docs.js"></script>
   <script src="js/quotation-email-match.js"></script>

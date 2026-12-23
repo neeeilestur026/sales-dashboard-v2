@@ -139,17 +139,17 @@ function world(role, version) {
 
   sec('5 · the navbars');
   const AUTH = read('js/auth.js'), NAV = read('js/ledger-nav.js');
-  ok('the classic navbar: "New Daily Report" right after admin\'s, accounting\'s and lead gen\'s old one', /Admin Daily Report<\/a>\s*<a href="my-daily-report\.html"/.test(AUTH) && /My Daily Report<\/a>\s*<a href="my-daily-report\.html"/.test(AUTH) &&
+  ok('the classic navbar: "New Daily Report" right after accounting\'s and lead gen\'s old one; admin\'s is "Daily reports" in Team (A450)', /grp\('Team', [^\n]*\[\['my-daily-report', 'Daily reports'\]/.test(AUTH) && /My Daily Report<\/a>\s*<a href="my-daily-report\.html"/.test(AUTH) &&
      /leadgen-daily-report\.html[\s\S]{0,600}<a href="my-daily-report\.html"/.test(AUTH));
-  ok('  and the active-page lists know it', /'admin-daily-report', 'my-daily-report'\]/.test(AUTH) && /\['accounting-daily-report', 'my-daily-report',/.test(AUTH));
+  ok('  and the active-page lists know it', /\['accounting-daily-report', 'my-daily-report',/.test(AUTH));
   ok('  A407: a rep has one "Daily Report" link straight to it, marked current by itself; no old report, no My reports',
      /<a href="my-daily-report\.html" class="\$\{activePage === 'my-daily-report' \? 'active' : ''\}">\s*<svg[^>]*>[\s\S]*?<\/svg>\s*Daily Report\s*<\/a>/.test(AUTH) && !/href="report\.html"/.test(AUTH) && !/my-reports/.test(AUTH));
   const navFor = (role) => { const c = {}; vm.createContext(c); vm.runInContext(NAV + ';this.__l = LEDGER_NAV;', c); return JSON.stringify(c.__l[role] || []); };
   eq('the Apple sidebar links it for the four roles, and nobody else', ['admin', 'director', 'accounting', 'management', 'sales', 'marketing', 'leadgen', 'hr'].filter(r => /my-daily-report\.html/.test(navFor(r))),
      ['admin', 'accounting', 'sales', 'leadgen']);
-  /* A432 — accounting's and admin's old reports are tabs of "Daily reports" now (js/hx-tabs.js), lead gen's stays in its menu */
+  /* A432 — accounting's old report is a tab (admin's: the search, A450) of "Daily reports" now (js/hx-tabs.js), lead gen's stays in its menu */
   const TABS = read('js/hx-tabs.js');
-  ok('  the other roles\' old reports stay linked; a rep\'s (report.html) is retired (A407)', NAV.includes("'leadgen-daily-report.html'") && ["['accounting-daily-report.html', 'My daily report', ['accounting']]", "['admin-daily-report.html', 'My daily report', ['admin']]"].every(t => TABS.includes(t)) && !NAV.includes("'report.html'"));
+  ok('  the other roles\' old reports stay linked; a rep\'s (report.html) is retired (A407)', NAV.includes("'leadgen-daily-report.html'") && TABS.includes("['accounting-daily-report.html', 'My daily report', ['accounting']]") && NAV.includes("['admin-daily-report.html', 'My daily report (old)']") && !NAV.includes("'report.html'"));
   ok('  a rep\'s Apple sidebar: one "Daily report" section straight to it', /\['Daily report', 'clip', 'my-daily-report\.html'\]/.test(NAV) && !/my-reports\.html/.test(NAV));
 
   console.log(FAIL ? `\nFAIL — ${FAIL} of ${N}\n` : `\nall ${N} passed\n`);

@@ -27,8 +27,8 @@ function chTabList() {
   const t = CH.may.sales ? [CH_TABS[0], ['sales', 'Sales']].concat(CH_TABS.slice(1)) : CH_TABS;
   return chHasHistory() ? t.slice(0, 2).concat([['history', 'History']], t.slice(2)) : t;
 }
-/** A445 — the director's card holds the client's history (the Client tracker left his menu); js/client-hub-history.js draws it. */
-function chHasHistory() { return CH.role === 'director' && typeof chhHtml === 'function'; }
+/** A445 — the director's card holds the client's history (the Client tracker left his menu), and admin's (A450); js/client-hub-history.js draws it. */
+function chHasHistory() { return (CH.role === 'director' || CH.role === 'admin') && typeof chhHtml === 'function'; }
 
 function _chE(s) { return typeof flowEsc === 'function' ? flowEsc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _chId(id) { return document.getElementById(id); }

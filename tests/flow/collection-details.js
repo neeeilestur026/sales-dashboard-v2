@@ -257,7 +257,7 @@ async function boot(o) {
     return { classic: /href="collection-details\.html"/.test(html), rail: vm.runInContext('ledgerPages(' + JSON.stringify(role) + ').map(p => p.href)', c).indexOf('collection-details.html') >= 0 };
   };
   const roles = ['director', 'admin', 'management', 'accounting', 'sales', 'leadgen', 'hr', 'marketing', 'warehouse'];
-  eq('accounting\'s and admin\'s navbar and rail link it (A445: the director reads it in the Client hub\'s card)', roles.filter(r => { const n = navFor(r); return n.classic && n.rail; }), ['admin', 'accounting']);
+  eq('accounting\'s navbar and rail link it (A445, A450: the director and admin read it in the Client hub\'s card, and the search finds it)', roles.filter(r => { const n = navFor(r); return n.classic && n.rail; }), ['accounting']);
   eq('  and no other role has it in either', roles.filter(r => { const n = navFor(r); return n.classic || n.rail; }), ['admin', 'accounting']);
   {
     const ctx = { window: {}, localStorage: { getItem: () => ctx.__s, setItem() {}, removeItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },

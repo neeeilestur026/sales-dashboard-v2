@@ -758,146 +758,26 @@ function renderNavbar(activePage) {
   const brandText = session.role === 'admin' ? 'Admin Dashboard' : session.role === 'accounting' ? 'Accounting Dashboard' : session.role === 'management' ? 'Management Dashboard' : session.role === 'director' ? 'Director Dashboard' : session.role === 'hr' ? 'HR-Marketing Dashboard' : session.role === 'marketing' ? 'Marketing Dashboard' : session.role === 'leadgen' ? 'Lead Generation' : session.role === 'warehouse' ? 'Warehouse' : 'Sales Dashboard';
 
   let navLinks = '';
+  /* A445, A450 — a link is [page, label, the page's own nav name when it is not the file name]. */
+  const ico = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const isOn = (l) => activePage === (l[2] || l[0]);
+  const one = (l, d) => `<a href="${l[0]}.html" class="${isOn(l) ? 'active' : ''}">${ico(d)} ${l[1]}</a>`;
+  const grp = (label, d, links) => `<div class="nav-dropdown"><button class="nav-dropdown-btn ${links.some(isOn) ? 'active' : ''}">${ico(d)} ${label} <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg></button><div class="nav-dropdown-menu">${links.map(l => `<a href="${l[0]}.html" class="${isOn(l) ? 'active' : ''}">${l[1]}</a>`).join('')}</div></div>`;
   if (session.role === 'admin') {
-    const salesPages = ['admin-clients', 'admin-targets', 'admin-daily-report', 'my-daily-report'];   // A272; A363 the new daily report
-    const sysPages = ['admin-users', 'admin-login-log', 'change-password'];
-    const salesActive = salesPages.includes(activePage);
-    const sysActive = sysPages.includes(activePage);
-
-    navLinks = `
-      <a href="admin.html" class="${activePage === 'admin-home' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        Home
-      </a>
-      <a href="calendar.html" class="${activePage === 'calendar' ? 'active' : ''}">   <!-- A434 — the calendar -->
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        Calendar
-      </a>
-      <a href="clients-today.html" class="${activePage === 'clients-today' ? 'active' : ''}">   <!-- A438 — clients for today -->
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        Clients for Today
-      </a>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${salesActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Sales
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <!-- A272 — admin-team.html (Team Analytics) and admin-reports.html (Daily Reports) removed
-               from the nav. Team Performance and All Daily Reports under Process Flow cover both. -->
-          <a href="admin-daily-report.html" class="${activePage === 'admin-daily-report' ? 'active' : ''}">Admin Daily Report</a>
-          <a href="my-daily-report.html" class="${activePage === 'my-daily-report' ? 'active' : ''}">New Daily Report</a>
-          <a href="admin-targets.html" class="${activePage === 'admin-targets' ? 'active' : ''}">Sales Targets</a>
-        </div>
-      </div>
-      <a href="payment-requests.html" class="${activePage === 'payment-requests' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
-        Payment Requests
-      </a>
-      <!-- A272 — accounting.html archived: off the nav, file kept. Process Flow → Accounting
-           (flow-accounting.html) is the live one. -->
-      <a href="marketing-home.html" class="${activePage === 'marketing-home' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
-        Marketing
-      </a>
-      <a href="leadgen-home.html" class="${activePage === 'leadgen-home' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
-        Lead Gen
-      </a>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${((activePage || '').indexOf('flow') === 0 || activePage === 'product-finder' || activePage === 'website-requests' || activePage === 'supplier-list' || activePage === 'quotation-status' || activePage === 'collection-details' || activePage === 'bulletin' || activePage === 'client-hub') ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
-          Process Flow
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu mega from-right">
-          <div class="dd-group">
-            <div class="dd-title">Start here</div>
-            <a href="flow-home.html" class="${activePage === 'flow-home' ? 'active' : ''}">Overview</a>
-            <a href="product-finder.html" class="${activePage === 'product-finder' ? 'active' : ''}">Product Finder</a>
-            <a href="flow-guide.html" class="${activePage === 'flow-guide' ? 'active' : ''}">Process Guide</a>
-            <a href="flow-lifecycle.html" class="${activePage === 'flow-lifecycle' ? 'active' : ''}">SO Lifecycle Tracker</a>
-          </div>
-          <div class="dd-group">
-            <div class="dd-title">Quote & sell</div>
-            <a href="website-requests.html" class="${activePage === 'website-requests' ? 'active' : ''}">Website Requests</a>
-            <a href="flow-pricing-request.html" class="${activePage === 'flow-pricing-request' ? 'active' : ''}">Purchase Requests</a>
-            <a href="purchase-request-tracker.html" class="${activePage === 'purchase-request-tracker' ? 'active' : ''}">PR Tracker</a>
-            <a href="flow-quotations.html" class="${activePage === 'flow-quotations' ? 'active' : ''}">Quotations</a>
-            <a href="quotation-board.html" class="${activePage === 'quotation-board' ? 'active' : ''}">Quotation Board</a>
-            <a href="quotation-status.html" class="${activePage === 'quotation-status' ? 'active' : ''}">Quotation Status</a>   <!-- A382 -->
-            <a href="admin-import-quotation.html" class="${activePage === 'admin-import-quotation' ? 'active' : ''}">Import Quotation</a>
-            <a href="flow-sales-orders.html" class="${activePage === 'flow-sales-orders' ? 'active' : ''}">Sales Orders</a>
-            <a href="flow-clients.html" class="${activePage === 'flow-clients' ? 'active' : ''}">Clients</a>
-            <a href="client-hub.html" class="${activePage === 'client-hub' ? 'active' : ''}">Client Hub</a>   <!-- A396 -->
-            <a href="client-tracker.html" class="${activePage === 'client-tracker' ? 'active' : ''}">Client Tracker</a>
-          </div>
-          <div class="dd-group">
-            <div class="dd-title">Buy & pay</div>
-            <a href="supplier-list.html" class="${activePage === 'supplier-list' ? 'active' : ''}">Supplier List</a>   <!-- A374 -->
-            <a href="flow-purchase-orders.html" class="${activePage === 'flow-purchase-orders' ? 'active' : ''}">Purchase Orders</a>
-            <a href="flow-payment-requests.html" class="${activePage === 'flow-payment-requests' ? 'active' : ''}">Payment Requests</a>
-            <a href="flow-ap-aging.html" class="${activePage === 'flow-ap-aging' ? 'active' : ''}">AP Aging</a>
-            <a href="ap-aging-monthly.html" class="${activePage === 'ap-aging-monthly' ? 'active' : ''}">Monthly AP Aging</a>
-            <a href="flow-payments.html" class="${activePage === 'flow-payments' ? 'active' : ''}">Payment Register</a>
-            <a href="flow-other-payables.html" class="${activePage === 'flow-other-payables' ? 'active' : ''}">Other Payables</a>
-            <a href="flow-suppliers.html" class="${activePage === 'flow-suppliers' ? 'active' : ''}">Suppliers</a>
-          </div>
-          <div class="dd-group">
-            <div class="dd-title">Receive & ship</div>
-            <a href="flow-receiving.html" class="${activePage === 'flow-receiving' ? 'active' : ''}">Materials Receiving</a>
-            <a href="scan.html" class="${activePage === 'scan' ? 'active' : ''}">Scanner</a>
-            <a href="flow-inventory.html" class="${activePage === 'flow-inventory' ? 'active' : ''}">Inventory</a>
-            <a href="item-book.html" class="${activePage === 'item-book' ? 'active' : ''}">Items</a>   <!-- A387 — the Item Book -->
-            <a href="flow-shipments.html" class="${activePage === 'flow-shipments' ? 'active' : ''}">Shipments</a>
-          </div>
-          <div class="dd-group">
-            <div class="dd-title">Bill & collect</div>
-            <a href="flow-invoices.html" class="${activePage === 'flow-invoices' ? 'active' : ''}">Invoices</a>
-            <a href="flow-ar-aging.html" class="${activePage === 'flow-ar-aging' ? 'active' : ''}">AR Aging</a>
-            <a href="month-check.html" class="${activePage === 'flow-month-check' ? 'active' : ''}">Month check</a>   <!-- A331 -->
-            <a href="flow-collections.html" class="${activePage === 'flow-collections' ? 'active' : ''}">Collections</a>
-            <a href="collection-details.html" class="${activePage === 'collection-details' ? 'active' : ''}">Collection details</a>   <!-- A384 -->
-          </div>
-          <div class="dd-group">
-            <div class="dd-title">Books</div>
-            <a href="flow-accounting.html" class="${activePage === 'flow-accounting' ? 'active' : ''}">Accounting</a>
-            <a href="flow-expenses.html" class="${activePage === 'flow-expenses' ? 'active' : ''}">Expenses</a>
-            <a href="flow-ledger.html" class="${activePage === 'flow-ledger' ? 'active' : ''}">General Ledger</a>
-            <a href="payroll-books.html" class="${activePage === 'payroll-books' ? 'active' : ''}">Payroll in the Books</a>
-            <a href="accounting-summary.html" class="${activePage === 'accounting-summary' ? 'active' : ''}">Accounting Summary</a>
-            <a href="balance-sheet.html" class="${activePage === 'balance-sheet' ? 'active' : ''}">Balance Sheet</a>
-          </div>
-          <div class="dd-group">
-            <div class="dd-title">Team</div>
-            <a href="all-daily-reports.html" class="${activePage === 'all-daily-reports' ? 'active' : ''}">All Daily Reports</a>
-            <a href="team-performance.html" class="${activePage === 'team-performance' ? 'active' : ''}">Team Performance</a>
-            <a href="bulletin.html" class="${activePage === 'bulletin' ? 'active' : ''}">Bulletin Board</a>   <!-- A390 -->
-          </div>
-        </div>
-      </div>
-      <a href="leave-request.html" class="${activePage === 'leave-request' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        Leave Request
-      </a>
-      <a href="my-payslips.html" class="${activePage === 'my-payslips' ? 'active' : ''}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h16v20l-3-2-3 2-2-2-2 2-3-2-3 2z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>
-        My payslips
-      </a>
-      <div class="nav-dropdown">
-        <button class="nav-dropdown-btn ${sysActive ? 'active' : ''}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.05 1.39 1.14H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09c-.62.09-1.13.54-1.39 1.14z"/></svg>
-          System
-          <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="nav-dropdown-menu">
-          <a href="email-setup.html" class="${activePage === 'email-setup' ? 'active' : ''}">Email Setup</a>
-          <a href="admin-users.html" class="${activePage === 'admin-users' ? 'active' : ''}">User Management</a>
-          <a href="admin-login-log.html" class="${activePage === 'admin-login-log' ? 'active' : ''}">Login Log</a>
-          <a href="change-password.html" class="${activePage === 'change-password' ? 'active' : ''}">Change Password</a>
-        </div>
-      </div>`;
+    /* A450 (Neil, 23 Dec 2026) — the same groups, links and names as admin's Apple menu (LEDGER_NAV.admin in ledger-nav.js;
+       tests/flow/a450-admin-menu.js compares the two). This look has no search, so More holds what only the search finds. */
+    navLinks = one(['admin', 'Home', 'admin-home'], '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>') +
+      one(['calendar', 'Calendar'], '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>') +
+      one(['clients-today', 'Clients for today'], '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>') +
+      grp('Sell', '<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>', [['flow-pricing-request', 'Purchase requests'], ['flow-quotations', 'Quotations'], ['flow-sales-orders', 'Sales orders'], ['website-requests', 'Website requests'], ['product-finder', 'Product finder']]) +
+      grp('Buy', '<rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22"/>', [['flow-purchase-orders', 'Purchase orders'], ['supplier-list', 'Supplier list'], ['flow-payment-requests', 'Payment requests']]) +
+      grp('Stock', '<path d="M21 16V8l-9-5-9 5v8l9 5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>', [['flow-receiving', 'Receiving'], ['flow-shipments', 'Shipments'], ['flow-inventory', 'Inventory and items']]) +
+      grp('Clients', '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>', [['client-hub', 'Client hub'], ['flow-clients', 'Client tax and terms']]) +
+      grp('Money', '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>', [['flow-invoices', 'Invoices'], ['flow-ar-aging', 'AR aging'], ['flow-ap-aging', 'AP aging'], ['flow-expenses', 'Expenses'], ['flow-payments', 'Payment register'], ['flow-accounting', 'Reports'], ['flow-ledger', 'General ledger'], ['payroll-books', 'Payroll'], ['month-check', 'Month check', 'flow-month-check']]) +
+      grp('Team', '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>', [['my-daily-report', 'Daily reports'], ['hr-dtr', 'Daily time records'], ['team-performance', 'Team performance'], ['bulletin', 'Bulletin board'], ['marketing-home', 'Marketing'], ['leadgen-home', 'Lead gen']]) +
+      grp('Setup', '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>', [['admin-users', 'Users'], ['order-recording', 'Order recording', 'flow-order-recording'], ['flow-guide', 'Process guide']]) +
+      grp('More', '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>', [['scan', 'Scanner'], ['older-shipments', 'Older shipments'], ['client-tracker', 'Client tracker'], ['collection-details', 'Collection details'], ['admin-daily-report', 'My daily report (old)'], ['all-daily-reports', 'All daily reports (old)'], ['admin-summary', 'Summary (old)'], ['admin-team', 'Team (old)'], ['admin-reports', 'Daily sales reports (old)'], ['admin-targets', 'Sales targets (old)']]) +
+      grp('Account', '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>', [['leave-request', 'Leave request'], ['my-payslips', 'My payslips'], ['email-setup', 'Email setup'], ['change-password', 'Change password']]);
   } else if (session.role === 'accounting') {
     const flowActive = (activePage || '').indexOf('flow') === 0 || activePage === 'management-sales-orders' || activePage === 'client-visits' || activePage === 'collection-details';   // A369, A384
     const reportsActive = ['accounting-daily-report', 'my-daily-report', 'payment-requests', 'financial-reports'].includes(activePage);
@@ -1109,11 +989,7 @@ function renderNavbar(activePage) {
       </div>`;
   } else if (session.role === 'director') {
     /* A445 — the same groups, links and names as his Apple menu (LEDGER_NAV.director in ledger-nav.js; tests/flow/a445-director-menu.js
-       compares the two). A link is [page, label, the page's own nav name when it is not the file name]. */
-    const ico = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-    const isOn = (l) => activePage === (l[2] || l[0]);
-    const one = (l, d) => `<a href="${l[0]}.html" class="${isOn(l) ? 'active' : ''}">${ico(d)} ${l[1]}</a>`;
-    const grp = (label, d, links) => `<div class="nav-dropdown"><button class="nav-dropdown-btn ${links.some(isOn) ? 'active' : ''}">${ico(d)} ${label} <svg class="dd-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg></button><div class="nav-dropdown-menu">${links.map(l => `<a href="${l[0]}.html" class="${isOn(l) ? 'active' : ''}">${l[1]}</a>`).join('')}</div></div>`;
+       compares the two). */
     navLinks = one(['director-home', 'Home'], '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>') +
       one(['calendar', 'Calendar'], '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>') +
       one(['clients-today', 'Clients for today'], '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>') +

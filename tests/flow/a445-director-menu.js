@@ -48,7 +48,7 @@ sec('1 · the groups');
   eq('34 links, no page twice', [nav.length, new Set(nav.map(p => p.href)).size], [34, 34]);
   ok('every group icon exists', W.c.__N.director.every(s => new RegExp('\\n  ' + s[1] + ': ').test(NAV)));
   eq('no two groups share an icon', W.c.__N.director.map(s => s[1]).filter((x, i, a) => a.indexOf(x) !== i), []);
-  ok('the groups he left open are remembered under a new name (they are kept by position)', /'hx_ap_open_' \+ role \+ \(role === 'director' \? '_2' : ''\)/.test(NAV));
+  ok('the groups he left open are remembered under a new name (they are kept by position)', /'hx_ap_open_' \+ role \+ \(role === 'director' \|\| role === 'admin' \? '_2' : ''\)/.test(NAV));
 }
 
 sec('2 · nothing is lost: every page of the menu before is in the menu, a tab or the search');
@@ -60,7 +60,7 @@ sec('2 · nothing is lost: every page of the menu before is in the menu, a tab o
   const inMenu = nav.map(p => p.href), inSearch = more.map(p => p.href);
   eq('found', before.filter(h => inMenu.indexOf(h) < 0 && inSearch.indexOf(h) < 0), []);
   eq('the search repeats no page of the menu', inSearch.filter((h, i) => inMenu.indexOf(h) >= 0 || inSearch.indexOf(h) !== i), []);
-  eq('no other role has a search list or lost a link', ['admin', 'accounting', 'management', 'sales', 'hr', 'leadgen', 'marketing'].map(r => W.run('ledgerMore("' + r + '").length')), [0, 0, 0, 0, 0, 0, 0]);
+  eq('no other role but admin (A450) has a search list', ['accounting', 'management', 'sales', 'hr', 'leadgen', 'marketing'].map(r => W.run('ledgerMore("' + r + '").length')), [0, 0, 0, 0, 0, 0]);
 }
 
 sec('3 · the tabs');
@@ -71,7 +71,7 @@ sec('3 · the tabs');
   eq('AR aging: Owed to us, Invoices, Collections', ['flow-ar-aging.html', 'flow-invoices.html', 'flow-collections.html'].map(p => strip(p)), Array(3).fill('AR aging: Owed to us|Invoices|Collections'));
   eq('  the menu lights the group\'s entry on each', ['quotation-board.html', 'quotation-status.html', 'flow-other-payables.html', 'flow-invoices.html', 'flow-collections.html'].map(p => W.run('hxTabsHome(' + JSON.stringify(p) + ', "director", ' + JSON.stringify(nav.map(x => x.href)) + ')')),
      ['flow-quotations.html', 'flow-quotations.html', 'flow-payment-requests.html', 'flow-ar-aging.html', 'flow-ar-aging.html']);
-  eq('  the other roles see no new strip', ['admin', 'accounting', 'management', 'sales'].map(r => ['flow-quotations.html', 'quotation-board.html', 'quotation-status.html', 'flow-other-payables.html', 'flow-ar-aging.html', 'flow-invoices.html', 'flow-collections.html'].filter(p => strip(p, r))), [[], [], [], []]);
+  eq('  the other roles see no new strip (admin\'s are A450\'s)', ['accounting', 'management', 'sales'].map(r => ['flow-quotations.html', 'quotation-board.html', 'quotation-status.html', 'flow-other-payables.html', 'flow-ar-aging.html', 'flow-invoices.html', 'flow-collections.html'].filter(p => strip(p, r))), [[], [], []]);
   const guard = (page) => {
     let t = read(page);
     [...t.matchAll(/<script src="js\/([^"?]+)"/g)].map(m => m[1]).filter(j => !['theme.js', 'api.js', 'auth.js', 'flow-api.js', 'ledger-nav.js', 'hx-tabs.js'].includes(j)).forEach(j => { t += read('js/' + j); });
@@ -140,7 +140,7 @@ sec('6 · a client\'s card on the Client hub holds its history');
     await vm.runInContext('chhOpen()', c);
     ok('a read that fails says so and offers Try again (never "no records")', /Could not read the history/.test(c.els['chPanel-history'].innerHTML) && /data-hist-again/.test(c.els['chPanel-history'].innerHTML));
     const HUB = read('js/client-hub.js');
-    ok('only the director\'s card has the tab', /function chHasHistory\(\) \{ return CH\.role === 'director' && typeof chhHtml === 'function'; \}/.test(HUB) && (HUB.match(/chHasHistory\(\)/g) || []).length >= 5);
+    ok('only the director\'s card and admin\'s (A450) have the tab', /function chHasHistory\(\) \{ return \(CH\.role === 'director' \|\| CH\.role === 'admin'\) && typeof chhHtml === 'function'; \}/.test(HUB) && (HUB.match(/chHasHistory\(\)/g) || []).length >= 5);
     ok('  and the Collection details are in it', /chGroup\('Collection', cf,/.test(HUB) && /collection-details\.html\?client=/.test(HUB));
 
     sec('7 · the phone');

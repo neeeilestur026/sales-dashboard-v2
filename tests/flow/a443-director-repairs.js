@@ -59,7 +59,7 @@ console.log('\n2 · every page he is offered opens for him');
   ok('and none sends him back to Home', !shut.length, shut);
   const seen = {}, twice = nav.concat(more).map(p => p.href).filter(h => seen[h] || !(seen[h] = 1));
   ok('the search list repeats no page of the menu', !more.some(p => nav.some(q => q.href === p.href)), twice);
-  ok('only the director has a search list', ['admin', 'accounting', 'management', 'sales', 'hr', 'leadgen', 'marketing'].every(r => vm.runInContext('ledgerMore("' + r + '").length', ctx) === 0));
+  ok('only the director and admin (A450) have a search list', ['accounting', 'management', 'sales', 'hr', 'leadgen', 'marketing'].every(r => vm.runInContext('ledgerMore("' + r + '").length', ctx) === 0));
   ok('what clients owe is in his menu', nav.some(p => p.href === 'flow-ar-aging.html'));
 }
 

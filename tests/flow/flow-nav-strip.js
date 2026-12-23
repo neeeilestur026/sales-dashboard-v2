@@ -6,7 +6,7 @@
  * and a held one (is-soon); css/apple.css hides both from 900 px wide, labels what is left "More pages", and drops a
  * strip with nothing left. Pinned here:
  *   1. every role: a link is marked in-rail exactly when that role's menu holds the page (nothing shown twice, nothing lost);
- *   2. admin, accounting and management keep at most two extra links; the director's menu search holds every page his menu
+ *   2. accounting and management keep at most two extra links; admin's (A450) and the director's menu search holds every page his menu
  *      leaves out (A443: LEDGER_MORE), so his Apple look has no strip at all; his Classic look keeps the whole strip;
  *   3. every link is still in the HTML (phones and the Classic look show the whole strip), and without ledger-nav.js
  *      (a page that does not load it) nothing is marked;
@@ -48,11 +48,13 @@ for (const role of ['admin', 'director', 'accounting', 'management', 'sales', 'l
 }
 
 console.log('\n2 · what is left');
-['admin', 'accounting', 'management'].forEach(r => ok(r + ': at most two extra links (' + extra[r].join(', ') + ')', extra[r].length <= 2, extra[r]));
+['accounting', 'management'].forEach(r => ok(r + ': at most two extra links (' + extra[r].join(', ') + ')', extra[r].length <= 2, extra[r]));
 {
   const d = strip('director', true, true);
   ok('director, Apple look: no strip (A443)', d.html === '' && d.hidden, d.html.slice(0, 80));
   ok('  and his search holds every page the strip had and his menu leaves out', extra.director.length > 9 && extra.director.every(h => d.more.includes(h)), extra.director.filter(h => !d.more.includes(h)));
+  const a = strip('admin', true, true);
+  ok('admin, Apple look: no strip either (A450), and the search holds what the menu leaves out', a.html === '' && a.hidden && extra.admin.every(h => a.more.includes(h)), extra.admin.filter(h => !a.more.includes(h)));
   const m = strip('management', true, true);
   ok('management, Apple look: the strip is as before', m.html.length > 500 && !m.hidden);
 }
