@@ -56,7 +56,6 @@ function navFor(role) {
   const n = navFor(role), want = role === 'director';
   ok(role + (want ? ': navbar and rail link it' : ': no link'), n.classic === want && n.rail === want, n);
 });
-ok('the director\'s home has a Pricing engine button', /<a href="director-pricing-engine\.html" class="dh-btn">[\s\S]{0,400}Pricing engine/.test(read('director-home.html')));
 
 console.log('\n4 · the page in use');
 (async () => {

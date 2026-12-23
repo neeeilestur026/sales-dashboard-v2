@@ -58,7 +58,7 @@ sec('1 · the menus of accounting, admin and management (review 4.5)');
      sect(r, 'Setup').some(x => x[0] === 'month-check.html') && sect(r, 'Setup').some(x => x[0] === 'order-recording.html') && !sect(r, 'Collect').some(x => x[0] === 'month-check.html')));
   ok('  each page is in a menu once', ['admin', 'accounting', 'management'].every(r => { const p = pagesOf(r); return p.length === new Set(p).size; }));
   ok('Books (the switched-off engine) is in no menu, either look', !/'books\.html'/.test(NAV) && !/href="books\.html"/.test(AUTH));
-  ok('  the director keeps its menu, less Books', C.__N.director.map(s => s[0]).join('|') === 'Home|Calendar|Clients for today|Pricing|Client Book|Client hub|Quotes|Payables|Reports|Team|Tools');
+  ok('  the director keeps its menu, less Books', C.__N.director.map(s => s[0]).join('|') === 'Home|Calendar|Clients for today|Payroll|Pricing|Client Book|Client hub|Quotes|Payables|Reports|Team|Tools');
   ok('order recording admits the three roles', ['admin', 'accounting', 'management'].every(r => guardAdmits('order-recording.html', r)));
 }
 

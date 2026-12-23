@@ -1119,6 +1119,10 @@ function renderNavbar(activePage) {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
         Home
       </a>
+      <a href="director-payroll.html" class="${activePage === 'director-payroll' ? 'active' : ''}">   <!-- A444 -->
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        Payroll
+      </a>
       <a href="product-finder.html" class="${activePage === 'product-finder' ? 'active' : ''}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         Product Finder
@@ -1602,7 +1606,8 @@ async function flowComputeActions(session) {
   const jobs = [];
 
   // Low stock — oversight roles (existing behaviour). Real stocks only; "low" = 0 < balance < 10.
-  if (isAdmin || isAcct || isMgmt || isDir) {
+  // A444 — not the director's: nobody waits on him for it (it is on Items).
+  if (isAdmin || isAcct || isMgmt) {
     jobs.push(fetchFlow('getInventory').then(r => {
       const stockOnly = (typeof flowStockItems === 'function') ? flowStockItems((r && r.data) || []) : ((r && r.data) || []);
       const low = stockOnly.filter(i => { const b = parseFloat(i.balance) || 0; return b > 0 && b < 10; });
@@ -1627,9 +1632,11 @@ async function flowComputeActions(session) {
   if (isDir || isMgmt) {
     const stage = isDir ? 'Pending Director' : 'Pending Management';
     jobs.push(fetchFlow('getWeeklyItineraries').then(r => {
-      const n = ((r && r.data) || []).filter(x => x.status === stage).length;
+      /* A444 — the director is asked only while the week is not over; a past week needs no decision */
+      const day = typeof flowToday === 'function' ? flowToday() : new Date().toISOString().slice(0, 10);
+      const n = ((r && r.data) || []).filter(x => x.status === stage && (!isDir || String(x.weekEnd || '').slice(0, 10) >= day)).length;
       if (n) add('report', 'warn', n + ' weekly itinerar' + (n === 1 ? 'y' : 'ies') + ' awaiting your approval',
-                 isDir ? 'director-home.html' : 'management-home.html');
+                 isDir ? 'director-home.html#inbox' : 'management-home.html');
     }).catch(() => {}));
   }
   /* A369 — client visits, the new itinerary: the director sees the visits waiting for them, a rep their own sent back.
@@ -1727,7 +1734,7 @@ async function flowComputeActions(session) {
         const value = rows.reduce((t, x) => t + (parseFloat(x.netPayable) || 0), 0);
         add('report', 'warn', rows.length + ' commission request(s) awaiting your approval'
             + (value ? ' (\u20b1' + Math.round(value).toLocaleString() + ')' : ''),
-            isDir ? 'director-home.html' : 'management-home.html');
+            isDir ? 'director-home.html#inbox' : 'management-home.html');
       }
     }).catch(() => {}));
   }
@@ -1839,7 +1846,7 @@ async function flowComputeActions(session) {
   if ((isAdmin || isDir) && typeof postFlow === 'function') jobs.push(postFlow('getWebRequests', { countOnly: true }).then(r => {
     if (!r || !r.success) return;
     const n = +r.count || 0;
-    if (n) add('report', 'warn', n + ' website request' + (n === 1 ? '' : 's') + ' to answer', 'website-requests.html');
+    if (n && isAdmin) add('report', 'warn', n + ' website request' + (n === 1 ? '' : 's') + ' to answer', 'website-requests.html');
     if (r.health && r.health.stale) add('urgent', 'urgent', 'Website requests are not reaching the portal — check the connection', 'website-requests.html');
   }).catch(() => {}));
   // Admin/Accounting procurement follow-ups: sales orders with no PO, POs not yet received.

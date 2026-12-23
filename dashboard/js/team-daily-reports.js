@@ -32,7 +32,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   _tdrWire();
   await tdrLoadRoster();
   await tdrLoadDay();
-  if (tdrSplit()) { const first = tdrFilter(TDR.groups, TDR.f).reduce((a, g) => a.concat(g.people), [])[0]; if (first) tdrOpen(first, false); }
+  const all = tdrFilter(TDR.groups, TDR.f).reduce((a, g) => a.concat(g.people), []);
+  const want = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '').get('person') : '';   // A444 — the director's home opens one person: ?person=sales|Name
+  const first = (want && all.filter(p => p.role + '|' + p.name === want)[0]) || (tdrSplit() ? all[0] : null);
+  if (first) tdrOpen(first, false);
   TDR.wasSplit = tdrSplit();
   tdrFit();
 });

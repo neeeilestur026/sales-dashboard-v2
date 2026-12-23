@@ -92,7 +92,6 @@
     admin: [['#queues', 'Queues', 'inbox'], ['#activity', 'Recent activity', 'trend'], ['#inventory', 'Inventory', 'box'], ['#profit', 'Revenue and net profit', 'chart']],
     'accounting-home': [['#profit', 'Revenue and net profit', 'chart']],   // A432: the modules, revenue and shipment blocks left the home
     'management-home': [['#pulse', 'Income statement', 'chart'], ['#teamDailyReports', 'New daily reports', 'clip'], ['#team', 'Daily reports', 'users'], ['#operations', 'Operations', 'box'], ['#hr', 'HR', 'users']],
-    'director-home': [['#clientBook', 'Client Book', 'book'], ['#pulse', 'Pulse', 'trend'], ['#team', 'Team', 'users'], ['#payroll', 'Payroll workspace', 'card']],
     'hr-home': [['#hrmods', 'HR modules', 'users'], ['#mkmods', 'Marketing modules', 'pen'], ['#teamDailyReports', 'New daily reports', 'clip'], ['#newsec-daily-reports', 'Daily reports', 'clip']],
     'marketing-home': [['#trackers', 'Trackers', 'clip'], ['#newsec-daily-reports', 'Daily reports', 'users']],
     'leadgen-home': [['#trackers', 'Trackers', 'clip'], ['#newsec-daily-reports', 'Daily reports', 'users']],

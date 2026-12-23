@@ -32,7 +32,7 @@ const PASSED = ['index.html', 'change-password.html', 'email-setup.html', 'leave
   'salary-notices.html',   // A440
   'clients-today.html',   // A438 (it took over follow-up-guide.html, a redirect stub now)
   'order-recording.html',   // A426
-  'director-home.html', 'director-expenses.html', 'director-sales-orders.html', 'director-emails.html',
+  'director-home.html', 'director-payroll.html', 'director-expenses.html', 'director-sales-orders.html', 'director-emails.html',
   'leadgen-home.html', 'leadgen-daily-report.html',
   // A290 — the sales family
   'dashboard.html', 'pending-items.html', 'performance.html', 'quotation-summary.html', 'weekly-itinerary.html', 'sales-emails.html', 'product-finder.html',

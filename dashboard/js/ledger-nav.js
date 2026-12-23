@@ -59,6 +59,7 @@ const LEDGER_NAV = {
     ['Home', 'home', 'director-home.html'],
     ['Calendar', 'cal', 'calendar.html'],   // A434 — the calendar: visits, online presentations and shutdowns
     ['Clients for today', 'clip', 'clients-today.html'],   // A438 — who each rep reaches out to today
+    ['Payroll', 'card', 'director-payroll.html'],   // A444 — payroll has its own page; it was the bottom of the home
     ['Pricing', 'tag', 'director-pricing-engine.html'],   // A340 — the standalone pricing engine
     ['Client Book', 'book', 'director-client-book.html'],   // A350 — the Client Book trial
     ['Client hub', 'users', 'client-hub.html'],   // A396 — every client's details and accreditation

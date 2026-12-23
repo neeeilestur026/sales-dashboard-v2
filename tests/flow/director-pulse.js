@@ -53,7 +53,7 @@ function boot(opts) {
   vm.createContext(ctx);
   require('./hxutil').load(ctx);   // A302: the page script delegates to api.js's helpers
   vm.runInContext(SRC, ctx);
-  return { ctx, els, charts, T: ctx.dhPulse.t, mount: () => ctx.dhPulse.mount(), tick: () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))) };
+  return { ctx, els, charts, T: ctx.dhPulse.t, mount: () => { ctx.dhPulse.mount(); ctx.dhPulse.show(); }, tick: () => new Promise(r => setImmediate(r)).then(() => new Promise(r => setImmediate(r))) };
 }
 
 const ROW = (period, status, share, gross, at) => ({ period, cutoffLabel: period.endsWith('A') ? '1st Cutoff' : '2nd Cutoff', status, submittedAt: at || period, totals: { grossPay: gross, employerShare: share, totalDeductions: 1000, netPay: gross - 1000, totalPayrollCost: gross + share } });
@@ -97,8 +97,6 @@ const ROW = (period, status, share, gross, at) => ({ period, cutoffLabel: period
     const d = T.deductions([{ status: 'Active', totalAmount: 6000, paid: 1500, remaining: 4500 }, { status: 'Settled', totalAmount: 1000, paid: 1000, remaining: 0 }, { status: 'Active', totalAmount: 2000, paid: 0 }]);
     eq('deductions ignores settled', d.count, 2); eq('  paid', d.paid, 1500); eq('  remaining (computed when absent)', d.remaining, 6500); eq('  pct', d.pct, 1500 / 8000);
   }
-  eq('teamBars normalises to the max', JSON.stringify(T.teamBars([50, 100, 0])), '[0.5,1,0]');
-  eq('  all zero → all zero', JSON.stringify(T.teamBars([0, 0])), '[0,0]');
   eq('money', T.money(1234.5), '₱1,234.50');
 }
 

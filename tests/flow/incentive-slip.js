@@ -35,7 +35,7 @@ const DH = fs.readFileSync(D + 'js/director-home.js', 'utf8');
 const PS = fs.readFileSync(D + 'js/payslip.js', 'utf8');
 const CARD = fs.readFileSync(D + 'js/my-payslip-card.js', 'utf8');
 const PAGE = fs.readFileSync(D + 'js/my-payslips.js', 'utf8');
-const DHTML = fs.readFileSync(D + 'director-home.html', 'utf8');
+const DHTML = fs.readFileSync(D + 'director-payroll.html', 'utf8');
 
 const el = () => ({ innerHTML: '', textContent: '', value: '', style: {}, dataset: {}, disabled: false,
   classList: { add() {}, remove() {}, contains: () => false },

@@ -287,7 +287,7 @@ sec('7 · what the director\'s tab says (js/thirteenth-month.js, pure)');
   const JS = fs.readFileSync(path.join(__dirname, '../../dashboard/js/thirteenth-month.js'), 'utf8');
   const DH = fs.readFileSync(path.join(__dirname, '../../dashboard/js/director-home.js'), 'utf8');
   const MG = fs.readFileSync(path.join(__dirname, '../../dashboard/js/management-home.js'), 'utf8');
-  const HTML = fs.readFileSync(path.join(__dirname, '../../dashboard/director-home.html'), 'utf8');
+  const HTML = fs.readFileSync(path.join(__dirname, '../../dashboard/director-payroll.html'), 'utf8');
   const CSS = fs.readFileSync(path.join(__dirname, '../../dashboard/css/director.css'), 'utf8');
   ok('the new view needs Code.gs 11, and the older backend keeps its own sum', /const AUTO_CODE = 11;/.test(JS) && /if \(code < AUTO_CODE\) \{ bar\(\); return _load13thFromPayroll\(\); \}/.test(JS));
   ok('the slips button shows only when the year is complete', /sum\.complete \? `<span class="m13-acts"><button type="button" class="btn-sm primary" data-m13make>/.test(JS));

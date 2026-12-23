@@ -86,9 +86,9 @@ console.log('\n4 · the buttons stay in view');
   ok('  narrower: a row is a card, its amount on the first line and its buttons last', /@media \(max-width: 1199px\) \{[\s\S]*?\.hx-l-table tr > td\.num \{ order: 1;[\s\S]*?\.hx-l-table tr > td\.hx-l-act \{ order: 3;/.test(apple));
   ok('  another role\'s lists are untouched', !/\[data-look="apple"\] \.hx-l-table [^{]*\{ position: sticky/.test(apple));
   ok('both commission tables use it', ['commission-payout-report', 'commission-rates'].every(f => /hx-stick-x"><table class="c[pr] hx-stick"/.test(read('js/' + f + '.js')) && /hx-l-act/.test(read('js/' + f + '.js'))));
-  ok('Employees: its buttons stick too', /<td class="ee-act">/.test(read('js/director-home.js')) && /#eeTable td\.ee-act[^{]*\{ position: sticky; right: 0;/.test(home));
-  ok('approvals become cards where the table does not fit', /#dirApprovals \{ container-type: inline-size; \}/.test(home) && /@container \(max-width: \d+px\)/.test(home));
-  ok('  each with who, how much and its buttons', ['da-who', 'da-amt', 'da-act'].every(k => new RegExp('td\\.' + k + ' \\{ grid-area:').test(home)));
+  ok('Employees: its buttons stick too', /<td class="ee-act">/.test(read('js/director-home.js')) && /#eeTable td\.ee-act[^{]*\{ position: sticky; right: 0;/.test(read('css/director-payroll.css')));
+  /* A444 — the approvals table became a list on the new home: tests/flow/director-day.js */
+  ok('  a payment there always shows its amount beside who, and its buttons under it on a phone', /\.dd-item[^{]*\{[^}]*(?:grid|flex)/.test(home) && /@media[^{]*760px/.test(home));
   ok('two tables side by side never push each other: minmax(0, …)', /\.dx-two \{[^}]*minmax\(0, 1fr\)/.test(pages) && !/\.(dx-two|dh-team) \{[^}]*(1fr 1fr|7fr 5fr)/.test(pages + home));
 }
 

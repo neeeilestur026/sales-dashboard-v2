@@ -1,17 +1,13 @@
-/* A285 — the director dashboard's CONTRACT: what the redesigned markup must keep, and what it must
- * never carry again.
+/* A285, A444 — the CONTRACT of the director's Payroll page: what the markup must keep, and what it must never carry again.
  *
- * Run:  node tests/flow/director-home-contract.js
+ * Run:  node tests/flow/director-payroll-contract.js
  *
- * The redesign rebuilt director-home.html from scratch. director-home.js and four shared scripts
- * reach into it by id — switchPayTab toggles fourteen of them with no null guard, loadPeriod reads
- * the month select's option TEXT, the submit buttons have their textContent overwritten — so the
- * cheapest way for a rebuild to break payroll is to rename or retype one element. Section 1 pins
- * every id with the tag it must have. Section 2 boots the real director-home.js against the real
- * HTML through the pageload harness and switches every tab. Section 3 pins the things the redesign
- * removed on purpose (inline styles, emoji, the old card classes) so they do not creep back, and
- * lints the motion layer's keyframes. Section 4 runs the page's own inline script under reduced
- * motion and checks the counter degrades to a synchronous write.
+ * Payroll was the bottom of the director's home until A444 gave it director-payroll.html. js/director-home.js (its name is
+ * from then) and four shared scripts reach into the page by id: switchPayTab toggles its panels with no null guard,
+ * loadPeriod reads the month select's option TEXT, the submit buttons have their textContent overwritten. So the cheapest
+ * way to break payroll is to rename or retype one element. Section 1 pins every id with the tag it must have. Section 2 boots
+ * the real script against the real page and switches every tab and both cutoffs. Section 3 pins what must not come back and
+ * lints the keyframes. Section 4 runs the page's own script under reduced motion.
  */
 const fs = require('fs');
 const path = require('path');
@@ -23,11 +19,10 @@ const eq = (l, got, want) => ok(l + ' = ' + JSON.stringify(want),
   (typeof got === 'number' && typeof want === 'number') ? Math.abs(got - want) < 0.005 : got === want, { got, want });
 const sec = (t) => console.log('\n== ' + t + ' ==');
 
-const HTML = fs.readFileSync(D + 'director-home.html', 'utf8');
-const CSS  = fs.readFileSync(D + 'css/director-home.css', 'utf8');
+const HTML = fs.readFileSync(D + 'director-payroll.html', 'utf8');
+const CSS  = fs.readFileSync(D + 'css/director-payroll.css', 'utf8');
 const CSS_SHARED = fs.readFileSync(D + 'css/director.css', 'utf8');   // A288 — the shared director system
 const JS   = fs.readFileSync(D + 'js/director-home.js', 'utf8');
-const DA   = fs.readFileSync(D + 'js/director-approvals.js', 'utf8');
 const PULSE = fs.readFileSync(D + 'js/director-pulse.js', 'utf8');
 
 /** The tag an id sits on, or null when the id is absent. */
@@ -35,12 +30,12 @@ const tagOf = (id) => { const m = HTML.match(new RegExp('<(\\w+)[^>]*\\sid="' + 
 
 /* ── 1 · every id the JS reaches for, with the tag it expects ────────────────────────────────── */
 sec('1 · the id contract');
-ok('head links styles.css, flow.css, then director-home.css — in that order',
-   /styles\.css[\s\S]*flow\.css[\s\S]*director-home\.css/.test(HTML));
+ok('head links styles.css, flow.css, then director-payroll.css — in that order',
+   /styles\.css[\s\S]*flow\.css[\s\S]*director-payroll\.css/.test(HTML));
 ok('  and no shared skin', !/bento-skin|flow-screen/.test(HTML));
 ok('the page carries NO <style> block', !/<style[\s>]/i.test(HTML));
 ok('  and the new CSS imports no font (styles.css already does)', !/fonts\.googleapis/.test(CSS) && !/fonts\.googleapis/.test(CSS_SHARED));
-ok('<body class="dh"> — the scope every rule hangs off', /<body class="dh">/.test(HTML));
+ok('<body class="dh dh-pay"> — the scope every rule hangs off', /<body class="dh dh-pay">/.test(HTML));
 
 const TAGS = {
   select: ['payMonth', 'thirteenthYear', 'eeStatus', 'eePayType', 'eeUsername', 'incCategory'],
@@ -48,25 +43,26 @@ const TAGS = {
            'eeOtherIncome', 'eeHdmf', 'eeSss', 'eePhilhealth', 'eeDateHired', 'eeFixedAmount', 'eeCutoffThis', 'eeCutoffNext', 'eeReason', 'incAmount', 'incReason'],
   tbody:  ['eeBody', 'thirteenthBody'],
   tfoot:  ['thirteenthFoot'],
-  button: ['dirApprRefresh', 'incSaveBtn', 'submitApprovalABtn', 'submitApprovalBBtn'],
+  button: ['incSaveBtn', 'submitApprovalABtn', 'submitApprovalBBtn', 'cutA', 'cutB'],
   div:    ['sdBody', 'sdModal', 'hoursAGrid', 'hoursBGrid', 'payAGrid', 'payBGrid', 'rhBody', 'ihBody', 'eeFixedRow',
-           'eeDailyRow', 'eePayChange', 'flowActionCenter', 'dirApprovals', 'qtwPanel', 'iwpPanel'],
-  section: ['myDeductionCard', 'flowApprovalStrip', 'inbox', 'spot'],
+           'eeDailyRow', 'eePayChange'],
+  section: ['spot', 'payroll'],
   h3:     ['hoursATitle', 'hoursBTitle', 'eeModalTitle', 'rhTitle', 'ihTitle', 'incAddTitle'],
 };
 Object.keys(TAGS).forEach(tag => TAGS[tag].forEach(id => eq('#' + id, tagOf(id), tag)));
-['navbar', 'greeting', 'hbDay', 'hbMon', 'periodLabel', 'inboxCount', 'spotTotal', 'spotGross', 'spotDed', 'spotTag',
+['navbar', 'periodLabel', 'cutState', 'cutADates', 'cutBDates', 'spotTotal', 'spotGross', 'spotDed', 'spotTag',
  'kpiActive', 'kpiNet', 'kpiShare', 'kpi13', 'eePayChangeMsg', 'incAddPeriod', 'incAddMsg', 'rateChangesBox', 'salaryNoticesBox', 'eeCutoffHelp', 'incentivesBox',
  'saveHoursAMsg', 'saveHoursBMsg', 'savePayAMsg', 'savePayBMsg'].forEach(id => ok('#' + id + ' exists', !!tagOf(id)));
 
-sec('1b · the seven tabs and their panels');
-const KEYS = { ee: 'EE', hoursA: 'HoursA', payA: 'PayA', hoursB: 'HoursB', payB: 'PayB', thirteenth: 'Thirteenth', deductions: 'Deductions' };
+sec('1b · the seven tabs, their panels and the one cutoff switch (A444: Hours and Pay are one tab each)');
+const KEYS = { ee: 'EE', hours: 'Hours', pay: 'Pay', thirteenth: 'Thirteenth', deductions: 'Deductions', changes: 'Changes', trends: 'Trends' };
 Object.keys(KEYS).forEach(k => {
   const tab = HTML.match(new RegExp('<button[^>]*id="tab' + KEYS[k] + '"[^>]*>')) || HTML.match(new RegExp('<button[^>]*onclick="switchPayTab\\(\'' + k + '\'\\)"[^>]*id="tab' + KEYS[k] + '"'));
   ok('#tab' + KEYS[k] + ' calls switchPayTab(\'' + k + '\')', !!tab && tab[0].indexOf("switchPayTab('" + k + "')") !== -1, tab && tab[0]);
-  const panel = HTML.match(new RegExp('<section[^>]*id="panel' + KEYS[k] + '"[^>]*>'));
-  ok('#panel' + KEYS[k] + ' is a .dh-panel', !!panel && /\bdh-panel\b/.test(panel[0]), panel && panel[0]);
 });
+['EE', 'HoursA', 'PayA', 'HoursB', 'PayB', 'Thirteenth', 'Deductions', 'Changes', 'Trends'].forEach(k => { const panel = HTML.match(new RegExp('<section[^>]*id="panel' + k + '"[^>]*>')); ok('#panel' + k + ' is a .dh-panel', !!panel && /\bdh-panel\b/.test(panel[0]), panel && panel[0]); });
+ok('the switch: two buttons, each its cutoff, and they say which is on', ['A', 'B'].every(c => { const b = (HTML.match(new RegExp('<button[^>]*id="cut' + c + '"[^>]*>')) || [''])[0]; return /aria-pressed="/.test(b) && b.indexOf("switchPayCutoff('" + c + "')") > 0; }), HTML.match(/<button[^>]*id="cut[AB]"[^>]*>/g));
+eq('  and the page has seven tabs, no more', (HTML.match(/class="dh-tab[ "]/g) || []).length, 7);
 ok('#panelEE is the one born active', /<section[^>]*\bactive\b[^>]*id="panelEE"|<section[^>]*id="panelEE"[^>]*\bactive\b/.test(HTML));
 ok('  and it is the only one', (HTML.match(/<section[^>]*id="panel\w+"[^>]*\bactive\b/g) || []).length + (HTML.match(/<section[^>]*\bactive\b[^>]*id="panel\w+"/g) || []).length === 1);
 ok('#payMonth has all twelve months (loadPeriod reads the option text)', (HTML.match(/<option value="\d\d">/g) || []).length === 12);
@@ -85,48 +81,25 @@ ok('Export PDF still calls exportCutoff for both cutoffs (payroll-export-pdf.js 
    (HTML.match(/onclick="exportCutoff\('[AB]'\)"/g) || []).length >= 2);
 ok('A301: html2pdf is loaded on demand by the shared renderer (js/payslip.js, A313), never eagerly by the page', !/html2pdf\.bundle\.min\.js/.test(HTML) && /const HX_HTML2PDF_CDN = 'https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/html2pdf\.js/.test(fs.readFileSync(D + 'js/payslip.js', 'utf8')) && /_HTML2PDF_CDN = \(typeof HX_HTML2PDF_CDN/.test(JS));
 ok('the scripts load in the same order as before',
-   /js\/api\.js[\s\S]*salary-deduction-card\.js[\s\S]*js\/auth\.js[\s\S]*flow-api\.js[\s\S]*flow-docs\.js[\s\S]*quotation-worklist\.js[\s\S]*quotation-team-worklist\.js[\s\S]*director-home\.js[\s\S]*itinerary-week\.js[\s\S]*itinerary-week-panel\.js[\s\S]*director-approvals\.js/.test(HTML));
+   /js\/api\.js[\s\S]*js\/payslip\.js[\s\S]*js\/auth\.js[\s\S]*flow-api\.js[\s\S]*flow-docs\.js[\s\S]*director-home\.js/.test(HTML));
 
 /* ── 1d · A288 — the command centre ─────────────────────────────────────────────────────────── */
-sec('1d · the command centre (A288)');
-ok('director.css sits between flow.css and director-home.css', /flow\.css[\s\S]*css\/director\.css[\s\S]*director-home\.css/.test(HTML));
+sec('1d · the page around it');
+ok('director.css sits between flow.css and director-payroll.css', /flow\.css[\s\S]*css\/director\.css[\s\S]*director-payroll\.css/.test(HTML));
 ok('the theme script is the FIRST child of <body> (no flash, and it is a src script, not a second inline one)',
-   /<body class="dh">\s*<script src="js\/theme\.js"><\/script>/.test(HTML));
-ok('director-pulse.js loads after director-approvals.js', /director-approvals\.js[\s\S]*director-pulse\.js/.test(HTML));
-eq('the exact script list (A305: the page script last, where its inline block was)', (HTML.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','),
-   'theme.js,api.js,salary-deduction-card.js,payslip.js,auth.js,ledger-nav.js,flow-api.js,flow-docs.js,quotation-worklist.js,quotation-team-worklist.js,dtr-model.js,salary-notice.js,director-home.js,itinerary-week.js,itinerary-week-panel.js,director-approvals.js,director-pulse.js,client-book-model.js,client-book-card.js,clients-today-model.js,clients-today-card.js,director-home-inline.js');
-/* A347/A348 — the Sales Daily Report and A351 — the accounting, lead gen and admin reports were private trials first in the
-   column. A392 (Neil, 3 Nov 2026) took all four off the dashboard: the director reads everyone's on team-daily-reports.html
-   (A366), each person keeps their own on my-daily-report.html (A363). The column now opens with the Client Book card. */
-const C_ = '\\s*(?:<!--(?:(?!-->)[\\s\\S])*-->\\s*)?';
-ok('A392: the column opens with the Client Book card, then (A438) the clients for today card, hidden until filled, then the inbox', new RegExp('<div class="dh-col">\\s*<header class="dh-mast">(?:(?!<section)[\\s\\S])*?<\\/header>' + C_ +
-   '<section class="dh-glass dh-cbc" id="clientBook">[\\s\\S]*?<\\/section>' + C_ + '<section class="dh-glass" id="clientsToday" style="display:none;"><\\/section>' + C_ + '<section class="dh-glass dh-inbox" id="inbox"').test(HTML));
-ok('  no daily report is left on the page (sections, rail links, mounts or engines)', !/id="(?:acctReport|lgReport|adminReport|proof|srHead|srBody)"|data-tr=|href="#(?:acctReport|lgReport|adminReport|proof)"/.test(HTML) &&
-   !/(?:sales|team)-report(?:-model)?\.js/.test(HTML) && !/teamReport\(|salesReport\(|'acctReport'|'proof'/.test(fs.readFileSync(D + 'js/director-home-inline.js', 'utf8')));
-ok('  the rail starts at Needs you, and the page script watches what is left', /<nav class="dh-rail-nav"[^>]*>\s*<a href="#inbox">Needs you/.test(HTML) &&
-   /\['inbox', 'pulse', 'team', 'payroll'\]/.test(fs.readFileSync(D + 'js/director-home-inline.js', 'utf8')));
-ok('  the director still reaches every report: Team, New daily reports (both menus)', /team-daily-reports\.html', 'New daily reports'/.test(fs.readFileSync(D + 'js/ledger-nav.js', 'utf8')) &&
-   /href="team-daily-reports\.html"[^>]*>New Daily Reports<\/a>/.test(fs.readFileSync(D + 'js/auth.js', 'utf8')));
-ok('  it opens the Client Book page and is filled by client-book-card.js', /id="clientBook">[\s\S]{0,300}<a href="director-client-book\.html" class="dh-btn">Open the Client Book<\/a>/.test(HTML) && tagOf('cbcBody') === 'div' &&
-   /if \(typeof clientBookCard === 'function'\) clientBookCard\('cbcBody'\);/.test(fs.readFileSync(D + 'js/director-home-inline.js', 'utf8')));
-ok('A350: the card reads only getClientBook and writes nothing', (() => { const c = fs.readFileSync(D + 'js/client-book-card.js', 'utf8'); return (c.match(/(?:postFlow|fetchFlow)\('(\w+)'/g) || []).join() === "postFlow('getClientBook'"; })());
-const TAGS2 = { button: ['themeToggle'], canvas: ['pulseCost'], aside: ['rail'], section: ['pulse', 'team', 'payroll'],
-                div: ['pulseAccrual', 'pulseHeads', 'pulseDed', 'pulseCostBox', 'pulseCostFallback', 'spotTotal'], dd: ['kpiNet', 'kpiShare', 'kpi13', 'kpiActive', 'spotGross', 'spotDed'] };
+   /<body class="dh dh-pay">\s*<script src="js\/theme\.js"><\/script>/.test(HTML));
+eq('the exact script list', (HTML.match(/<script src="js\/([^"]+)"/g) || []).map(s => s.match(/js\/([^"]+)/)[1]).join(','),
+   'theme.js,api.js,payslip.js,auth.js,ledger-nav.js,flow-api.js,flow-docs.js,dtr-model.js,salary-notice.js,director-home.js,director-pulse.js,director-payroll-page.js');
+const TAGS2 = { canvas: ['pulseCost'],
+                div: ['pulse', 'pulseAccrual', 'pulseHeads', 'pulseDed', 'pulseCostBox', 'pulseCostFallback', 'spotTotal'], dd: ['kpiNet', 'kpiShare', 'kpi13', 'kpiActive', 'spotGross', 'spotDed'] };
 Object.keys(TAGS2).forEach(tag => TAGS2[tag].forEach(id => eq('#' + id, tagOf(id), tag)));
-{
-  const jumps = (HTML.match(/class="dh-jump" data-tab="(\w+)"/g) || []).map(s => s.match(/data-tab="(\w+)"/)[1]);
-  eq('seven rail jumps, one per payroll tab', jumps.sort().join(','), Object.keys(KEYS).sort().join(','));
-  ok('  and they are not tabs (no id="tab…", no .dh-tab) — the indicator counts those', !/dh-jump"[^>]*id="tab/.test(HTML) && (HTML.match(/class="dh-tab[ "]/g) || []).length === 7);
-}
 ok('the theme is runtime-only: no data-theme in the markup', !/data-theme=/.test(HTML));
 ok('the entrance reveal is gone (one load moment instead)', !/dh-reveal/.test(HTML));
 ok('no arrows, middle dots or eyebrows in the markup', !/→|·|class="eyebrow"/.test(HTML));
-ok('the rail composition bar and facts exist', /class="dh-comp"/.test(HTML) && /class="dh-facts"/.test(HTML));
+ok('the composition bar and the figures exist', /class="dh-comp"/.test(HTML) && /class="dp-facts"/.test(HTML));
 ok('director-home.js dispatches dh:kpis, guarded', /typeof CustomEvent === 'function'/.test(JS) && /new CustomEvent\('dh:kpis'/.test(JS));
 ok('  total payroll cost is gross + share, as the approval document defines it', /set\('spotTotal', peso\(gross \+ share\)\)/.test(JS));
 ok('  the employer share prefill is typeof-guarded and outside the pinned Promise.all', /typeof apiGetPayrollApprovals !== 'function'/.test(JS) && !/Promise\.all\(\[[^\]]*apiGetPayrollApprovals/.test(JS));
-ok('director-approvals.js: an age cell, classed cells, no tick, no inline style in the rows',
-   /class="da-age"/.test(DA) && !/✓/.test(DA) && !/style="/.test(DA.slice(0, DA.indexOf('function daViewItinerary'))));
 ok('director-pulse.js carries no hex colour (tokens come from the stylesheet at draw time)', !/#[0-9a-fA-F]{6}\b/.test(PULSE));
 ok('director.css: a dark token set, a no-blur fallback, a print block',
    /body\.dh\[data-theme="dark"\] \{/.test(CSS_SHARED) && /@supports not \(\(backdrop-filter/.test(CSS_SHARED) && /@media print/.test(CSS_SHARED));
@@ -141,7 +114,7 @@ ok('no hover-lift anywhere in either sheet', !/:hover[^{]*\{[^}]*translateY\(-/.
 /* ── 2 · boot the real page script against the real markup ──────────────────────────────────── */
 sec('2 · director-home.js boots on the new markup and every tab switches');
 (async () => {
-  const p = page(['js/director-home.js'], 'director-home.html', { role: 'director', name: 'Test Director', username: 'td' });
+  const p = page(['js/director-home.js'], 'director-payroll.html', { role: 'director', name: 'Test Director', username: 'td' });
   // Every backend name the page calls, stubbed to an empty success. Read from the source so a new
   // call site cannot boot against a missing stub and fail for the wrong reason.
   const apis = Array.from(new Set(JS.match(/\bapi[A-Z]\w+/g)));
@@ -154,6 +127,19 @@ sec('2 · director-home.js boots on the new markup and every tab switches');
   ok('the page booted', booted);
   const threw = (fn) => { try { fn(); return null; } catch (e) { return String(e); } };
   Object.keys(KEYS).forEach(k => { const err = threw(() => p.run(`switchPayTab('${k}')`)); ok("switchPayTab('" + k + "')", err === null, err); });
+  /* A444 — one tab, one cutoff: exactly one panel is up, and the old names still open their own cutoff's grid */
+  {
+    const up = {}; Object.keys(p.els).filter(id => /^panel/.test(id)).forEach(id => { p.els[id].classList = { add: c => { if (c === 'active') up[id] = 1; }, remove: c => { if (c === 'active') delete up[id]; }, toggle() {}, contains: () => !!up[id] }; });
+    const shown = () => Object.keys(up).sort().join();
+    p.run("_currentYear = 2026; _currentMonth = '09'; switchPayTab('hours'); switchPayCutoff('A')"); eq('Hours on the 1st cutoff', shown(), 'panelHoursA');
+    p.run("switchPayCutoff('B')"); eq('  the switch turns the same tab to the 2nd', shown(), 'panelHoursB');
+    p.run("switchPayTab('pay')"); eq('  Pay keeps the cutoff', shown(), 'panelPayB');
+    p.run("switchPayTab('payA')"); eq('  payA still opens the 1st cutoff\'s pay', shown() + ' ' + p.run('_payCutNow()'), 'panelPayA A');
+    p.run("switchPayTab('changes')"); eq('  Changes has no cutoff', shown(), 'panelChanges');
+    p.run("_payCut = null; _cutoffStateA = 'open'"); eq('  not chosen yet: the 1st cutoff while it is not approved', p.run('_payCutGuess()'), 'A');
+    p.run("_cutoffStateA = 'approved'; _openCutoff = () => '2026-09-B'"); eq('  then the 2nd', p.run('_payCutGuess()'), 'B');
+    p.run("switchPayTab('ee')");
+  }
   ok('_updateKpis exists', p.run('typeof _updateKpis') === 'function');
   ok('  and dhSetNumber does NOT (it lives in the page, not the script — the script must degrade)', p.run('typeof dhSetNumber') === 'undefined');
 
@@ -177,9 +163,10 @@ sec('2 · director-home.js boots on the new markup and every tab switches');
   eq('  a period with no submission takes the newest overall', p.els.employerShareB.value, '1234.50');
 
   // A288 — the Pulse band on the same markup, with no Chart.js: the CSS fallback renders
-  const p2 = page(['js/director-home.js', 'js/director-pulse.js'], 'director-home.html', { role: 'director', name: 'Test Director', username: 'td' });
+  const p2 = page(['js/director-home.js', 'js/director-pulse.js'], 'director-payroll.html', { role: 'director', name: 'Test Director', username: 'td' });
   p2.run(apis.map(a => `${a} = async () => ({ success: true, data: [] });`).join('') + `fetchFromAPI = async () => ({ success: true, data: [] }); loadLib = async () => {}; setInterval = () => 0;`);
-  const errP = threw(() => p2.run('dhPulse.mount()'));
+  p2.run('setTimeout = f => { f(); return 1; };');   // the bars wait for their own tab, and for the page's own reads to be sent first
+  const errP = threw(() => p2.run('dhPulse.mount(); dhPulse.show()'));
   ok('dhPulse.mount() runs on the stub DOM', errP === null, errP);
   await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
   ok('  with no ledger and no period it shows the empty copy in the fallback box', /submitted/.test(p2.els.pulseCostFallback.innerHTML), p2.els.pulseCostFallback.innerHTML);
@@ -187,13 +174,13 @@ sec('2 · director-home.js boots on the new markup and every tab switches');
 
   /* ── 4 · the page's own inline script, under reduced motion ────────────────────────────────── */
   sec('4 · the inline script degrades: reduced motion means a synchronous write');
-  const inline = fs.readFileSync(D + 'js/director-home-inline.js', 'utf8');   // A305: the page's script moved out verbatim
-  ok('A305: no inline <script> left; the page script is js/director-home-inline.js, loaded where the block was', (HTML.match(/<script>/g) || []).length === 0 && /<script src="js\/director-home-inline\.js"><\/script>/.test(HTML) && inline.length > 1000);
+  const inline = fs.readFileSync(D + 'js/director-payroll-page.js', 'utf8');   // A305: the page's script moved out verbatim
+  ok('A305: no inline <script> left; the page script is js/director-payroll-page.js, loaded where the block was', (HTML.match(/<script>/g) || []).length === 0 && /<script src="js\/director-payroll-page\.js"><\/script>/.test(HTML) && inline.length > 1000);
   p.run(`matchMedia = () => ({ matches: true }); document.body.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
          var __ev = []; var __oldAdd = document.addEventListener; document.addEventListener = function (e, f) { __ev.push(e); return __oldAdd(e, f); };`);
   const err4 = threw(() => p.run(inline));
   ok('it runs in the stub DOM without throwing', err4 === null, err4);
-  ok('  and it listens for dh:kpis (the rail composition bar)', p.run("__ev.indexOf('dh:kpis') !== -1"), p.run('__ev'));
+  ok('  and it listens for dh:kpis (the composition bar)', p.run("__ev.indexOf('dh:kpis') !== -1"), p.run('__ev'));
   ok('  the theme toggle is wired by the shared theme script, not here', !/themeToggle/.test(inline) && /getElementById\('themeToggle'\)/.test(fs.readFileSync(D + 'js/theme.js', 'utf8')));
   ok('dhSetNumber is now defined', p.run('typeof dhSetNumber') === 'function');
   p.run(`dhSetNumber(document.getElementById('kpiNet'), '₱1,234.00')`);
@@ -219,7 +206,7 @@ sec('3b · the stylesheet');
 ok('.dh-panel hides and .dh-panel.active shows', /\.dh-panel\s*\{\s*display:\s*none/.test(CSS) && /\.dh-panel\.active\s*\{\s*display:\s*block/.test(CSS));
 ok('prefers-reduced-motion block present', /@media\s*\(prefers-reduced-motion:\s*reduce\)/.test(CSS));
 ok('#flowDocsModal sits above the deduction modal', /#flowDocsModal\s*\{\s*z-index:\s*1200/.test(CSS));
-[['director-home.css', CSS], ['director.css', CSS_SHARED]].forEach(([name, sheet]) => {
+[['director-payroll.css', CSS], ['director.css', CSS_SHARED]].forEach(([name, sheet]) => {
   const noComments = sheet.replace(/\/\*[\s\S]*?\*\//g, '');
   const bad = [];
   const re = /(?:^|[{}])\s*([^{}@]+?)\s*\{/g; let m;
@@ -232,12 +219,12 @@ ok('#flowDocsModal sits above the deduction modal', /#flowDocsModal\s*\{\s*z-ind
   ok(name + ': every selector starts with body.dh (' + (bad.length ? bad.length + ' do not' : 'all of them') + ')', bad.length === 0, bad.slice(0, 8));
 });
 {
-  const names = ['dhIn', 'dhPanelIn', 'dhPop', 'dhGlow', 'dhDrift', 'dhSheen', 'dhFill', 'dhShimmer', 'dhFade'];
+  const names = ['dhPanelIn', 'dhShimmer'];
   names.forEach(n => ok('@keyframes ' + n, new RegExp('@keyframes\\s+' + n + '\\s*\\{').test(CSS)));
   const blocks = CSS.match(/@keyframes\s+\w+\s*\{[\s\S]*?\}\s*\}/g) || [];
   const layout = blocks.filter(b => /\b(width|height|top|left|margin|padding)\s*:/.test(b)).map(b => b.match(/@keyframes\s+(\w+)/)[1]);
   ok('no keyframe animates a layout property (transform/opacity only)', layout.length === 0, layout);
 }
-ok('the page script checks prefers-reduced-motion', /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/.test(fs.readFileSync(D + 'js/director-home-inline.js', 'utf8')));
+ok('the page script checks prefers-reduced-motion', /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/.test(fs.readFileSync(D + 'js/director-payroll-page.js', 'utf8')));
 ok('  and director-home.js calls dhSetNumber when it exists', /typeof dhSetNumber === 'function'/.test(JS));
 ok('director-home.js no longer paints teal', !/#0f766e/.test(JS.replace(/_PAYSLIP_CSS[\s\S]*?`;/, '')));

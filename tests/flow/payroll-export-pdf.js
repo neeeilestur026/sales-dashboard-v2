@@ -108,7 +108,7 @@ ok('  nor that 296px sits well inside the container', !/\(296px, well inside/.te
 ok('  and the real width is stated where it matters', /HX_PS_BODY_PX = 400/.test(PS));
 
 console.log('\n7 · the button still points at it');
-const HTML = fs.readFileSync(path.join(__dirname, '../../dashboard/director-home.html'), 'utf8');
+const HTML = fs.readFileSync(path.join(__dirname, '../../dashboard/director-payroll.html'), 'utf8');
 ok('Export PDF calls exportCutoff for both cutoffs',
    (HTML.match(/onclick="exportCutoff\('[AB]'\)"/g) || []).length >= 2);
 ok('A301: html2pdf is fetched on demand by _renderPayslipPdf, not by a page tag', !/html2pdf\.bundle\.min\.js/.test(HTML) && /_HTML2PDF_CDN/.test(fs.readFileSync(path.join(__dirname, '../../dashboard/js/director-home.js'), 'utf8')));

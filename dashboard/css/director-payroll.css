@@ -1,0 +1,197 @@
+/* director-payroll.css — A444 · the director's Payroll page (director-payroll.html).
+ *
+ * Linked after css/director.css (the shared system: tokens, both themes, buttons, fields, tables, modals). Payroll was the
+ * bottom of the director's home, so most of this file is what css/director-home.css held for it, moved as it was; new are
+ * the figures strip, the cutoff switch and the tab strip. Every rule hangs off body.dh.
+ *
+ * Motion: only what a person does moves anything: the mark under the tabs, the panel that opens, the numbers. Every keyframe
+ * animates transform, opacity or a shimmer, and all of it is off under prefers-reduced-motion. */
+
+@property --dh-p { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+/* ── 1 · the cutoff on the page: the switch, then its figures ────────────────────────────────── */
+body.dh .dp-strip { display: grid; gap: 18px; }
+body.dh .dp-top { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+body.dh .dp-cuts { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 12px; background: var(--dh-inset); min-width: min(100%, 320px); }
+body.dh .dp-cut { display: grid; gap: 2px; min-height: 44px; padding: 7px 16px; border: 0; border-radius: 10px; background: transparent; color: var(--dh-ink-2); font: 600 13.5px/1.2 var(--dh-text); cursor: pointer; transition: background .18s var(--dh-ease), color .18s var(--dh-ease), transform .1s ease-out; }
+body.dh .dp-cut small { font: 400 12px/1.3 var(--dh-text); color: var(--dh-ink-3); font-variant-numeric: tabular-nums; }
+body.dh .dp-cut:hover { color: var(--dh-ink); }
+body.dh .dp-cut:active { transform: scale(.98); }
+body.dh .dp-cut[aria-pressed="true"] { background: var(--l-p-field, var(--dh-glass-solid)); color: var(--dh-ink); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.06); }
+body.dh[data-theme="dark"] .dp-cut[aria-pressed="true"] { background: var(--dh-hair); }
+body.dh .dp-now { display: flex; align-items: center; gap: 10px; margin: 0; font: 400 13.5px/1.4 var(--dh-text); color: var(--dh-ink-2); }
+body.dh .dp-now b { color: var(--dh-ink); font-weight: 600; }
+body.dh #cutState:empty { display: none; }
+body.dh #cutState { padding: 3px 10px; border-radius: var(--dh-r-pill); background: var(--dh-inset); color: var(--dh-ink-2); font: 600 12px/1.4 var(--dh-text); }
+body.dh #cutState.ok { background: var(--dh-green-soft); color: var(--dh-green); }
+body.dh #cutState.wait { background: var(--dh-amber-soft); color: var(--dh-amber); }
+body.dh .dp-figs { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); gap: 20px 36px; align-items: end; }
+body.dh .dp-total .l { display: block; font: 500 13px/1.3 var(--dh-text); color: var(--dh-ink-2); }
+body.dh .dp-total .l #spotTag { text-transform: lowercase; }
+body.dh .dp-total .v { margin: 4px 0 0; font: 650 32px/1.1 var(--dh-display); letter-spacing: -.026em; color: var(--dh-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.dh .dp-total .sub { font: 400 12px/1.4 var(--dh-text); color: var(--dh-ink-3); }
+body.dh .dp-total .dh-comp { margin: 12px 0 8px; background: var(--dh-hair-2); }
+body.dh .dp-total .dh-comp > i.net { background: var(--dh-navy); }
+body.dh .dp-total .dh-comp > i.ded { background: var(--dh-cyan); }
+body.dh .dp-total .dh-comp > i.share { background: var(--dh-ink-3); }
+body.dh .dp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px; margin: 0; }
+body.dh .dp-facts > div { min-width: 0; padding-top: 10px; border-top: 1px solid var(--dh-hair-2); }
+body.dh .dp-facts dt { margin: 0; font: 400 12.5px/1.35 var(--dh-text); color: var(--dh-ink-2); }
+body.dh .dp-facts dd { margin: 3px 0 0; font: 600 17px/1.25 var(--dh-display); letter-spacing: -.012em; color: var(--dh-ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* ── 2 · the tabs: a quiet track, the open one lifted, its mark slides ───────────────────────── */
+body.dh .dh-work .dh-toolbar { margin-bottom: 18px; }
+body.dh .dh-seg { position: relative; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 12px; background: var(--dh-inset); width: fit-content; max-width: 100%; box-sizing: border-box; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+body.dh .dh-seg::-webkit-scrollbar { display: none; }
+body.dh .dh-seg-ind { position: absolute; top: 3px; left: 0; height: calc(100% - 6px); width: 0; border-radius: 10px; background: var(--l-p-field, var(--dh-glass-solid)); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.06); pointer-events: none; opacity: 0; transition: transform .28s var(--dh-ease), width .28s var(--dh-ease), opacity .2s; }
+body.dh[data-theme="dark"] .dh-seg-ind { background: var(--dh-hair); }
+body.dh .dh-seg.has-ind .dh-seg-ind { opacity: 1; }
+body.dh .dh-tab { position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: transparent; font: 500 13.5px/1.2 var(--dh-text); color: var(--dh-ink-2); cursor: pointer; white-space: nowrap; transition: color .18s var(--dh-ease); }
+body.dh .dh-tab svg { width: 15px; height: 15px; }
+body.dh .dh-tab:hover { color: var(--dh-ink); }
+body.dh .dh-tab.active { color: var(--dh-ink); font-weight: 600; }
+body.dh .dh-seg:not(.has-ind) .dh-tab.active { background: var(--l-p-field, var(--dh-glass-solid)); }
+body.dh[data-theme="dark"] .dh-seg:not(.has-ind) .dh-tab.active { background: var(--dh-hair); }
+
+/* ── 3 · the panels, as they were on the home ────────────────────────────────────────────────── */
+body.dh .dh-period { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+body.dh .dh-period label, body.dh .dh-inline-label { font: 600 11.5px/1.3 var(--dh-text); color: var(--dh-ink-2); }
+body.dh #payYear { width: 84px; }
+body.dh .dh-panel { display: none; }
+body.dh .dh-panel.active { display: block; animation: dhPanelIn .26s var(--dh-ease); }
+body.dh .dh-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+body.dh .dh-panel-head h3 { margin: 0; font: 700 14px/1.3 var(--dh-text); color: var(--dh-ink); }
+body.dh .dh-panel-head .dh-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+body.dh .dh-sub { font: 700 12.5px/1.3 var(--dh-text); color: var(--dh-ink-2); margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+body.dh .dh-sub::after { content: ""; flex: 1; height: 1px; background: var(--dh-hair-2); }
+body.dh .dh-table-wrap, body.dh #hoursAGrid, body.dh #hoursBGrid, body.dh #payAGrid, body.dh #payBGrid, body.dh #sdBody, body.dh #rateChangesBox, body.dh #salaryNoticesBox, body.dh #incentivesBox {
+  overflow-x: auto; border: 1px solid var(--dh-hair-2); border-radius: var(--dh-r-md); background: var(--dh-glass-solid);
+}
+body.dh .dh-num-in { width: 78px; text-align: right; }
+body.dh .dh-hrs { width: 100%; text-align: center; min-width: 46px; box-sizing: border-box; }
+body.dh td.dh-hrs-cell { padding: 4px 3px; }
+/* A422 — hours from a filed daily time record, and a day the director has typed over */
+body.dh .dh-dtr-tag { display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 999px; font: 700 10px/1.2 var(--hx-text); letter-spacing: .04em; color: var(--hx-ok); background: var(--hx-ok-soft); vertical-align: middle; }
+body.dh td.dh-dtr-diff { position: relative; }
+body.dh td.dh-dtr-diff::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--hx-warn); }
+body.dh .dh-sd-link { font-weight: 700; text-decoration: none; color: var(--dh-navy-text); }
+body.dh .dh-sd-link.prov { font-style: italic; opacity: .75; }
+/* the hours grid: day headers and the quick-fill strip */
+body.dh .dh-quickfill { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--dh-hair-2); background: var(--dh-inset); font: 400 12px/1.5 var(--dh-text); color: var(--dh-ink-3); }
+body.dh .dh-quickfill .lbl { font-weight: 700; color: var(--dh-ink-2); }
+body.dh .dh-quickfill .help { flex-basis: 100%; }
+body.dh .dh-leg.reg { color: var(--dh-red); font-weight: 700; }
+body.dh .dh-leg.spe { color: var(--dh-cyan-ink); font-weight: 700; }
+body.dh th.dh-day { text-align: center; min-width: 52px; cursor: pointer; user-select: none; transition: background .15s; }
+body.dh th.dh-day:hover { background: var(--dh-navy-soft); color: var(--dh-navy-text); }
+body.dh th.dh-day.hol-reg { background: var(--dh-red-soft); color: var(--dh-red); }
+body.dh th.dh-day.hol-spe { background: var(--dh-cyan-soft); color: var(--dh-cyan-ink); }
+body.dh th.dh-day.sun { color: var(--dh-ink-3); }
+body.dh .dh-day-tag { font: 700 9px/1.2 var(--dh-text); letter-spacing: .04em; margin-top: 2px; }
+body.dh td.dh-sun { background: var(--dh-inset) !important; text-align: center; color: var(--dh-ink-3); font-size: 11px; }
+body.dh #payAGrid > .dh-banner, body.dh #payBGrid > .dh-banner { margin: 12px 12px 0; }
+/* the save bar */
+body.dh .dh-savebar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--dh-hair); }
+body.dh .save-msg { font: 700 12.5px/1.3 var(--dh-text); color: var(--dh-navy-text); }
+body.dh .employer-field { display: flex; align-items: center; gap: 8px; margin-right: auto; flex-wrap: wrap; }
+body.dh .employer-field label { font: 600 11.5px/1.3 var(--dh-text); color: var(--dh-ink-2); }
+body.dh .employer-field input { width: 150px; font-variant-numeric: tabular-nums; }
+body.dh .employer-field .hint { font: 400 11px/1.4 var(--dh-text); color: var(--dh-ink-3); max-width: 34ch; }
+/* skeletons */
+body.dh .dh-skel { display: grid; gap: 10px; padding: 16px; }
+body.dh .dh-skel i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--dh-hair-2) 25%, var(--dh-inset) 50%, var(--dh-hair-2) 75%); background-size: 200% 100%; animation: dhShimmer 1.4s linear infinite; }
+body.dh .dh-skel i:nth-child(2) { width: 82%; }
+body.dh .dh-skel i:nth-child(3) { width: 64%; }
+/* the documents modal (flow-docs.js) opens from INSIDE the deduction modal: it must sit above it */
+body.dh #flowDocsModal { z-index: 1200; }
+
+/* ── 4 · wide tables: what is decided with stays on the right while the columns scroll under it ─ */
+@media (min-width: 700px) {
+  body.dh #eeTable td.ee-act, body.dh #eeTable th:last-child { position: sticky; right: 0; z-index: 2; background: var(--l-panel, var(--dh-glass-solid)); box-shadow: -1px 0 0 var(--dh-hair-2); }
+  /* the pay register: Net pay and the payslip buttons stay in view the same way, whatever is scrolled between */
+  body.dh #payAGrid, body.dh #payBGrid { --ps-w: 138px; }
+  body.dh #payAGrid .pay-table tr > *, body.dh #payBGrid .pay-table tr > * { padding-inline: 8px; }
+  body.dh #payAGrid .dh-num-in, body.dh #payBGrid .dh-num-in { width: 76px; padding-inline: 6px; text-align: right; }
+  body.dh #payAGrid .pay-table tr > :last-child, body.dh #payBGrid .pay-table tr > :last-child { position: sticky; right: 0; z-index: 2; box-sizing: border-box; min-width: var(--ps-w); background: var(--l-panel, var(--dh-glass-solid)); }
+  body.dh #payAGrid .pay-table tr > :nth-last-child(2), body.dh #payBGrid .pay-table tr > :nth-last-child(2) { position: sticky; right: var(--ps-w); z-index: 2; background: var(--l-panel, var(--dh-glass-solid)); box-shadow: -1px 0 0 var(--dh-hair-2); }
+  body.dh #payroll .pay-table thead tr > th:last-child, body.dh #payAGrid .pay-table thead tr > :nth-last-child(2), body.dh #payBGrid .pay-table thead tr > :nth-last-child(2) { background: var(--dh-inset); }
+}
+/* on a phone an employee is a card: the name, the pay, the four buttons. The rest (contributions, date hired) is under Edit. */
+@media (max-width: 699px) {
+  body.dh #eeTable, body.dh #eeTable tbody { display: block; min-width: 0; }
+  body.dh #eeTable thead, body.dh #eeTable td { display: none; }
+  body.dh #eeTable tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 12px 14px; border-bottom: 1px solid var(--dh-hair-2); }
+  body.dh #eeTable tr:last-child { border-bottom: 0; }
+  body.dh #eeTable td:nth-child(2), body.dh #eeTable td:nth-child(3), body.dh #eeTable td:nth-child(5), body.dh #eeTable tr.fixed td:nth-child(4) { display: block; padding: 0; border: 0; background: none; white-space: normal; }
+  body.dh #eeTable td:nth-child(2), body.dh #eeTable td:nth-child(3) { font-weight: 600; color: var(--dh-ink); }
+  body.dh #eeTable td:nth-child(2)::after { content: ","; }
+  body.dh #eeTable td:nth-child(5), body.dh #eeTable tr.fixed td:nth-child(4) { margin-left: auto; }
+  body.dh #eeTable td:nth-child(5)::after { content: " a day"; color: var(--dh-ink-3); font-weight: 400; }
+  body.dh #eeTable tr.fixed td:nth-child(5) { display: none; }
+  body.dh #eeTable td.ee-act { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; padding: 6px 0 0; border: 0; background: none; }
+  body.dh #eeTable td.ee-act .btn-sm { min-height: 44px; flex: 1 1 auto; margin: 0; }
+  body.dh #eeTable td.dh-empty { display: block; border: 0; }
+}
+
+/* ── 5 · Trends (it was Pulse, on the home) ───────────────────────────────────────────────────────────────────────────────── */
+body.dh .dh-pulse { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: auto auto; gap: 12px; }
+body.dh .dh-chart { grid-column: 1; grid-row: 1 / 3; }
+body.dh .dh-ring { grid-column: 2; grid-row: 1; }
+body.dh .dh-dots { grid-column: 3; grid-row: 1; }
+body.dh .dh-ded { grid-column: 2 / 4; grid-row: 2; }
+body.dh .dh-chart, body.dh .dh-ring, body.dh .dh-dots, body.dh .dh-ded { border: 1px solid var(--dh-hair-2); border-radius: var(--dh-r-md); background: var(--dh-glass-solid); padding: 14px 16px; min-width: 0; }
+body.dh .dh-chart h3, body.dh .dh-pulse .l { margin: 0 0 8px; font: 600 12px/1.3 var(--dh-text); color: var(--dh-ink-2); }
+body.dh .dh-chart-host { position: relative; height: 220px; }
+body.dh .dh-chart-host canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+body.dh .dh-chart-host[hidden] { display: none; }
+body.dh .dh-chart-fb[hidden] { display: none; }
+body.dh .dh-barrow { display: grid; grid-template-columns: 64px minmax(0, 1fr) 110px; align-items: center; gap: 10px; padding: 5px 0; font: 500 12px/1.3 var(--dh-text); color: var(--dh-ink-2); }
+body.dh .dh-barrow > i { display: block; height: 8px; border-radius: var(--dh-r-pill); background: var(--dh-navy); width: calc(var(--dh-w, 0) * 100%); transform-origin: left center; }
+body.dh .dh-barrow > i.cur { background: var(--dh-cyan); }
+body.dh .dh-barrow > b { text-align: right; color: var(--dh-ink); font-variant-numeric: tabular-nums; }
+body.dh .dh-ring-wrap { --dh-p: 0; width: 96px; height: 96px; border-radius: 50%; margin: 4px auto 10px; background: conic-gradient(var(--dh-cyan) calc(var(--dh-p) * 360deg), var(--dh-hair-2) 0); display: grid; place-items: center; transition: --dh-p .9s var(--dh-ease); }
+body.dh .dh-ring-face { width: 72px; height: 72px; border-radius: 50%; background: var(--dh-glass-solid); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+body.dh .dh-ring-face b { font: 800 22px/1 var(--dh-display); color: var(--dh-ink); }
+body.dh .dh-ring-face small { font: 500 10px/1.3 var(--dh-text); color: var(--dh-ink-3); margin-top: 2px; }
+body.dh .dh-ring-cap, body.dh .dh-dots-cap, body.dh .dh-ded-cap { display: flex; flex-direction: column; gap: 3px; font: 500 11.5px/1.35 var(--dh-text); color: var(--dh-ink-3); }
+body.dh .dh-ring-cap .v, body.dh .dh-ded-cap b, body.dh .dh-dots-cap b { font: 800 14px/1.2 var(--dh-display); color: var(--dh-ink); font-variant-numeric: tabular-nums; }
+body.dh .dh-dots-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 10px; }
+body.dh .dh-dots-row i { width: 10px; height: 10px; border-radius: 50%; background: var(--dh-navy); display: inline-block; }
+body.dh .dh-dots-row i.fixed { background: var(--dh-cyan); }
+body.dh .dh-dots-row i.off { background: transparent; border: 1px solid var(--dh-hair); box-sizing: border-box; }
+body.dh .dh-dots-cap { flex-direction: row; flex-wrap: wrap; gap: 4px 14px; }
+body.dh .dh-ded-bar { display: flex; height: 8px; border-radius: var(--dh-r-pill); overflow: hidden; background: var(--dh-hair-2); margin: 4px 0 10px; }
+body.dh .dh-ded-bar > i { display: block; height: 100%; background: var(--dh-navy); width: calc(var(--dh-w, 0) * 100%); transform-origin: left center; }
+body.dh .dh-ded-cap { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+body.dh .dh-pulse .dh-empty { padding: 8px 0; text-align: left; }
+
+/* ── 6 · keyframes ───────────────────────────────────────────────────────────────────────────── */
+@keyframes dhPanelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes dhShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ── 7 · narrower ────────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 1199px) {
+  body.dh .dp-figs { grid-template-columns: minmax(0, 1fr); }
+  body.dh .dh-pulse { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
+  body.dh .dh-chart { grid-column: 1 / 3; grid-row: auto; }
+  body.dh .dh-ring, body.dh .dh-dots, body.dh .dh-ded { grid-column: auto; grid-row: auto; }
+  body.dh .dh-ded { grid-column: 1 / 3; }
+}
+@media (max-width: 899px) {
+  body.dh .dh-pulse { grid-template-columns: 1fr; }
+  body.dh .dh-chart, body.dh .dh-ded { grid-column: auto; }
+}
+@media (max-width: 760px) {
+  body.dh .dp-cuts { width: 100%; }
+  body.dh .dp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+  body.dh .dh-tab { min-height: 44px; }
+  body.dh .dh-savebar .employer-field { flex-basis: 100%; margin-right: 0; }
+  body.dh .dh-chart-host { height: 180px; }
+}
+
+/* ── 8 · reduced motion ──────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  body.dh *, body.dh *::before, body.dh *::after { transition: none !important; animation: none !important; }
+  body.dh .dh-seg-ind { opacity: 0 !important; }
+  body.dh .dh-tab.active { background: var(--l-p-field, var(--dh-glass-solid)); }
+}

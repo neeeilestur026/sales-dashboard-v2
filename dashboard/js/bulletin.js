@@ -108,13 +108,15 @@
     /* A432 — 4.2: on the accounting home the board comes after "Needs you" and the key numbers, and with nothing new it
        is one thin line (the other homes follow once Neil has seen this one). */
     var thin = page === 'accounting-home.html';
-    var h = HOST[hostFor(page)], col = document.querySelector(h[0]), after = col && col.querySelector(thin ? '#keyNums' : h[1]);
+    var own = page === 'director-home.html';   // A444 — his approvals come first, and with nothing new the board is not on his home
+    var h = HOST[hostFor(page)], col = document.querySelector(h[0]), after = col && col.querySelector(thin ? '#keyNums' : own ? '#inbox' : h[1]);
     if (!col || document.getElementById('hxBoard')) return;
     var sec = document.createElement('section');
     sec.id = 'hxBoard'; sec.className = h[2] + ' bb-card'; sec.setAttribute('aria-labelledby', 'bbH'); sec.hidden = true;
     if (after && after.parentNode === col) col.insertBefore(sec, after.nextSibling); else col.insertBefore(sec, col.firstChild);
     var draw = function (r) {
       var mine = (r.items || []).filter(function (it) { return it.pinned || !it.gotIt; }), all = (r.items || []).length;
+      if (own && !mine.length) { sec.hidden = true; return; }
       if (thin && !mine.length) {
         sec.className = 'bb-thin'; sec.removeAttribute('aria-labelledby'); sec.setAttribute('aria-label', 'Bulletin board');
         sec.innerHTML = '<p class="bb-quiet">' + (all ? 'Nothing new on the bulletin board.' : 'Nothing on the bulletin board yet.') +

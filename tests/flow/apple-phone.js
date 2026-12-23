@@ -174,9 +174,10 @@ sec('4 · the shell stays out of the way');
 
 sec('5 · the home screens');
 {
-  const homes = { admin: 'admin.html', 'accounting-home': 'accounting-home.html', 'management-home': 'management-home.html', 'director-home': 'director-home.html',
+  const homes = { admin: 'admin.html', 'accounting-home': 'accounting-home.html', 'management-home': 'management-home.html',
     'hr-home': 'hr-home.html', 'marketing-home': 'marketing-home.html', 'leadgen-home': 'leadgen-home.html', dashboard: 'dashboard.html' };
-  eq('a folded set for every home', Object.keys(P.FOLD).sort(), Object.keys(homes).sort());
+  /* A444 — the director's home has nothing to fold: it is four blocks */
+  eq('a folded set for every home but the director\'s', Object.keys(P.FOLD).sort(), Object.keys(homes).sort());
   Object.keys(P.FOLD).forEach(k => {
     const html = read(homes[k]);
     const missing = P.FOLD[k].filter(f => f[0][0] === '#' ? html.indexOf('id="' + f[0].slice(1) + '"') < 0 : html.indexOf('class="' + f[0].slice(1) + '"') < 0);

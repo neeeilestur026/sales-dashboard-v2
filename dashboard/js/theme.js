@@ -184,7 +184,7 @@
      person's own home: hourly staff see the record waiting for them, HR/admin/management/director a line on the cutoff. */
   try {
     var dw = JSON.parse(localStorage.getItem('session') || 'null'), dr = dw && typeof dw.role === 'string' ? dw.role : '';
-    var DT_ROLES = { sales: 1, admin: 1, hr: 1, leadgen: 1, accounting: 1, management: 1, director: 1 };   // A436 — accounting: an hourly person can hold an accounting login
+    var DT_ROLES = { sales: 1, admin: 1, hr: 1, leadgen: 1, accounting: 1, management: 1 };   // A436 — accounting: an hourly person can hold an accounting login. A444 — the director's home has its own team and payroll lines
     var dhomes = typeof BB_HOMES === 'object' && BB_HOMES ? BB_HOMES : {};
     if (DT_ROLES[dr] && dw.name && (location.pathname.split('/').pop() || 'index.html') === (dhomes[dr] || 'dashboard.html') && document.head && !window.hxDtrLoaded) {
       window.hxDtrLoaded = true;

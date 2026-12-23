@@ -92,14 +92,18 @@ async function strip(role, answer) {
 }
 const three = { success: true, count: 3, health: { stale: false }, data: [{ name: '<img src=x onerror=alert(1)>Juan', company: 'Acme' }] };
 (async () => {
-  for (const role of ['admin', 'director']) {
+  for (const role of ['admin']) {
     const r = await strip(role, three);
     const line = r.items.find(i => /website request/.test(i.text));
     ok(role + ': "3 website requests to answer" → the inbox', line && line.text === '3 website requests to answer' && line.link === 'website-requests.html', r.items);
     ok('  asked for the count only', r.asked.length === 1 && r.asked[0][1].countOnly === true, r.asked);
     ok('  and no visitor text reaches the strip', !r.items.some(i => /Juan|Acme|img/.test(i.text)));
   }
-  let r = await strip('director', { success: true, count: 1, health: { stale: false } });
+  let r = await strip('director', three);
+  ok('A444: the director is not told of each request (the admin answers them)', !r.items.some(i => /to answer/.test(i.text)), r.items);
+  r = await strip('director', { success: true, count: 0, health: { stale: true } });
+  ok('  but is told when the website stops reaching the portal', r.items.some(i => /not reaching the portal/.test(i.text)), r.items);
+  r = await strip('admin', { success: true, count: 1, health: { stale: false } });
   ok('one request reads in the singular', r.items.some(i => i.text === '1 website request to answer'));
   r = await strip('admin', { success: true, count: 0, health: { stale: true } });
   ok('the bridge down for 30+ minutes: an urgent line, even with nothing waiting', r.items.some(i => i.tone === 'urgent' && /not reaching the portal/.test(i.text) && i.link === 'website-requests.html')

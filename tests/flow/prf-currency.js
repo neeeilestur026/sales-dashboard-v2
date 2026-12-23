@@ -38,7 +38,7 @@ const c = {}; vm.createContext(c);
 [lift(API, 'flowNum'), lift(API, 'flowMoney'), lift(API, 'flowPrAmountCur'), 'function flowEsc(s) { return String(s); }', lift(PRJ, 'prCurOf'), lift(PRJ, 'prPhpValue'), lift(PRJ, 'prAmountCell')]
   .forEach(s => vm.runInContext(s, c));
 const line = (no) => (DA.split('\n').find(l => l.indexOf('function ' + no + '(') === 0) || '');
-vm.runInContext(line('_daCur'), c); vm.runInContext(line('_dam'), c);
+vm.runInContext(line('_dam'), c); vm.runInContext(read('dashboard/js/director-day-model.js'), c);
 ['_mfCur', '_mfm'].forEach(f => vm.runInContext((MF.split('\n').find(l => l.indexOf('function ' + f + '(') === 0) || ''), c));
 const run = (expr, r) => { c.r = r; return vm.runInContext(expr, c); };
 
@@ -70,10 +70,12 @@ ok('no payment request amount is printed with a fixed peso sign any more', !/flo
 ok('the peso line is styled in flow.css (no inline style on the list)', /\.pr-amt-php \{ font-size: \.72rem; color: var\(--hx-ink-3\);/.test(CSS));
 
 console.log('\n== the approval lists ==');
-eq('director: PRF-2026-124 in USD, PRF-2026-94 in pesos', [run('_dam(r.amount, _daCur(r))', prf124), run('_dam(r.amount, _daCur(r))', legacy94)], ['$5,776.16', '₱502,773.50']);
+eq('director: PRF-2026-124 in USD, PRF-2026-94 in pesos', [run('_dam(r.amount, _ddCur(r))', prf124), run('_dam(r.amount, _ddCur(r))', legacy94)], ['$5,776.16', '₱502,773.50']);
 eq('director: the amount in its currency', [run('_dam(5776.16, "USD")'), run('_dam(5776.16, "usd")'), run('_dam(100)'), run('_dam(100, "")')], ['$5,776.16', '$5,776.16', '₱100.00', '₱100.00']);
-ok('director: the payment request row passes its currency, and a foreign one shows the estimate under it',
-   /\$\{_dam\(x\.amount, _daCur\(x\)\)\}\$\{_daCur\(x\) !== 'PHP' && Number\(x\.amountPHPEst\) > 0 \? `<div class="da-sub">≈ \$\{_dam\(x\.amountPHPEst\)\} est\.<\/div>` : ''\}/.test(DA));
+ok('director: the row on Home (A444) carries its currency and the peso estimate, and an older peso one carries none',
+   JSON.stringify(run('[ddPayment(r, 0).cur, ddPayment(r, 0).amount, ddPayment(r, 0).est]', prf124)) === '["USD",5776.16,363719.02]' &&
+   JSON.stringify(run('[ddPayment(r, 0).cur, ddPayment(r, 0).est]', legacy94)) === '["PHP",0]' &&
+   /_ddMoney\(r\.amount, r\.cur\)/.test(read('dashboard/js/director-day.js')) && /about ' \+ _ddE\(_ddMoney\(r\.est\)\)/.test(read('dashboard/js/director-day.js')));
 eq('management: the amount in its currency', [run('_mfm(5776.16, "USD")'), run('_mfm(100)'), run('_mfm(r.amount, _mfCur(r))', legacy94)], ['$5,776.16', '₱100.00', '₱502,773.50']);
 ok('management: payment requests pass their currency (with the estimate), and a PO no longer reads "₱5,776.16 USD"',
    /\$\{_mfm\(x\.amount, _mfCur\(x\)\)\}/.test(MF) && /<td class="num">\$\{_mfm\(x\.total, x\.currency\)\}<\/td>/.test(MF) && !/_mfm\(x\.total\)\} \$\{_mfe\(x\.currency/.test(MF));
