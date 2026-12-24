@@ -123,6 +123,7 @@ body.qp .qp-f .hint { display: block; margin-top: 4px; font-size: 12.5px; color:
 body.qp .w1 { grid-column: span 1; } body.qp .w2 { grid-column: span 2; } body.qp .w3 { grid-column: span 3; } body.qp .w4 { grid-column: span 4; } body.qp .w6 { grid-column: span 6; }
 body.qp .qp-done { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px; }
 body.qp .qp-photo { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+@media (min-width: 1025px) and (max-width: 1279px) { html body.qp #qpList .kpi .v.sm { font-size: 20px; } }   /* eight figures and the centavos stay inside the card */
 body.qp .qp-over { overflow-x: auto; } body.qp .qp-old { margin: 14px 2px 0; font-size: 13px; } body.qp .qp-old a { color: var(--hx-ink-3); }
 body.qp .qp-brand { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: center; } body.qp .qp-brand label { font-weight: 600; } body.qp .qp-brand .qp-search { margin: 0; }
 body.qp .qp-opts { margin: 8px 0 14px; border: 1px solid var(--hx-hair-2, var(--hx-hair)); border-radius: 12px; overflow: hidden; }
