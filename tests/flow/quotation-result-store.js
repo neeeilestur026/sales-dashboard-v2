@@ -58,14 +58,14 @@ const set = (c, who, params) => call(c, 'setQuotationResult', Object.assign({}, 
 sec('1 · the version, the width, both writers');
 {
   const c = load(GS, store());
-  eq('getVersion', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version, 216);
-  eq('Quotations is 38 wide', c.SCHEMA.Quotations.length, 38);
-  eq('the nine columns, in order, after Service Kind', c.SCHEMA.Quotations.slice(28),
+  eq('getVersion', JSON.parse(c._dispatch({ action: 'getVersion' }).getContent()).version, 217);
+  eq('Quotations is 45 wide', c.SCHEMA.Quotations.length, 45);
+  eq('the nine columns, in order, after Service Kind', c.SCHEMA.Quotations.slice(28, 38),
      ['Service Kind', 'Result', 'Result At', 'Result By', 'Result Reason', 'Result Note', 'Last Follow Up', 'Follow Up Via', 'Follow Up Status', 'Closed From']);
   const st = { ActivityLog: [], Quotations: [], QuotationItems: [], Inventory: [], FlowSettings: [{ Key: 'requireClientPick', Value: 'off' }], SalesOrders: [], PricingRequests: [] };   // A407 — naming the client is pinned in sales-cleanup-store.js
   const c2 = load(GS, st);
   const r = call(c2, 'createQuotation', Object.assign({ customer: 'Acme', date: '2026-10-01', items: JSON.stringify([{ itemNo: 'X1', itemName: 'Pump', qty: 1, price: 100 }]), createdBy: 'Gerald Lucena' }, GERALD));
-  ok('createQuotation appends a row exactly 38 values wide', r.success && st.Quotations.length === 1 && st.Quotations[0].__arity === 38, [r, st.Quotations[0] && st.Quotations[0].__arity]);
+  ok('createQuotation appends a row exactly 45 values wide', r.success && st.Quotations.length === 1 && st.Quotations[0].__arity === 45, [r, st.Quotations[0] && st.Quotations[0].__arity]);
   ok('  with the result columns blank', st.Quotations[0] && st.Quotations[0]['Result'] === '' && st.Quotations[0]['Closed From'] === '');
   ok('the server owns the lists (8 lost reasons, 7 follow-up statuses, 4 ways)', c._QUOTE_LOST_REASONS.length === 8 && c._QUOTE_FOLLOWUP_STATUSES.length === 7 && c._QUOTE_FOLLOWUP_VIA.join() === 'Email,Call,Viber,Visit');
 }

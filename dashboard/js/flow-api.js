@@ -267,6 +267,7 @@ const FLOW_SECURED_ACTIONS = [
   'getBulletin', 'getBulletinFile', 'saveBulletin', 'archiveBulletin', 'ackBulletin', 'previewBulletinMemos', 'importBulletinMemos',   // A390
   'getShutdowns', 'saveShutdown', 'archiveShutdown',   // A391 — the shutdown calendar
   'getDirectorDay',   // A447 — the director's home in small reads
+  'getQuotationVersions', 'getQuoteForm', 'saveQuotationChange', 'takeBackQuotation', 'saveBrandWarranty',   // A452 — the quotation page
   'getAdminDay',   // A451 — admin's home in small reads
   'getClientDay', 'checkClientDay', 'saveClientDay', 'logClientDay', 'undoClientDay',   // A438 — clients for today
   'getCalendar',   // A434 — the calendar

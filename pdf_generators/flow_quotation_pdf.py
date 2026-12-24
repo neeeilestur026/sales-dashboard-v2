@@ -35,7 +35,7 @@ from PIL import Image as PILImage
 
 # A213 — shared with quotation_parser.py, which has to recognise this heading to know that the rows
 # under it belong to no item. One constant, so the two cannot drift.
-from pdf_generators.utils import (QUO_DOC_TITLE, QUO_SERVICE_DOC_TITLE,
+from pdf_generators.utils import (QUO_DOC_TITLE, QUO_SERVICE_DOC_TITLE, QUO_BUDGET_DOC_TITLE,
                                   QUO_SERVICE_ITEM_HEADING, QUO_SERVICE_TERMS_HEADING,
                                   QUO_SCOPE_INTABLE_HEADING, QUO_SCOPE_ITEM_HEADING_FMT,
                                   QUO_HIDDEN_PRICE_NOTE_FMT, QUO_LETTERHEAD_NAME,
@@ -257,11 +257,13 @@ def _theme(design_version):
     # unreadable means design 1 — the conservative answer, because design 1 is what an existing record
     # already renders as.
     try:
-        v2 = int(float(str(design_version).strip())) >= 2
+        _dv = int(float(str(design_version).strip()))
     except (TypeError, ValueError):
-        v2 = False
+        _dv = 1
+    v2 = _dv >= 2
     return _Theme(
         v2=v2,
+        v3=_dv >= 3,          # A452 — the same page, with each fact of an item in its own place
         # Product image: v1 is the 66px rounded square thumbnail; v2 is a 150px natural-aspect photo.
         photo_w=(150 if v2 else 66) * PX,
         # A row cannot split across a page, so a natural-aspect portrait would grow the row without
@@ -879,6 +881,43 @@ def _bullet_para(text, style):
     return Paragraph("&bull;&nbsp;" + body, style)
 
 
+# A452 — characters the page fonts do not carry printed as empty boxes ("≤ 4 %" came out as "▯ 4 %"). Under design 3 a
+# character the font lacks is written out, and one with no plain spelling is left out rather than boxed.
+_PLAIN = {"\u2264": "<=", "\u2265": ">=", "\u2248": "approx. ", "\u2260": "not ", "\u2033": '"', "\u2032": "'", "\u2300": "dia. ",
+          "\u03a6": "dia. ", "\u03c6": "dia. ", "\u2126": "ohm", "\u03a9": "ohm", "\u2192": "to", "\u2713": "-", "\u2714": "-",
+          "\u25cf": "-", "\u25aa": "-", "\u25a0": "-", "\u25e6": "-", "\u2010": "-", "\u2011": "-", "\u2212": "-", "\u22c5": "\u00b7",
+          "\u2103": "\u00b0C", "\u2109": "\u00b0F", "\u2153": "1/3", "\u2154": "2/3", "\u215b": "1/8", "\u215c": "3/8",
+          "\u215d": "5/8", "\u215e": "7/8", "\u20b1": "PHP ", "\u3000": " ", "\u2009": " ", "\u202f": " ", "\ufeff": "", "\u200b": ""}
+
+
+def _has_glyph(ch, font):
+    try:
+        face = pdfmetrics.getFont(font).face
+        widths = getattr(face, "charWidths", None) or getattr(face, "charToGlyph", None)
+        if widths:
+            return ord(ch) in widths
+    except Exception:
+        pass
+    return ord(ch) < 256          # the built-in fonts are Latin-1
+
+
+def _print_safe(text, font=None):
+    """Text with every character the font can draw. New lines are kept."""
+    out = []
+    for ch in str(text or ""):
+        if ch in "\n\t" or " " <= ch <= "~" or _has_glyph(ch, font or LATO):
+            out.append(ch)
+        else:
+            out.append(_PLAIN.get(ch, ""))
+    return "".join(out)
+
+
+def _qty_txt(v):
+    """A452 — "1", "2.5", "1,200": the number a person would write, never "1.0"."""
+    v = float(v or 0)
+    return f"{v:,.0f}" if abs(v - round(v)) < 1e-9 else f"{v:,.4f}".rstrip("0").rstrip(".")
+
+
 def _cap_name(name, limit=600, token=40):
     """A173 — keep a product name inside its row.
 
@@ -1327,10 +1366,27 @@ def _options_block(label, options, width):
 
 
 def build_quotation_pdf_bytes(items, images, client_details, terms_and_conditions,
-                              summary_table_data, desc_mode="short", note="",
-                              scope=None, exclusions=None, options=None,
-                              recommended_option="", design_version=1,
-                              doc_type="supply", service_terms=None):
+                              summary_table_data, design_version=1, **kw):
+    """The quotation PDF as bytes (see _build_quotation for the arguments).
+
+    A452 — design 3 tries twice more with smaller photos and tighter rows when the document runs past one page, and
+    keeps a tighter one only when it saves a page: the total and the bank details used to end up alone on a second
+    page for want of a few lines. Designs 1 and 2 are drawn once, as before."""
+    args = (items, images, client_details, terms_and_conditions, summary_table_data)
+    pdf, pages = _build_quotation(*args, design_version=design_version, **kw)
+    if _theme(design_version).v3 and 1 < pages <= 6:
+        for fit in (1, 2):
+            tight, n = _build_quotation(*args, design_version=design_version, fit=fit, **kw)
+            if n < pages:
+                return tight
+    return pdf
+
+
+def _build_quotation(items, images, client_details, terms_and_conditions,
+                     summary_table_data, desc_mode="short", note="",
+                     scope=None, exclusions=None, options=None,
+                     recommended_option="", design_version=1,
+                     doc_type="supply", service_terms=None, budget=False, fit=0):
     """Render the quotation PDF (v2 layout) and return its bytes.
 
     `scope` / `exclusions` are lists of {"text", "bold"}; `options` a list of
@@ -1353,6 +1409,9 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
     # A241 — resolved ONCE, then consulted at each divergence point. Design 1 is what every quotation
     # rendered before A241 and is what ~102 existing records keep until someone edits them.
     th = _theme(design_version)
+    if fit:                                                # A452 — only ever set for design 3
+        th.photo_w, th.photo_max_h = [(122 * PX, 116 * PX), (92 * PX, 84 * PX)][fit - 1]
+    _gap = [8, 6, 4][fit] * PX
     desc_mode = (desc_mode or "").strip().lower()          # "short" hides description sub-lines
     terms = terms_and_conditions or {}
     if isinstance(summary_table_data, dict):
@@ -1368,7 +1427,8 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
 
     buf = BytesIO()
     doc = _QuoTemplate(buf, COMPANY_NAME, footer_right, ref_no=cd.get("reference_no"),
-                       title=QUO_SERVICE_DOC_TITLE if is_service else QUO_DOC_TITLE)
+                       title=(QUO_BUDGET_DOC_TITLE if (budget and th.v3)
+                              else QUO_SERVICE_DOC_TITLE if is_service else QUO_DOC_TITLE))
     story = []
 
     # ── Row A: LOCKED header zone — logo + QUOTATION + chip are drawn by the page template at
@@ -1384,6 +1444,16 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
     meta_rows = []
     _meta = [("Date", cd.get("quotation_date")),
              ("RFQ No.", cd.get("reference_rfq_no") or "—")]
+    if th.v3:
+        # A452 — how they asked, in one row: an RFQ number, or "By Viber". Nothing to say = no row (it printed "RFQ No. —").
+        _meta = [("Date", cd.get("quotation_date"))]
+        _came = str(cd.get("came_by") or "").strip()
+        if str(cd.get("reference_rfq_no") or "").strip():
+            _meta.append(("RFQ No.", cd.get("reference_rfq_no")))
+        elif _came and _came.lower() != "rfq":
+            _meta.append(("Your request", "By " + (_came if _came == "Viber" else _came.lower())))
+        if budget:
+            _meta.append(("Price is for", "Budget only"))
     if str(cd.get("plant_site") or "").strip():   # A145: plant-site destination (only when provided)
         _meta.append(("Plant Site", cd.get("plant_site")))
     _meta.append(("Sales Person", sig_name))
@@ -1643,7 +1713,40 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
                                  if ln[:1] in "-*•" else _esc(ln))
         has_code = code and code.lower() != "n/a" and code != name
 
-        if paired:
+        spec_rest = []
+        if th.v3:
+            # A452 — asked for / offered / brand and model / the client's own code / the details as a list, each on its own
+            # line. The whole text used to print as one bold block, and the client's code stood where the model belongs.
+            text_col = []
+            ask = _print_safe(it.get("ask")).strip()
+            if ask:
+                text_col.append(Paragraph("You asked for: " + _esc(_cap_name(ask, limit=220)), _ps("itAsk", 11, LABELB, leading_mult=1.3)))
+            text_col.append(Paragraph(_esc(_cap_name(_print_safe(name, ARCH_SB))), title_st))
+            brand, model = _print_safe(it.get("brand")).strip(), _print_safe(it.get("model")).strip()
+            if brand or model:
+                bits = []
+                if brand:
+                    bits.append(f"<font color='{_hx(BODY2)}'>{_esc(brand[:80])}</font>")
+                if model:
+                    bits.append(model_line(model[:120]))
+                text_col.append(Paragraph(" &nbsp;".join(bits), sub_st))
+            ccode = _print_safe(it.get("client_code")).strip()
+            if ccode:
+                text_col.append(Paragraph(f"<font color='{_hx(LABELB)}'>Your item code</font> "
+                                          f"<font color='{_hx(MUTED8)}'>{_esc(ccode[:120])}</font>", sub_st))
+            specs = [] if desc_mode == "short" else [_print_safe(x).strip().lstrip("-*•·– ").strip()
+                                                     for x in (it.get("specs") or [])]
+            specs = [x for x in specs if x]
+            budget_lines, shown = 18, []
+            while specs and budget_lines >= max(1, -(-len(specs[0]) // 55)):
+                budget_lines -= max(1, -(-len(specs[0]) // 55))
+                shown.append(specs.pop(0))
+            spec_rest = specs                    # what does not fit beside the photo goes on under the item, never cut off
+            if shown:
+                text_col.append(Spacer(1, 2 * PX))
+                spec_st = _ps("itSpec", 12, MUTED8, leading_mult=1.3, leftIndent=12 * PX, bulletIndent=0)
+                text_col += [Paragraph(_esc(_cap_name(x)), spec_st, bulletText="•") for x in shown]
+        elif paired:
             req_name = orig_name or name
             text_col = [Paragraph(_esc(req_name), title_st)]
             if orig_code and orig_code.lower() != "n/a" and orig_code != req_name:
@@ -1669,8 +1772,10 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
         # product: one line of text, no photo and no model line. The band already says what it
         # belongs to. Without this a run of eight cables each claims a 150px photo slot and the
         # group swells to three pages of placeholders — which is exactly what the first render did.
-        if th.bands and _grp_of(it):
-            desc_cell = [Paragraph(_esc(_cap_name(name)), title_st)]
+        if th.v3 and not img_bytes:
+            desc_cell = text_col                 # A452 — no photo: no empty "product shot" box on the client's page
+        elif th.bands and _grp_of(it):
+            desc_cell = text_col if th.v3 else [Paragraph(_esc(_cap_name(name)), title_st)]
         else:
             shot = (_Photo(img_bytes, width=th.photo_w, max_h=th.photo_max_h) if th.v2
                     else _Thumb(img_bytes))
@@ -1688,7 +1793,7 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
         # A276 — a duration prints as a whole number: "7 DAYS", not "7.0 DAYS". Half-days stay
         # representable, so 1.5 still reads 1.5. The supply column keeps its fixed one decimal.
         _qv = float(it.get('quantity') or 0)
-        _qtxt = (f"{_qv:g}" if is_service else f"{_qv:.1f}")
+        _qtxt = _qty_txt(_qv) if th.v3 else (f"{_qv:g}" if is_service else f"{_qv:.1f}")
         # A282 — on a hire document QTY is how many TOOLS, so the unit under it is pc(s), not the
         # rate basis. The basis belongs to the RATE ("/ DAY") and to the DURATION cell beside it;
         # printing "DAYS" under the quantity was what made two wrenches for a week unsayable.
@@ -1784,6 +1889,8 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
         own = _scope_rows(bullets, scope_w, per_item=True, indent=scope_indent,
                           heading=(_scope_head if (bullets or blocks) else None))
         own = own + blocks
+        if spec_rest:
+            own = _scope_rows(_norm_bullets(spec_rest), scope_w, per_item=True, indent=scope_indent, heading="MORE DETAILS") + own
         if own:
             # A fixed gap above the first bullet and below the last, so a block never touches the
             # description above it or the rule below it. Uniform across items by construction:
@@ -1907,7 +2014,7 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
         ("VALIGN", (0, 0), (-1, -1), "TOP")] + rules + [
         ("LEFTPADDING", (0, 0), (-1, -1), 8 * PX), ("RIGHTPADDING", (0, 0), (-1, -1), 8 * PX),
         ("TOPPADDING", (0, 0), (-1, 0), 10 * PX), ("BOTTOMPADDING", (0, 0), (-1, 0), 10 * PX),
-        ("TOPPADDING", (0, 1), (-1, -1), 8 * PX), ("BOTTOMPADDING", (0, 1), (-1, -1), 8 * PX)]
+        ("TOPPADDING", (0, 1), (-1, -1), _gap), ("BOTTOMPADDING", (0, 1), (-1, -1), _gap)]
         # A213 — a scope row's own padding lives inside its nested table, so the outer 8px top and
         # bottom on every row would treble the gaps between bullet pairs. Tighten them here only.
         + [("TOPPADDING", (0, ri), (-1, ri), 0) for ri in scope_row_idx]
@@ -1957,8 +2064,12 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
                                      ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                                      ("TOPPADDING", (0, 0), (-1, -1), 0),
                                      ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-    story.append(KeepTogether(totals_wrap))
-    story.append(Spacer(1, 8 * PX))
+    # A452 — design 3 keeps the last blocks on one page: the bank details used to stand alone on an empty second page.
+    _between = bool((not scope_in_table and scope) or exclusions or options or (is_service and service_terms))
+    keep_tot = [totals_wrap, Spacer(1, 8 * PX)] if (th.v3 and not _between) else []
+    if not keep_tot:
+        story.append(KeepTogether(totals_wrap))
+        story.append(Spacer(1, 8 * PX))
 
     # ── Scope of Supply / Exclusions / Options (each omitted when empty) ──
     # A213 — scope normally prints INSIDE the items table now, under the first item's description,
@@ -2011,8 +2122,9 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 15 * PX), ("RIGHTPADDING", (0, 0), (-1, -1), 15 * PX),
         ("TOPPADDING", (0, 0), (-1, -1), 9 * PX), ("BOTTOMPADDING", (0, 0), (-1, -1), 9 * PX)]))
-    story.append(KeepTogether(terms_tbl))
-    story.append(Spacer(1, 7 * PX))
+    if not th.v3:
+        story.append(KeepTogether(terms_tbl))
+        story.append(Spacer(1, 7 * PX))
 
     # ── Bank details | signature ──
     kv = _ps("kv", 12, BODY2, leading_mult=1.35)
@@ -2057,7 +2169,9 @@ def build_quotation_pdf_bytes(items, images, client_details, terms_and_condition
         _ps("brands", 11, ACCENT_DARK, align=1, leading_mult=1.4))
     tail.append(Spacer(1, 8 * PX))
     tail.append(_card([strip_para], CONTENT_W, ACCENT_SOFT, border=ACCENT_BORDER, pad=(16, 10)))
+    if th.v3:
+        tail = keep_tot + [terms_tbl, Spacer(1, 7 * PX)] + tail
     story.append(KeepTogether(tail))
 
     doc.build(story, canvasmaker=_NumberedCanvas)
-    return buf.getvalue()
+    return buf.getvalue(), doc.page
