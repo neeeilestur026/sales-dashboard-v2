@@ -15,6 +15,7 @@ fonts are missing so rendering never fails). ACCENT is the single theming token 
 dark/soft/border shades and every bar, chip, and border derive from it.
 """
 
+import math
 import logging
 import os
 import re
@@ -807,7 +808,14 @@ def _alt_row_styles(span_rows, th=None):
     return out
 
 
-def build_summary_table(total_ex_vat, vat_option, discount_pct=0, vat_base=None):
+def money2(x):
+    """A452 — a centavo rounded the way the quotation page and FlowAPI round it (_qmR2): half goes up. Python's round()
+    sends 0.125 to 0.12, and the client's paper then differed from the screen by one centavo."""
+    x = float(x or 0)
+    return -money2(-x) if x < 0 else math.floor(x * 100 + 0.5 + 1e-6) / 100
+
+
+def build_summary_table(total_ex_vat, vat_option, discount_pct=0, vat_base=None, exact=False):
     """Totals for the summary block. Returns a dict the renderer interprets.
 
     A quotation-level discount % is applied to the pre-VAT subtotal: VAT and the grand total are
@@ -819,6 +827,13 @@ def build_summary_table(total_ex_vat, vat_option, discount_pct=0, vat_base=None)
         dp = max(0.0, min(100.0, float(discount_pct or 0)))
     except (TypeError, ValueError):
         dp = 0.0
+    if exact:   # A452 — design 3: every figure is rounded where the page rounds it, so the two agree to the centavo
+        gross, base = money2(total_ex_vat), money2(total_ex_vat if vat_base is None else vat_base)
+        disc_amt = money2(gross * dp / 100.0)
+        net_ex, _base = money2(gross - disc_amt), money2(base - money2(base * dp / 100.0))
+        vat = money2(_base * 0.12) if opt == "inclusive" else 0.0
+        return {"gross_ex_vat": gross, "discount_pct": dp, "discount_amt": disc_amt, "total_ex_vat": net_ex,
+                "vat": vat, "total": money2(net_ex + vat), "vat_option": opt, "vat_base": _base}
     disc_amt = round(total_ex_vat * dp / 100.0, 2)
     net_ex = total_ex_vat - disc_amt
     # A281 — `vat_base` is the part of the subtotal that VAT is actually charged on, and it differs

@@ -246,7 +246,7 @@ const NEED = 'Choose the client from your Client Book. A client that is not ther
   sec('4 · the quote builder');
   const it = (line, price, o) => Object.assign({ line, itemNo: 'TW-' + line, itemName: 'Torque wrench ' + line, qty: 1, included: true, finalPrice: price, quotedOn: '', quotable: true }, o || {});
   const qbPage = async (session, cfg) => {
-    const p = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/client-pick.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html', session, { withAuth: true });
+    const p = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/client-pick.js', 'js/flow-quote-configurator.js'], 'flow-quotations-classic.html', session, { withAuth: true });
     p.els.qcClientPickRow = fakeEl('qcClientPickRow'); p.els.qcClientPickRow.hidden = true;
     p.ctx.__answers = { getClientBook: { success: true, clients: BOOK, lists: LISTS }, createQuotation: { success: true, quotationNo: 'Q-1' } };
     p.ctx.__pr = null;
@@ -337,7 +337,7 @@ const NEED = 'Choose the client from your Client Book. A client that is not ther
      `version` is what this page read when it opened (an older FlowAPI then, 204 on the server now). */
   const qbRaw = (session, o) => {
     o = o || {};
-    const p = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/client-pick.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html', session, { withAuth: true });
+    const p = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/client-pick.js', 'js/flow-quote-configurator.js'], 'flow-quotations-classic.html', session, { withAuth: true });
     p.els.qcClientPickRow = fakeEl('qcClientPickRow'); p.els.qcClientPickRow.hidden = true;
     p.els.qcCustomer = fakeEl('qcCustomer');
     p.ctx.__drops = o.drops || 0;
@@ -453,10 +453,10 @@ const NEED = 'Choose the client from your Client Book. A client that is not ther
 
   sec('5 · the files');
   {
-    const PH = read('flow-pricing-request.html'), QH = read('flow-quotations.html'), JS = read('js/client-pick.js'), CSS = read('css/client-pick.css');
+    const PH = read('flow-pricing-request.html'), QH = read('flow-quotations-classic.html'), JS = read('js/client-pick.js'), CSS = read('css/client-pick.css');
     ok('both pages link client-pick.css before sales-lists.css (so ledger.css and apple.css stay last)', [PH, QH].every(h => /<link rel="stylesheet" href="css\/client-pick\.css">\s*<link rel="stylesheet" href="css\/sales-lists\.css">/.test(h)));
     ok('  and load js/client-pick.js before the page\'s own script', /<script src="js\/client-pick\.js"><\/script>[\s\S]*<script src="js\/flow-pricing-request\.js">/.test(PH) &&
-       /<script src="js\/client-pick\.js"><\/script>\s*<script src="js\/flow-quote-configurator\.js">/.test(QH));
+       /<script src="js\/client-pick\.js"><\/script>[\s\S]*<script src="js\/flow-quote-configurator\.js">/.test(QH));
     ok('the picker\'s rows: the PR row above Customer, the builder\'s row above Customer, each Submit with its note',
        /<div class="full" id="qcClientPickRow" hidden><\/div>\s*<div class="full"><label>Customer \*<\/label>/.test(QH) && /id="prSaveWhy" aria-live="polite" hidden>/.test(PH) && /id="qcClientWhy" aria-live="polite" hidden>/.test(QH));
     ok('no emoji, no hex colour, no inline style in the script', !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{2712}\u{2716}-\u{27BF}]/u.test(JS) && !/#[0-9a-fA-F]{3,6}\b/.test(JS) && !/style="/.test(JS));

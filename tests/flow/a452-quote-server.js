@@ -212,5 +212,17 @@ console.log('== 11 · what the page reads ==');
   s.call('saveBrandWarranty', ADM, { brand: 'rad', warranty: '' });
   eq('a blank takes the brand off', s.call('getQuoteForm', ANA).brands, { CEJN: '6 months' });
 }
+console.log('== 12 · lead generation, brochures, who made it ==');
+{
+  const s = setup(), LG = { actorName: 'Lea Go', actorRole: 'leadgen' };
+  ok('lead generation reads the quotation page', s.call('getQuoteForm', LG).success);
+  const r = s.call('createQuotation', LG, base({ createdBy: '', salesperson: '' })), no = r.quotationNo;
+  ok('and makes a quotation that is theirs', r.success && s.row(no).Salesperson === 'Lea Go' && s.row(no)['Created By'] === 'Lea Go', [r, s.row(no)]);
+  ok('a rep does not change it', s.call('updateQuotation', ANA, { quotationNo: no, subject: 'x' }).success === false);
+  s.st.Documents.push({ 'Doc ID': 'D1', Module: 'Quotation', 'Ref No': no, 'Doc Type': 'Brochure', 'File Name': 'a.pdf', 'Drive ID': 'F1' }, { 'Doc ID': 'D2', Module: 'Quotation', 'Ref No': no, 'Doc Type': 'Item Photo', 'File Name': 'photo-LKA.jpg', 'Drive ID': 'F2' });
+  const b = s.call('getQuotationPhotos', LG, { quotationNo: no, kind: 'Brochure' }), p = s.call('getQuotationPhotos', LG, { quotationNo: no });
+  const names = (x) => JSON.stringify([x.data, x.failed || x.missing || x.errors || x.message]);
+  ok('brochures and photos are read apart', !/photo-LKA/.test(names(b)) && !/a\.pdf/.test(names(p)), [names(b), names(p)]);
+}
 console.log('\n' + n + ' checks, ' + bad + ' FAILED');
 process.exit(bad ? 1 : 0);

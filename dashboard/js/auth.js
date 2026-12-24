@@ -1391,9 +1391,8 @@ async function flowComputeActions(session) {
   // A271 — admin → management only; the director no longer approves quotations, so no badge for
   // them here. Management also picks up any legacy 'Pending Director' row.
   if (isAdmin || isMgmt) {
-    const stages = isAdmin ? ['Pending Admin'] : ['Pending Management', 'Pending Director'];
     jobs.push(mine('quotes', () => fetchFlow('getQuotations')).then(r => {
-      const n = ((r && r.data) || []).filter(q => stages.indexOf(q.status) !== -1).length;
+      const n = ((r && r.data) || []).filter(q => (isAdmin ? q.status === 'Pending Admin' : flowQuoteForMgmt(q))).length;
       if (n) add('report', 'warn', n + ' quotation(s) awaiting your approval', 'flow-quotations.html');
     }).catch(() => {}));
   }
@@ -1643,7 +1642,7 @@ async function flowComputeActions(session) {
       fetchFlow('getFlowSettings').catch(() => ({ data: null })),    // A208
     ]).then(([q, so, le, cf]) => {
       const mine = (q && q.data) || [];
-      const rejected = mine.filter(x => x.status === 'Rejected');
+      const rejected = mine.filter(x => x.status === 'Rejected' || x.revState === 'Sent back');   // A452 — a change sent back is theirs to fix too
       // A325 — the approver's note is typed text, and item text is rendered as innerHTML: escape it.
       if (rejected.length) add('urgent', 'urgent', rejected.length + ' quotation(s) rejected — fix & resubmit' + (rejected[0].approvalNote ? ' (' + hxEsc(rejected[0].approvalNote) + ')' : ''), 'flow-quotations.html');
       const hasSO = {}; ((so && so.data) || []).forEach(s => { if (s.quotationNo) hasSO[String(s.quotationNo)] = true; });

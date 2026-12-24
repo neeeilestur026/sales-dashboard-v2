@@ -187,7 +187,7 @@ function _lgLabel(href, label, role) {
 /* Every page of a role, in order, with its section: the rail's sections, then the avatar menu. */
 /* A432 — a page joined to another as a tab (js/hx-tabs.js) has no menu entry of its own: the entry of its group lights up. */
 function _lgHere(role) {
-  const here = (location.pathname.split('/').pop() || '').toLowerCase();
+  const here = (location.pathname.split('/').pop() || '').toLowerCase().replace('-classic.', '.');   // A452 — the old quotation page lights the same entry
   if (typeof hxTabsHome !== 'function') return here;
   const menu = ledgerPages(role).map(p => p.href);
   return menu.indexOf(here) >= 0 ? here : (hxTabsHome(here, role, menu) || here);

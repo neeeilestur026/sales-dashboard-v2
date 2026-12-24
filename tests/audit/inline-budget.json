@@ -251,9 +251,13 @@
   "styleBytes": 0,
   "scriptLines": 24
  },
- "flow-quotations.html": {
+ "flow-quotations-classic.html": {
   "styleBytes": 7311,
   "scriptLines": 16
+ },
+ "flow-quotations.html": {
+  "styleBytes": 0,
+  "scriptLines": 2
  },
  "flow-receiving.html": {
   "styleBytes": 0,

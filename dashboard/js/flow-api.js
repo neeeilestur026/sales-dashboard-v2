@@ -76,13 +76,14 @@ function flowKeepFresh(load) {
   });
 }
 
+let _flowGen = 0;   // A452 — counts the saves: a read that started before a save must not be remembered, or handed out, after it
 function _flowCacheClear() {
+  _flowGen++; Object.keys(_flowInflight).forEach(k => { delete _flowInflight[k]; });
   if (typeof _flowDay !== 'undefined') Object.keys(_flowDay).forEach(k => { delete _flowDay[k]; });   // A447 — the director's shared reads too
   try {
-    for (let i = sessionStorage.length - 1; i >= 0; i--) {
-      const k = sessionStorage.key(i);
-      if (k && k.indexOf(_FLOW_CACHE_PREFIX) === 0) sessionStorage.removeItem(k);
-    }
+    const names = [];   // A452 — collected first: the browser may reorder them after each removal, and one old list was then left behind
+    for (let i = 0; i < sessionStorage.length; i++) { const k = sessionStorage.key(i); if (k && k.indexOf(_FLOW_CACHE_PREFIX) === 0) names.push(k); }
+    names.forEach(k => sessionStorage.removeItem(k));
   } catch (e) { /* ignore */ }
 }
 
@@ -145,6 +146,7 @@ async function fetchFlow(action, params = {}, opts = {}) {
     if (hit !== null) return hit;
     if (_flowInflight[q]) return _flowInflight[q];
   }
+  const gen = _flowGen;
   const run = (async () => {
     const attempts = 2, t0 = Date.now();   // A432 — the portal already asks Google twice; a third and fourth only queue
     let lastErr;
@@ -179,7 +181,7 @@ async function fetchFlow(action, params = {}, opts = {}) {
            storage for 60s and survive navigation. It stays in memory for the call's lifetime;
            sealing that needs a role-aware projection on the server. */
         _flowTime(action, t0, data, i + 1);   // A430 P4
-        if (!opts.noStore) _flowCacheSet(q, data);
+        if (!opts.noStore && gen === _flowGen) _flowCacheSet(q, data);
         if (!opts.noStore && _FLOW_LAST_ACTIONS[action] && data && data.success) {   // A428
           try { sessionStorage.setItem(_FLOW_LAST_PREFIX + q, JSON.stringify({ t: Date.now(), data })); } catch (e) { /* too big: no last-known copy */ }
         }
@@ -196,7 +198,7 @@ async function fetchFlow(action, params = {}, opts = {}) {
   })();
   _flowInflight[q] = run;
   try { return await run; }
-  finally { delete _flowInflight[q]; }
+  finally { if (_flowInflight[q] === run) delete _flowInflight[q]; }
 }
 
 /** POST mutation. Items/objects are JSON-stringified by the caller as needed. */
@@ -1589,6 +1591,8 @@ function flowQuotationOwner(q) {
   return String(o.salesperson || o.createdBy || '').trim();
 }
 
+/** A452 — is this quotation waiting for management: a new one, or a change to one already approved (FlowAPI 217)? */
+function flowQuoteForMgmt(q) { return q.status === 'Pending Management' || q.status === 'Pending Director' || q.revState === 'Waiting'; }
 function flowQuotationNet(q) {
   return flowQuotationGross(q) * (1 - flowQuotationDiscountPct(q) / 100);
 }
@@ -1854,11 +1858,15 @@ function flowQuotationNetItems(q, optionNo) {
     const k = flowQuotationOptionKey(it);
     return !k || k === want;
   });
-  return chosen.map(it => ({
-    itemNo: it.itemNo, itemName: it.itemName, itemId: it.itemId,
-    qty: flowNum(it.qty),
-    price: pct ? flowNum(it.price) * factor : flowNum(it.price),
-  }));
+  return chosen.map(it => {
+    const out = { itemNo: it.itemNo, itemName: it.itemName, itemId: it.itemId,
+      qty: flowNum(it.qty),
+      price: pct ? flowNum(it.price) * factor : flowNum(it.price) };
+    /* A452 — a hire line keeps what makes it a hire. Without these a 14-day hire became an order for one day's price, and
+       its refundable deposit came through as an ordinary sale. A supply line reads none of the three and is as it was. */
+    ['chargeKind', 'rateBasis', 'duration'].forEach(k => { if (it[k]) out[k] = it[k]; });
+    return out;
+  });
 }
 
 /** Net ex-VAT for one specific option (base + that option), for the SO picker and the approval

@@ -147,7 +147,9 @@ function qcToggleCreate(open) {
 }
 
 /* Clear the builder back to a blank quotation (leaves the remembered doc defaults in place). */
+let qcWasV3 = false;   // A452 — the quotation in the form was made on the new page
 function qcResetForm() {
+  qcWasV3 = false;
   qcQuotationNo = '';
   qcPdfPendingNo = '';                                    // A385
   const more = document.getElementById('qcMore'); if (more) more.open = true;
@@ -320,6 +322,7 @@ function qcLoadExisting(q) {
     // A281 — the hire shape, straight off QuotationItems. A supply line reads three blanks.
     chargeKind: String(it.chargeKind || '').trim(),
     rateBasis: String(it.rateBasis || '').trim() || String(it.uom || '').trim(),
+    duration: num(it.duration) || '',                      // A452 — never read back before, so opening a hire to edit set it to 1 day
     scope: ''                                              // A235 — filled from layoutJson just below
   }));
   /* A281 — the quotation's own type, restored BEFORE the rows render so the columns come back with
@@ -358,8 +361,11 @@ function qcLoadExisting(q) {
                     .map(b => ({ t: String((b || {}).t || ''), b: String((b || {}).b || '') }));
       it.hidePrice = !!e.hide;
       it.group = String(e.g || '');                                   // A241
+      it.more = {};                                        // A452 — what only the new page writes (asked for, brand, model, client's code, details) rides along untouched
+      ['ask', 'br', 'md', 'cc', 'sp'].forEach(k => { if (e[k] && e[k].length) it.more[k] = e[k]; });
     });
   }
+  qcWasV3 = Number(lay.v) >= 3;
   // A205: restore which option the stored total was built from, so reopening and re-saving does not
   // silently re-target the total to the cheapest.
   qcRecommended = String(q.recommendedOption || '').trim();
@@ -1754,13 +1760,14 @@ function qcLayoutJson() {
     if (blocks.length) e.blocks = blocks;
     if (i.hidePrice) e.hide = true;
     if (String(i.group || '').trim()) e.g = String(i.group).trim();   // A241
+    if (i.more) Object.assign(e, i.more);                             // A452
     return e;
   });
-  if (scopes.some(e => e.s.trim() || e.blocks || e.hide || e.g)) lay.itemScopes = scopes;
+  if (scopes.some(e => e.s.trim() || e.blocks || e.hide || e.g || e.ask || e.br || e.md || e.cc || e.sp)) lay.itemScopes = scopes;
   /* A241 — the DESIGN STAMP. Saving is what marks a record as "edited", and an edited record moves
      to the new document design; everything untouched keeps the look its client already has. Written
      unconditionally on save, so a quotation created today is design 2 from birth. */
-  lay.v = 2;
+  lay.v = qcWasV3 ? 3 : 2;   // A452 — one made on the new page keeps its own look
   return JSON.stringify(lay);
 }
 
@@ -2278,6 +2285,14 @@ async function qcSavePdf(no) {
       };
     });
   }
+  /* A452 — a quotation made on the new page is printed by that page's own rules, from the record, so both pages give one PDF */
+  if (rec && payload.designVersion >= 3 && typeof qmPdfPayload === 'function') {
+    const pics = {}; payload.items.forEach((i, n) => { const k = String(((rec.items || [])[n] || {}).lineKey || ''); if (k && i.imageDataUrl) pics[k] = i.imageDataUrl; });
+    const own = qmPdfPayload(qmBase(rec, dt), { no, rev: Number(rec.rev) || 0, photos: pics });
+    if (payload.brochures) own.brochures = payload.brochures;
+    own.doc = Object.assign({}, own.doc, payload.doc, { cameBy: own.doc.cameBy });
+    Object.keys(payload).forEach(k => delete payload[k]); Object.assign(payload, own);
+  }
   const res = await fetch('/flow/quotation-pdf', {
     method: 'POST', headers: hxAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(payload)
   });
@@ -2311,10 +2326,15 @@ async function qcSavePdf(no) {
       items: (src.items || []).map(it => `${it.itemNo}|${num(it.qty)}|${num(it.price)}`)
     }
   };
-  await postFlow('saveQuotationPDF', {
+  const filed = await postFlow('saveQuotationPDF', {
     quotationNo: no, fileName: 'Quotation_' + no + '.pdf',
     pdfBase64: b64, pdfData: JSON.stringify(stamp)
   });
+  /* A452 (A401) — read the answer. A refused save used to look like a good one: 2026-6200 went to approval with no PDF. */
+  if (!filed || !filed.success) {
+    const why = (filed && filed.message) || 'no answer from the server';
+    throw new Error(qcPdfPendingNo ? why : 'The quotation is saved, but its PDF was not filed: ' + why + ' Press the button again.');
+  }
 
   /* A178 — archive the photos AFTER the document is filed, so a Drive hiccup here can never cost the
      deliverable. Returns a warning string for the caller to append to its success message. */

@@ -4900,16 +4900,17 @@ function _photoLineKey(fileName) {
 function getQuotationPhotos(p) {
   var no = String((p && p.quotationNo) || '');
   if (!no) return { success: false, message: 'quotationNo is required.' };
-  var out = [];
+  // A452 — kind 'Brochure': the PDF pages a rep attached, read back so a later version of the quotation still carries them
+  var out = [], kind = String((p && p.kind) || '') === 'Brochure' ? 'Brochure' : 'Item Photo';
   _rows('Documents').forEach(function (d) {
     if (String(d['Module']) !== 'Quotation') return;
     if (String(d['Ref No']) !== no) return;
-    if (String(d['Doc Type']) !== 'Item Photo') return;
+    if (String(d['Doc Type']) !== kind) return;
     var id = String(d['File ID'] || '');
     if (!id) return;
     try {
       var blob = DriveApp.getFileById(id).getBlob();
-      out.push({ docId: d['Doc ID'], lineKey: _photoLineKey(d['File Name']),
+      out.push({ docId: d['Doc ID'], lineKey: kind === 'Brochure' ? '' : _photoLineKey(d['File Name']),
                  fileName: d['File Name'] || '', mimeType: blob.getContentType(),
                  base64: Utilities.base64Encode(blob.getBytes()) });
     } catch (e) { /* a trashed or unreadable file must not break the whole load */ }
@@ -5092,7 +5093,7 @@ function createQuotation(p) {
     }
   }
   // A452 — a rep's quotation is theirs; the office may name whose it is. The number is given here, inside the lock.
-  var ownerNew = (String(p.actorRole || '').toLowerCase() === 'sales' && String(p.actorName || '').trim()) || p.salesperson || p.createdBy || '';
+  var ownerNew = (/^(sales|leadgen)$/i.test(String(p.actorRole || '')) && String(p.actorName || '').trim()) || p.salesperson || p.createdBy || '';
   var no = p.quotationNo || (p.autoNumber ? _quoAutoNo(ownerNew) : _nextNumber('Quotations', 1, 'QTN'));
   // A205: base lines + the recommended option only — never the sum of mutually exclusive options.
   var recommended = _quotationRecommended(items, p.recommendedOption);
@@ -5104,7 +5105,7 @@ function createQuotation(p) {
      login posting status 'Approved' skipped admin and management and could send the quotation. */
   var initialStatus = String(p.status || '') === 'Draft' ? 'Draft' :
     (_isMgmtTier(creatorRole) ? 'Approved' : (_isAdminTier(creatorRole) ? 'Pending Management' : 'Pending Admin'));
-  _append('Quotations', [no, p.date || _now(), p.customer, initialStatus, total, p.createdBy || '', _now(), '',
+  _append('Quotations', [no, p.date || _now(), p.customer, initialStatus, total, p.createdBy || String(p.actorName || '').trim(), _now(), '',
     creatorRole, '', '', '', p.subject || '', _num(p.discountPct) || 0,
     '', p.plantSite || '', p.clientRefNo || '', p.prNo || '', p.layoutJson || '',
     recommended,
@@ -14308,6 +14309,7 @@ function _qmChanges(a, b) {
   txt('email', 'Email', da.email, db.email);
   txt('note', 'Note', da.note, db.note);
   ['sigName', 'sigDesignation', 'sigMobile', 'sigViber', 'sigEmail'].forEach(function (k) { txt('sig', { sigName: 'Signed by', sigDesignation: 'Your title', sigMobile: 'Your mobile', sigViber: 'Your Viber', sigEmail: 'Your email' }[k], da[k], db[k]); });
+  if ((da.descMode === 'short') !== (db.descMode === 'short')) add('details', 'Details under the items', da.descMode === 'short' ? 'Left out' : 'Shown', db.descMode === 'short' ? 'Left out' : 'Shown', true);
   if (!la.photos !== !lb.photos && la.photos !== undefined) add('photos', 'Photos', la.photos ? 'Shown' : 'Not shown', lb.photos ? 'Shown' : 'Not shown');
   return out.sort(function (x, y) { return (y.big ? 1 : 0) - (x.big ? 1 : 0); });
 }
@@ -14393,7 +14395,7 @@ function _quoStored(q, itemRows) {
     vatOption: String(q['VAT Option'] || pd.vatOption || ''), vatReason: String(q['VAT Reason'] || ''), budget: String(q['Budget'] || ''), cameBy: String(q['Came By'] || ''),
     plantSite: String(q['Plant Site'] || ''), clientRefNo: String(q['Client Ref No'] || ''), quoteType: String(q['Type'] || ''), serviceKind: String(q['Service Kind'] || ''),
     recommendedOption: String(q['Recommended Option'] || ''), layoutJson: String(q['Layout JSON'] || ''),
-    docJson: String(q['Doc JSON'] || '') || (pd.doc ? JSON.stringify(pd.doc) : ''),
+    docJson: String(q['Doc JSON'] || '') || (pd.doc ? JSON.stringify(pd.descMode === 'short' ? Object.assign({}, pd.doc, { descMode: 'short' }) : pd.doc) : ''),
     items: its.map(function (r, i) {
       return { itemNo: String(r['Item No'] == null ? '' : r['Item No']), itemName: String(r['Item Name'] == null ? '' : r['Item Name']), qty: _num(r['Quoted Qty']), price: _num(r['Quoted Price']),
         origItemNo: String(r['Orig Item No'] || ''), origItemName: String(r['Orig Item Name'] || ''), vat: String(r['Supplier VAT'] || ''), uom: String(r['UOM'] || ''),
@@ -14617,7 +14619,7 @@ function _quoDevRefusal(dev) {
 function _quoBrands() { try { return _qmJson((getFlowSettings().data || {}).brandWarranty); } catch (e) { return {}; } }
 function getQuoteForm(p) {
   var role = _ibRole(p), office = ['admin', 'management', 'director', 'accounting'].indexOf(role) >= 0;
-  if (!office && role !== 'sales') return { success: false, message: 'The quotation page is for sales and the office.' };
+  if (!office && role !== 'sales' && role !== 'leadgen') return { success: false, message: 'The quotation page is for sales and the office.' };
   var n = _quoNextSeq(), brands = _quoBrands(), tax = {}, out = [];
   _rows('Clients').forEach(function (r) {
     var k = _canonKey(r['Customer']); if (!k) return;

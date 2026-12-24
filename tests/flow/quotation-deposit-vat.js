@@ -36,7 +36,7 @@ const LINES = [
 
 /** Boot the real configurator, then set the state the form would be in. */
 function totals(items, { type = 'Service', discount = 0, vat = 'inclusive', options = false, rec = '' } = {}) {
-  const p = page(['js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html',
+  const p = page(['js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations-classic.html',
                  { username: 'Neil Estur', role: 'admin', name: 'Neil Estur' });
   p.els.qcQuoteType.value = type;
   p.els.qcDiscount.value = String(discount);
@@ -150,7 +150,7 @@ sec('11 · A283 — a row added AFTER switching to Service is a hire line');
    Silent half: that line billed for ONE rate-unit instead of seven, and a Deposit row added the
    same way would have posted as taxable revenue instead of the 2100 liability. */
 {
-  const p = page(['js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html',
+  const p = page(['js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations-classic.html',
                  { username: 'Neil Estur', role: 'admin', name: 'Neil Estur' });
   p.els.qcQuoteType.value = 'Service';
   p.els.qcDiscount.value = '0';
@@ -183,7 +183,7 @@ sec('11 · A283 — a row added AFTER switching to Service is a hire line');
 
 sec('12 · switching back to Supply strips the hire shape');
 {
-  const p = page(['js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html',
+  const p = page(['js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations-classic.html',
                  { username: 'Neil Estur', role: 'admin', name: 'Neil Estur' });
   p.els.qcQuoteType.value = 'Service';
   p.els.qcDiscount.value = '0';

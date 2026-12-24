@@ -19,7 +19,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, make_response
 from pypdf import PdfReader, PdfWriter
 
-from pdf_generators.flow_quotation_pdf import (build_quotation_pdf_bytes, build_summary_table,
+from pdf_generators.flow_quotation_pdf import (build_quotation_pdf_bytes, build_summary_table, money2,
                                               rate_span, _norm_bullets)
 from pdf_generators.quotation_parser import parse_quotation_pdf
 from pdf_generators.po_pdf import PODocTemplate
@@ -239,6 +239,7 @@ def quotation_pdf():
     # type back to Supply leaves a rate basis on the rows, and without this gate the totals would go
     # on multiplying on a document that no longer has a duration column to show for it.
     _is_svc = _s(data.get("docType")).strip().lower() == "service"
+    _v3 = _num(data.get("designVersion")) >= 3   # A452
     items, images, total_ex_vat = [], {}, 0.0
     for idx, it in enumerate(raw_items, start=1):
         # A173: a non-dict entry used to raise AttributeError HERE, outside the try that wraps the
@@ -261,7 +262,7 @@ def quotation_pdf():
             "product_code": _s(it.get("itemNo")),
             "quantity": qty,
             "total_amount": price,
-            "total_unit_price": qty * price * _span,
+            "total_unit_price": money2(qty * price * _span) if _v3 else qty * price * _span,
             # A282 — printed as its own DURATION column on a hire document.
             "duration": _span,
             "description": _s(it.get("description")),
@@ -366,7 +367,7 @@ def quotation_pdf():
                     and _s(i.get("charge_kind")).strip().lower() != "deposit")
     summary = build_summary_table(total_ex_vat, data.get("vatOption", "inclusive"),
                                   _num(data.get("discountPct")),
-                                  vat_base=_vat_base if _is_service else None)
+                                  vat_base=_vat_base if _is_service else None, exact=_v3)
 
     try:
         pdf_bytes = build_quotation_pdf_bytes(items, images, client_details, terms,
@@ -816,9 +817,9 @@ SECURE_ROLES = {
     "addExpense": _OPS, "updateExpense": _OPS, "deleteExpense": _OPS, "reclassifyExpenses": _OPS,
     "importExpenses": _OFFICE,   # management-home files payroll as expenses
     "setOpeningBalance": _OPS, "deleteMigratedRecords": frozenset({"admin", "director"}),
-    # A452 — quotations are made and changed by sales and the office. FlowAPI checks WHOSE quotation it is; an HR or lead-gen
-    # login has none (it could rewrite, re-file or delete any of them)
-    **{a: _OFFICE | {"sales"} for a in ("createQuotation", "createQuotationFromPR", "updateQuotation", "deleteQuotation",
+    # A452 — quotations are made and changed by sales, lead-gen (A280, from their own requests) and the office. FlowAPI checks
+    # WHOSE quotation it is; an HR, marketing or warehouse login has none (it could rewrite, re-file or delete any of them)
+    **{a: _OFFICE | {"sales", "leadgen"} for a in ("createQuotation", "createQuotationFromPR", "updateQuotation", "deleteQuotation",
                                         "saveQuotationPDF", "submitQuotationApproval", "sendQuotation", "reviseQuotation",
                                         "saveQuotationChange", "takeBackQuotation", "closeQuotation", "reopenQuotation")},
     "saveBrandWarranty": frozenset({"admin", "director"}),

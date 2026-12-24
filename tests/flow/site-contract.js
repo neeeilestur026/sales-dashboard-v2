@@ -45,7 +45,7 @@ const PASSED = ['index.html', 'change-password.html', 'email-setup.html', 'leave
   'accounting-home.html', 'accounting-billing.html', 'accounting.html', 'accounting-daily-report.html', 'accounting-summary.html',
   'flow-accounting.html', 'flow-ap-aging.html', 'flow-ar-aging.html', 'flow-clients.html', 'flow-collections.html', 'flow-commissions.html', 'flow-expenses.html',
   'flow-guide.html', 'flow-home.html', 'flow-inventory.html', 'flow-invoices.html', 'flow-ledger.html', 'flow-lifecycle.html', 'flow-other-payables.html',
-  'flow-payment-requests.html', 'flow-payments.html', 'flow-pricing-request.html', 'flow-purchase-orders.html', 'flow-quotations.html', 'flow-receiving.html',
+  'flow-payment-requests.html', 'flow-payments.html', 'flow-pricing-request.html', 'flow-purchase-orders.html', 'flow-quotations.html', 'flow-quotations-classic.html', 'flow-receiving.html',
   'flow-sales-orders.html', 'flow-shipments.html', 'flow-suppliers.html', 'flow-travel.html',
   'migrate-collections.html', 'migrate-expenses.html', 'migrate-pricing.html', 'migrate-sales-orders.html', 'migrate-so-costs.html', 'reconcile-2026-costs.html',
   'replace-2026-sos.html', 'update-2025-costs.html', 'supplier-quotation.html', 'payment-requests.html', 'sales-orders.html', 'mi-queue.html', 'mro-queue.html',
