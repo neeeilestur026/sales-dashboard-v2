@@ -487,7 +487,8 @@ function qpOpen(id, field) {
 }
 function qpInView(el) {
   const r = el.getBoundingClientRect(), top = (parseFloat(hxToken('--l-bar')) || 0) + 64;
-  if (r.top < top || r.top > window.innerHeight * 0.7) window.scrollTo({ top: window.scrollY + r.top - top - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const box = el.querySelector('.qp-fold'), low = box ? box.getBoundingClientRect().top : r.top;   // the boxes to fill in must be seen, not only the part that was tapped
+  if (r.top < top || r.top > window.innerHeight * 0.7 || low > window.innerHeight * 0.6) window.scrollTo({ top: window.scrollY + r.top - top - 8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function qpShut(back) {
   const id = QP && QP.open; if (!id) return;
