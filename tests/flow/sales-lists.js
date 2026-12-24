@@ -182,7 +182,7 @@ async function prPage(session, settings) {
   ok('  Park and the send-date estimate kept a home', /async function qPark\(no\)/.test(QJ) && /id="qBackfillBtn"[^>]*onclick="qOpenBackfill\(\)"/.test(QH) && /<div id="qMsg"/.test(QH));
 
   sec('5 · a quotation from a request: fewer steps, no error');
-  const cp = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations.html', { username: 'sales1', name: 'Kimberlyn Blones', role: 'sales' }, { withAuth: true });
+  const cp = page(['js/client-rollup.js', 'js/flow-pricing-engine.js', 'js/flow-quote-configurator.js'], 'flow-quotations-classic.html', { username: 'sales1', name: 'Kimberlyn Blones', role: 'sales' }, { withAuth: true });
   cp.ctx.__pr = { prNo: 'PR-READY', customer: 'Philcement Corporation', status: 'Returned to Sales', docJson: JSON.stringify({ companyAddress: 'Km 23 Ortigas Ave, Taytay', contactPerson: 'Joy Ramos' }), items: [it(1, 1200), it(2, 300)] };
   cp.ctx.__posts = [];
   cp.run(`var qCfg = {}; var qList = [{ quotationNo: '2026-590-KPB-PHILCEMENT-PUMP', createdBy: 'Kimberlyn Blones', date: '2026-10-01' }];
@@ -213,7 +213,7 @@ async function prPage(session, settings) {
   cp.els.qcNo.value = '';
   await cp.run('qcSuggestNo("Philcement", "Wrench", false)');
   eq('switched off (quoteNoSuggest / quoteOneStep): the number box stays empty and a Draft is saved', [cp.els.qcNo.value, cp.run('qcOneStepOn()')], ['', false]);
-  const H = read('flow-quotations.html'), CJ = read('js/flow-quote-configurator.js');
+  const H = read('flow-quotations-classic.html'), CJ = read('js/flow-quote-configurator.js');
   ok('the scope box has no pre-written text in it, and a short hint instead', /<textarea id="qcScopeText" oninput="qcScopeTick\(\)"><\/textarea>/.test(H) && !/Baudouin/.test(H) && /One entry per line\./.test(H));
   ok('a quotation by hand for a client with a priced request waiting is offered that request instead', /async function qcReadyPrHint\(\)/.test(CJ) && /Quote from it instead/.test(CJ));
   ok('the request is read fresh on this path', /fetchFlow\('getPricingRequests', scoped, \{ fresh: true \}\)/.test(CJ));

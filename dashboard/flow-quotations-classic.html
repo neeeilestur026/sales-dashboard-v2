@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quotations</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/flow.css">
+  <link rel="stylesheet" href="css/flow-screen.css">
+<style>
+  /* A175 — the Quote Configurator is now the create surface on this page: form on the left,
+     the REAL generated PDF on the right. The history below is untouched. */
+  /* A236 — the form column leads slightly now. It used to trail the preview (1 : 1.05), which left
+     the items table 565px against the 640px it needs once Scope has its own column, so the table
+     scrolled sideways on every desktop. 1.3 : 1 clears the 640px floor with room to spare and still
+     leaves the preview ~505px, which renders the PDF legibly. */
+  .qc-wrap { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  /* A200 — let each grid child shrink to its track instead of its content's min-content, so the
+     item table can never push the builder column under the preview pane. */
+  .qc-wrap > div { min-width: 0; }
+  @media (max-width: 1200px) { .qc-wrap { grid-template-columns: minmax(0, 1fr); } }
+
+  .qc-pane { background: var(--hx-card); border: 1px solid var(--hx-hair); border-radius: 18px; padding: 1.1rem 1.2rem; }
+  .qc-pane h3 { margin: 0 0 .75rem; font-size: .95rem; font-weight: 800; letter-spacing: .02em; }
+  .qc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem .9rem; }
+  .qc-grid .full { grid-column: 1 / -1; }
+  .qc-grid label { display: block; font-size: .72rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .04em; color: var(--hx-ink-3); margin-bottom: .25rem; }
+  .qc-grid input, .qc-grid select, .qc-grid textarea { width: 100%; padding: .5rem .6rem; border: 1px solid var(--hx-hair);
+    border-radius: 9px; font: inherit; font-size: .86rem; background: var(--hx-card); }
+  .qc-grid textarea { min-height: 66px; resize: vertical; }
+
+  /* item rows */
+  /* A200 — fixed layout so the column widths below are honoured and a long description flexes into
+     the remaining space, instead of auto-layout widening the table under the preview pane.
+     A236 — min-width, because fixed layout has no give: with the live preview open this pane is only
+     ~565px, and seven columns of percentages divided into that produced cells too narrow for their
+     own contents, which then drew ON TOP of the next column (the photo button in A200, the scope
+     button in A235 — the same regression twice). 640px is the MEASURED floor, not an estimate: the
+     three button columns need 93 + 91 + 27px for their contents ("✓ photo" plus its clear ✕ is the
+     widest, and it came in 3px over the first estimate — hence the assertion below), and the four
+     inputs need 77 + 51 + 77 + 160px to stay usable with the Option column showing. Under 640px the
+     table keeps its designed widths and the wrapper scrolls — what that overflow-x:auto div is for. */
+  #qcItems { width: 100%; min-width: 640px; border-collapse: collapse; table-layout: fixed; }
+  #qcItems th { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--hx-ink-3);
+    text-align: left; padding: .35rem .3rem; border-bottom: 1px solid var(--hx-hair); }
+  #qcItems td { padding: .3rem .25rem; vertical-align: middle; }
+  #qcItems input { width: 100%; padding: .4rem .5rem; border: 1px solid var(--hx-hair); border-radius: 8px;
+    font: inherit; font-size: .84rem; }
+  #qcItems td.num input { text-align: right; }
+  .qc-del { background: none; border: none; color: var(--hx-red); cursor: pointer; font-size: 1rem; line-height: 1; padding: .25rem .35rem; }
+  .qc-photo-btn { font-size: .7rem; padding: .25rem .35rem; white-space: nowrap; }
+  .qc-photo-on { color: var(--hx-ok); font-weight: 700; }
+  /* A235 — the per-item scope button. A236 — it has its own COLUMN now; it spent A235 sharing the
+     13% Photo cell with the photo button, needed 145px of the 74px available, and overhung the
+     remove button by 84px. */
+  .qc-scope-btn { font-size: .7rem; padding: .25rem .35rem; white-space: nowrap; }
+  .qc-scope-on { color: var(--hx-navy-text); font-weight: 700; }
+  .qc-scope-hint { font-size: .74rem; color: var(--hx-ink-3); margin: .1rem 0 .5rem; }
+  .qc-scope-count { font-size: .72rem; color: var(--hx-ink-3); margin-top: .4rem; }
+  #qcScopeText { width: 100%; min-height: 220px; font: 13px/1.55 var(--hx-text);
+    padding: .6rem .7rem; border: 1px solid var(--hx-hair); border-radius: 8px;
+    resize: vertical; box-sizing: border-box; }
+  #qcScopeText:focus { outline: none; border-color: var(--hx-navy);
+    box-shadow: var(--hx-sh-1); }
+
+  /* live totals — these update on every keystroke, with no server round trip */
+  .qc-tot { margin-top: .9rem; border-top: 1px solid var(--hx-hair); padding-top: .7rem; }
+  .qc-tot .row { display: flex; justify-content: space-between; gap: 1rem; font-size: .86rem; padding: .18rem 0; }
+  .qc-tot .row.grand { font-weight: 800; font-size: 1rem; border-top: 1px solid var(--hx-hair);
+    margin-top: .35rem; padding-top: .45rem; }
+  .qc-tot .row .v { font-variant-numeric: tabular-nums; }
+  .qc-tot .row.disc .v { color: var(--hx-red); }
+
+  /* preview pane */
+  .qc-prevwrap { position: sticky; top: 84px; }
+  .qc-prevhead { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
+  .qc-prevstate { font-size: .74rem; color: var(--hx-ink-3); display: flex; align-items: center; gap: .4rem; }
+  .qc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--hx-ok); display: inline-block; }
+  .qc-dot.busy { background: var(--hx-warn); animation: qcPulse 1s ease-in-out infinite; }
+  .qc-dot.err { background: var(--hx-red); }
+  @keyframes qcPulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+  .qc-frame { position: relative; width: 100%; height: calc(100vh - 260px); min-height: 460px;
+    border: 1px solid var(--hx-hair); border-radius: 12px; overflow: hidden; background: var(--hx-inset); }
+  .qc-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+  /* the previous document stays visible while the next renders — never a blank flash */
+  .qc-frame.busy iframe { opacity: .45; transition: opacity .18s ease; }
+  .qc-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    text-align: center; padding: 2rem; color: var(--hx-ink-3); font-size: .86rem; }
+  .qc-wake { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--hx-slab); color: var(--hx-slab-ink);
+    font-size: .74rem; padding: .4rem .7rem; border-radius: 999px; }
+
+  .qc-blocks { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .qc-tog { display: inline-flex; align-items: center; gap: .35rem; font-size: .78rem; font-weight: 600;
+    border: 1px solid var(--hx-hair); border-radius: 999px; padding: .3rem .65rem; cursor: pointer; background: var(--hx-card); }
+  .qc-tog input { margin: 0; }
+  .qc-note { font-size: .74rem; color: var(--hx-ink-3); margin-top: .4rem; }
+  .qc-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .9rem; }
+
+  /* the create half sits above the history and collapses so the list stays the landing view */
+  .qc-createhead { display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    flex-wrap: wrap; margin-bottom: .75rem; }
+  .qc-createhead h3 { margin: 0; font-size: .95rem; font-weight: 700; }
+  #qcCreate[hidden] { display: none; }
+</style>
+  <link rel="stylesheet" href="css/client-pick.css">
+  <link rel="stylesheet" href="css/sales-lists.css">
+  <link rel="stylesheet" href="css/ledger.css">
+  <link rel="stylesheet" href="css/apple.css">
+</head>
+<body class="flow-screen">
+  <script src="js/theme.js"></script>
+  <header class="navbar" id="navbar"></header>
+  <main class="main-content">
+      <div class="hband">
+        <div class="left">
+          <div class="dpill"><span class="d" id="hbDay">—</span><span class="m" id="hbMon">&nbsp;</span></div>
+          <div><div class="eyebrow">Process Flow · Step 2 of 6</div><h1>Quotations</h1><p>Load items from inventory and set quoted quantity &amp; price. Missing items can be added to inventory (even at zero stock).</p></div>
+        </div>
+        <!-- A432 — one New button: "+ New Quotation" on the form card -->
+      </div>
+        <nav class="stepper">
+          <a class="step done" href="flow-inventory.html"><span class="n">1</span>Inventory</a><span class="step-sep">&rsaquo;</span>
+          <a class="step cur" href="flow-quotations-classic.html"><span class="n">2</span>Quotation</a><span class="step-sep">&rsaquo;</span>
+          <a class="step" href="flow-sales-orders.html"><span class="n">3</span>Sales Order</a><span class="step-sep">&rsaquo;</span>
+          <a class="step" href="flow-purchase-orders.html"><span class="n">4</span>Purchase Order</a><span class="step-sep">&rsaquo;</span>
+          <a class="step" href="flow-receiving.html"><span class="n">5</span>Receiving</a><span class="step-sep">&rsaquo;</span>
+          <a class="step" href="flow-invoices.html"><span class="n">6</span>Invoice</a>
+        </nav>
+        <div class="flow-nav" id="flowNav" hidden></div>
+
+      <!-- A208: every tile shows the NET value of its bucket and a subtitle that describes exactly
+           the rows it counts. The old set mixed counts and money, and its "Open Value" tile summed
+           four statuses its own subtitle did not mention. -->
+      <div class="kpi-row">
+        <div class="kpi"><div class="top"><span class="l">Internal</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span></div><div class="v sm" id="kqInternal">—</div><div class="d" id="kqInternalN">drafting, in approval, or sent back for rework</div></div>
+        <div class="kpi"><div class="top"><span class="l">Ready to send</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></span></div><div class="v sm" id="kqApproved">—</div><div class="d" id="kqApprovedN">approved, not yet sent to the client</div></div>
+        <div class="kpi spot"><div class="top"><span class="l">With the client</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span></div><div class="v sm" id="kqSent">—</div><div class="d" id="kqSentN">sent, awaiting their decision</div><div class="d" id="kqSentNote" style="margin-top:2px;"></div></div>
+        <div class="kpi"><div class="top"><span class="l">Lost / not pursued</span><span class="chip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span></div><div class="v sm" id="kqClosed">—</div><div class="d" id="kqClosedN">closed without an order</div></div>
+      </div>
+      <div id="kqScope" class="no-print" style="font-size:0.76rem;color: var(--hx-ink-3);margin:-0.5rem 0 0.9rem 0.15rem;"></div>
+      <div id="kqDup" class="no-print" style="display:none;font-size:0.78rem;font-weight:600;color: var(--hx-warn);background: var(--hx-warn-soft);border-left: 3px solid var(--hx-warn);border-radius: 8px;padding:0.55rem 0.7rem;margin:0 0 0.9rem;"></div>
+
+    <!-- ═══ Create: the Quote Configurator (form left, the real PDF right) ═══ -->
+    <div class="chart-card" style="margin-bottom:1.25rem;">
+      <div class="qc-createhead">
+        <div>
+          <h3 id="formTitle">New Quotation</h3>
+          <p style="margin:.15rem 0 0;font-size:.8rem;color: var(--hx-ink-3);">Build the quotation and watch the
+            real document redraw beside it — the same PDF the customer receives, not a mock-up of it.</p>
+        </div>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-secondary" id="qcToggleBtn" onclick="qcNewQuotation()">+ New Quotation</button>
+        </div>
+      </div>
+
+      <div id="qcCreate" hidden>
+        <div id="qcMsg"></div>
+
+        <div class="qc-wrap">
+          <!-- ── left: the form ─────────────────────────────────────────── -->
+          <div>
+            <div class="qc-pane">
+              <h3>Quotation</h3>
+              <div class="qc-grid">
+                <div><label>Quotation No *</label><input type="text" id="qcNo" placeholder="your own code">
+                  <div class="qc-note" id="qcNoHint" hidden>Suggested: the next number this year, your initials, the client and the item. Change any part.</div></div>
+                <div><label>Date</label><input type="date" id="qcDate"></div>
+                <!-- A407 — a sales rep names the client from their Client Book (js/client-pick.js, shown by the configurator) -->
+                <div class="full" id="qcClientPickRow" hidden></div>
+                <div class="full"><label>Customer *</label><input type="text" id="qcCustomer" placeholder="Company name"></div>
+                <div class="full"><label>Subject *</label><input type="text" id="qcSubject" placeholder="e.g. KITO ELECTRIC CHAIN HOIST"></div>
+                <div><label>Discount % <span style="text-transform:none;font-weight:500;">(off the total, before VAT)</span></label>
+                  <input type="number" id="qcDiscount" min="0" max="100" step="any" value="0"></div>
+                <!-- A281 — SUPPLY or SERVICE. Service turns the line editor into a rate over a
+                     duration and prints SERVICE QUOTATION. Blank/Supply is what every existing
+                     quotation is and nothing about that document changes. -->
+                <div><label>Quotation type</label>
+                  <select id="qcQuoteType" onchange="qcTypeChanged()">
+                    <option value="">Supply — sale of goods</option>
+                    <option value="Service">Service — hire of a tool</option>
+                  </select></div>
+                <div id="qcServiceKindWrap" style="display:none;"><label>Service kind</label>
+                  <input type="text" id="qcServiceKind" placeholder="Tool rental" oninput="qcOnChange()"></div>
+                <div><label>VAT</label>
+                  <select id="qcVat">
+                    <option value="inclusive">VAT Inclusive</option>
+                    <option value="exclusive">VAT Exclusive</option>
+                    <option value="zero">Zero-Rated</option>
+                  </select></div>
+              </div>
+            </div>
+
+            <div class="qc-pane" style="margin-top:1rem;">
+              <h3>Items</h3>
+              <!-- A200 — wrap like the sibling tables (#listContainer, #qrItems) so any residual width
+                   scrolls inside the pane instead of bleeding under the live PDF preview. -->
+              <div style="overflow-x:auto;">
+              <table id="qcItems">
+                <!-- A205 — the Option column is 8%, taken from Item No and Photo so the row still
+                     totals 100% and the photo button stays reachable (the A200 regression).
+                     A236 — Scope is its own column. In A235 its button lived in the Photo cell, which
+                     put a second nowrap pill in a column sized for one and left the "PHOTO" heading
+                     sitting above a scope control. Widths are measured, not guessed: at the 700px
+                     floor above, Photo 14% = 98px holds "✓ photo" plus its clear ✕ (90px) and
+                     Scope 15% = 96px holds "✓ scope (12)" (91px), and the actions column 5% = 32px
+                     holds the ✕ (27px). Description takes the remainder — 33% with Option hidden,
+                     25% with it shown. -->
+                <thead><tr>
+                  <!-- A242: the "goes on this quotation" tick. Hidden unless the quotation is being
+                       built from a pricing request AND the backend understands a line selection. -->
+                  <th id="qcThPick" style="width:5%;display:none;" title="Tick the items that go on THIS quotation. Anything you leave stays on the pricing request and can be quoted later on a second quotation.">On&nbsp;qtn</th>
+                  <th id="qcThOption" style="width:8%;display:none;" title="Blank = an ordinary line, always charged. A number makes this an alternative — the client picks one option, and options are never summed together.">Option</th>
+                  <th id="qcThNo" style="width:12%;">Item No</th><th id="qcThDesc">Description</th>
+                  <th id="qcThKind" style="width:11%;display:none;" title="What the line charges for. Rental, Operator, Mobilization and Demobilization are service revenue; a Deposit is refundable and is never income.">Charge</th>
+                  <th id="qcThQty" style="width:8%;">Qty</th>
+                  <th id="qcThPrice" style="width:12%;">Unit Price</th>
+                  <th id="qcThBasis" style="width:9%;display:none;" title="What the rate is per. A time unit prints as '/ DAY' beside the rate; LOT and PC are flat charges and print nothing.">Per</th>
+                  <!-- A282 — HOW LONG, beside how many. A hire has two multipliers: the amount is
+                       qty x rate x duration. Only a rate per unit of TIME carries one; a LOT or PC
+                       charge shows a dash, because a flat fee has nothing to multiply. -->
+                  <th id="qcThDur" style="width:9%;display:none;" title="How long the hire runs, in the rate's own unit. The amount is Qty x Rate x Duration. A flat charge (LOT, PC) has no duration.">Duration</th>
+                  <th id="qcThPhoto" style="width:15%;">Photo</th>
+                  <th id="qcThScope" style="width:15%;" title="Scope of supply printed under this item's description on the quotation.">Scope</th>
+                  <th style="width:5%;"></th>
+                </tr></thead>
+                <tbody id="qcItemBody"></tbody>
+              </table>
+              </div>
+              <div class="qc-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="qcAddBtn" onclick="qcAddRow()">+ Add item</button>
+                <!-- A251 — management reprices the REQUEST; nothing carried that back into the
+                     quotation the client receives. This pulls the current quantities AND prices in,
+                     in place, so a repriced request does not need a second quotation for the same
+                     items. Quantity is included deliberately: leaving it out left REV1 of
+                     2026-449-NE-ACIC-GENSETS PHP 692,770 under the agreed figure. -->
+                <button type="button" class="btn btn-secondary btn-sm" id="qcRefreshPrBtn"
+                        style="display:none;" onclick="qcRefreshPricesFromPR()">Update from the request</button>
+              </div>
+
+              <!-- live, no server round trip -->
+              <div class="qc-tot" id="qcTotals"></div>
+            </div>
+
+            <!-- A385: on a quotation made from a request these are already filled in, so they fold away -->
+            <details class="qc-more" id="qcMore" open>
+            <summary class="qc-more-h">More details <span>layout, scope blocks, the client's contact and the terms</span></summary>
+            <div class="qc-pane" style="margin-top:1rem;">
+              <h3>Layout</h3>
+              <div class="qc-grid">
+                <div><label>Description detail</label>
+                  <select id="qcDescMode">
+                    <option value="long">Full — show each item's description</option>
+                    <option value="short">Short — item name only, tighter table</option>
+                  </select></div>
+                <div><label>Product photos</label>
+                  <select id="qcPhotos"><option value="on">Show photos</option><option value="off">Hide photos</option></select></div>
+              </div>
+            </div>
+
+            <div class="qc-pane" style="margin-top:1rem;">
+              <h3>Scope, Exclusions &amp; Options</h3>
+              <div class="qc-blocks" style="margin-bottom:.7rem;">
+                <label class="qc-tog"><input type="checkbox" id="qcBlkScope"> Scope of Supply</label>
+                <label class="qc-tog"><input type="checkbox" id="qcBlkExcl"> Exclusions</label>
+                <label class="qc-tog"><input type="checkbox" id="qcBlkOpts"> Options</label>
+              </div>
+              <div class="qc-grid">
+                <div class="full" id="qcScopeWrap" style="display:none;">
+                  <label>Scope of Supply — Included</label>
+                  <textarea id="qcScope" placeholder="One inclusion per line. Wrap a line in **asterisks** to make it a sub-heading — e.g. **Features**, **Standard Accessories**."></textarea>
+                </div>
+                <div class="full" id="qcExclWrap" style="display:none;">
+                  <label>Exclusions — unless otherwise stated in writing</label>
+                  <textarea id="qcExclusions" placeholder="One per line."></textarea>
+                </div>
+                <div class="full" id="qcOptsWrap" style="display:none;">
+                  <label>Available as Options — priced separately</label>
+                  <textarea id="qcOptions" placeholder="One per line as:  description | PHP 174,150.00"></textarea>
+                </div>
+              </div>
+              <div class="qc-note" id="qcBlkNote">Switch a block on to add it to the document. The scope of supply prints
+                under the first item’s description and continues onto the next page if it is long, so nothing is
+                dropped. Exclusions and Options print after the totals, and long lists there are still shortened
+                to fit the page — you will see all of it in the preview.</div>
+            </div>
+
+            <div class="qc-pane" style="margin-top:1rem;">
+              <h3>Document details</h3>
+              <div class="qc-grid">
+                <div class="full"><label>Address</label><input type="text" id="qcAddress"></div>
+                <div><label>Attention</label><input type="text" id="qcAttention"></div>
+                <div><label>Designation</label><input type="text" id="qcDesignation"></div>
+                <div><label>Email</label><input type="text" id="qcEmail"></div>
+                <div><label>RFQ No</label><input type="text" id="qcRfq"></div>
+                <!-- Prints in the same meta card as RFQ No, so it sits beside it here too. Carried from
+                     the pricing request on the ?fromPR path, and typeable on a direct quotation. -->
+                <div><label>Plant Site</label><input type="text" id="qcPlantSite" placeholder="delivery destination"></div>
+                <!-- A218: whose deal this is, which is not always who is typing it. -->
+                <div><label>Salesperson</label><select id="qcSalesperson"></select>
+                  <div style="font-size:.68rem;color: var(--hx-ink-3);margin-top:.15rem;">
+                    Whose deal this is. Change it if you are filing on someone else's behalf.</div></div>
+                <div><label>Validity</label><input type="text" id="qcValidity" placeholder="30 days"></div>
+                <div><label id="qcLblDelivery">Delivery</label><input type="text" id="qcDelivery" placeholder="1-3 weeks upon receipt of order"></div>
+                <div><label>Payment</label><input type="text" id="qcPayment" placeholder="30 days upon delivery"></div>
+                <div><label id="qcLblWarranty">Warranty</label><input type="text" id="qcWarranty" placeholder="1 year"></div>
+                <!-- A281 — the rental terms. A hire carries obligations a supply quotation has no
+                     words for: who transports the tool, who runs it, what happens if it comes back
+                     damaged. One per line, like Scope and Exclusions. -->
+                <div class="full" id="qcServiceTermsWrap" style="display:none;">
+                  <label>Rental terms &amp; conditions <span style="text-transform:none;font-weight:500;">(one per line — prints as its own block)</span></label>
+                  <textarea id="qcServiceTerms" rows="4" style="width:100%;box-sizing:border-box;"
+                    placeholder="The tool remains the property of H.O Estur Corporation at all times.&#10;Transport to and from site is for the client's account.&#10;The client is responsible for loss or damage while the tool is in their custody.&#10;The deposit is refunded on return of the tool in serviceable condition."
+                    oninput="qcOnChange()"></textarea></div>
+                <div><label>Signatory</label><input type="text" id="qcSigName"></div>
+                <div><label>Signatory title</label><input type="text" id="qcSigDesignation"></div>
+                <div><label>Viber</label><input type="text" id="qcSigViber"></div>
+                <div><label>Mobile</label><input type="text" id="qcSigMobile"></div>
+                <div class="full"><label>Signatory email</label><input type="text" id="qcSigEmail"></div>
+                <div class="full"><label>Note <span style="text-transform:none;font-weight:500;">(prints on the final page, Full format)</span></label>
+                  <input type="text" id="qcNote"></div>
+                <div class="full"><label>Attach PDFs <span style="text-transform:none;font-weight:500;">(appended after the quotation's last page)</span></label>
+                  <input type="file" id="qcBrochures" accept="application/pdf" multiple></div>
+              </div>
+            </div>
+
+            </details>
+
+            <div class="qc-actions" style="margin-top:1rem;">
+              <label class="qc-tog" id="qcSubmitWrap" hidden><input type="checkbox" id="qcSubmitNow" checked> Send for approval now</label>
+              <button type="button" class="btn btn-primary" onclick="qcFinalize()" id="qcFinalizeBtn">Finalize quotation</button>
+              <button type="button" class="btn btn-secondary" onclick="qcResetForm()">Reset</button>
+              <span class="cp-why" id="qcClientWhy" aria-live="polite" hidden></span>
+              <span id="qcModeHint" class="qc-note" style="display:none;flex-basis:100%;margin-top:.2rem;">
+                The figures above are locked to the saved quotation — only the document changes. Saved
+                product photos are restored automatically.</span>
+            </div>
+          </div>
+
+          <!-- ── right: the real document ───────────────────────────────── -->
+          <div class="qc-prevwrap">
+            <div class="qc-pane">
+              <div class="qc-prevhead">
+                <h3 style="margin:0;">Live document</h3>
+                <div class="qc-prevstate"><span class="qc-dot" id="qcDot"></span><span id="qcState">ready</span></div>
+              </div>
+              <div class="qc-frame" id="qcFrameWrap">
+                <iframe id="qcFrame" title="Quotation preview"></iframe>
+                <div class="qc-empty" id="qcEmpty">Fill in a customer and at least one priced item —<br>the document appears here.</div>
+              </div>
+              <div class="qc-note">This is the actual PDF from the same generator that produces the customer's copy,
+                so what you see here is exactly what gets sent — page breaks included.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="flow-actions" style="justify-content:space-between;">
+        <h3 style="font-size:0.95rem;font-weight:600;">Quotations</h3>
+        <div style="display:flex;gap:0.5rem;align-items:center;">
+          <button class="btn btn-sm btn-secondary" id="qBackfillBtn" data-tool="Estimate missing send dates" style="display:none;" onclick="qOpenBackfill()">Estimate missing send dates</button>
+          <a class="btn btn-sm btn-secondary" id="qImportLink" href="admin-import-quotation.html" style="display:none;">Import a quotation</a>   <!-- A450 — it left admin's menu -->
+          <button class="btn btn-sm btn-secondary" onclick="loadQuotations()">Refresh</button>
+          <button type="button" class="btn btn-sm btn-secondary hx-tools" data-tools aria-haspopup="menu" aria-expanded="false">Tools</button>
+        </div>
+      </div>
+      <!-- A385: Park and the send-date estimate report here (the worklist card that held this line is gone) -->
+      <div id="qMsg" class="flow-msg" style="display:none;margin-bottom:0.6rem;"></div>
+
+      <!-- Older quotations stay fully actionable — pick the month one was created in to find it. -->
+      <div class="flow-actions no-print" style="gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.6rem;">
+        <label style="font-size:0.78rem;font-weight:600;color: var(--hx-ink-2);">Month</label>
+        <select id="qMonthFilter" onchange="renderQuotationList()"
+                style="padding:0.4rem 0.6rem;border-radius: 8px;border: 1px solid var(--hx-hair);background: var(--hx-card);color: var(--hx-ink);font-size:0.85rem;min-width:150px;">
+          <!-- A208: a rolling default, so this figure cannot quietly become an all-time number
+               next year. On today's data all 77 quotations are inside 90 days, so it changes
+               nothing yet — that is the point. -->
+          <option value="last90">Last 90 days</option>
+          <option value="">All time</option>
+        </select>
+        <label style="font-size:0.78rem;font-weight:600;color: var(--hx-ink-2);">Show</label>
+        <select id="qStatusFilter" onchange="renderQuotationList()"
+                style="padding:0.4rem 0.6rem;border-radius: 8px;border: 1px solid var(--hx-hair);background: var(--hx-card);color: var(--hx-ink);font-size:0.85rem;">
+          <option value="active">Active</option>
+          <!-- A208: 'Rejected' is an INTERNAL approval refusal — the row is editable again and the
+               button says Re-submit. It stays inside Active because someone still has to fix it;
+               this option only isolates it in one click. -->
+          <option value="rework">Rejected (needs rework)</option>
+          <option value="closed">Closed (Not Pursued / Lost / Cancelled)</option>
+          <option value="all">All</option>
+        </select>
+        <input type="text" id="qSearch" placeholder="Search quotation no, customer or subject..." oninput="renderQuotationList()"
+               style="flex:1;min-width:220px;padding:0.4rem 0.65rem;border-radius: 8px;border: 1px solid var(--hx-hair);background: var(--hx-card);color: var(--hx-ink);font-size:0.85rem;">
+        <span id="qListCount" style="font-size:0.78rem;color: var(--hx-ink-3);font-variant-numeric:tabular-nums;"></span>
+      </div>
+
+      <div id="listContainer" style="overflow-x:auto;"><div class="loading-overlay"><div class="spinner spinner-lg"></div><span>Loading...</span></div></div>
+    </div>
+  </main>
+
+  <!-- Review modal: details + PDF, with Approve/Reject for the current approver -->
+  <div class="flow-modal-overlay" id="qrModal">
+    <div class="flow-modal" style="max-width:820px;">
+      <h3 style="margin:0 0 0.2rem;">Review Quotation <span id="qrTitle"></span></h3>
+      <div class="sub" id="qrSub" style="margin-bottom:0.8rem;">—</div>
+      <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color: var(--hx-ink-3);margin-bottom:0.3rem;">Items</div>
+      <div id="qrItems" style="overflow-x:auto;margin-bottom:1rem;"></div>
+      <!-- A183: the pricing this quotation was built from — deviation banner + cost/margin breakdown +
+           the "I've reviewed the pricing" tick that gates Approve. Populated by openReviewModal. -->
+      <div id="qrBreakdown" style="margin-bottom:1rem;"></div>
+      <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color: var(--hx-ink-3);margin-bottom:0.3rem;">Document</div>
+      <div id="qrPdf" style="margin-bottom:1rem;"></div>
+      <div class="flow-modal-foot" id="qrFoot"></div>
+    </div>
+  </div>
+
+  <!-- A235: scope of supply for ONE item. Prints under that item's description on the PDF.
+       A dialog rather than a table column: the item table is already seven wide (A200) and an
+       inline textarea per row would collapse it the moment anyone typed a real scope. -->
+  <div class="flow-modal-overlay" id="qcScopeOverlay">
+    <div class="flow-modal" style="max-width:620px;">
+      <h3 style="margin:0 0 .2rem;">Line details</h3>
+      <div class="sub" style="margin-bottom:.6rem;">for <b id="qcScopeItem">—</b></div>
+
+      <!-- A241: the two facts that describe the LINE itself, above the long-form scope. -->
+      <div style="display:flex;gap:.8rem;margin-bottom:.7rem;">
+        <label style="flex:1;">
+          <div class="qc-scope-hint" style="margin:0 0 .25rem;"><b>Group</b> — lines sharing this,
+            one after another, print under one section band (e.g. “Power and Control Cables”).
+            Leave blank for a standalone item.</div>
+          <input type="text" id="qcGroup" style="width:100%;" placeholder="e.g. Power and Control Cables">
+        </label>
+        <label style="width:190px;flex:none;">
+          <div class="qc-scope-hint" style="margin:0 0 .25rem;"><b>Unit</b> — prints under the
+            quantity.</div>
+          <select id="qcUom" style="width:100%;" onchange="qcUomPick(this.value)"></select>
+          <input type="text" id="qcUomCustom" style="width:100%;margin-top:.3rem;display:none;"
+                 placeholder="type a unit">
+        </label>
+      </div>
+
+      <!-- A385: the long example that sat in the box read as text already typed in; it is a short hint now -->
+      <div class="qc-scope-hint">
+        One entry per line. <b>**Bold**</b> makes a heading; start a line with <b>–</b> to indent it.
+      </div>
+      <textarea id="qcScopeText" oninput="qcScopeTick()"></textarea>
+      <div class="qc-scope-count" id="qcScopeCount">No entries yet. One inclusion per line.</div>
+
+      <!-- A240: note blocks. A free-text title is what lets one block speak for several items
+           ("FACTORY ACCEPTANCE TEST — ITEMS 01 & 02"); the block itself hangs off this line. -->
+      <div class="qc-scope-hint" style="margin-top:.9rem;">
+        <b>Note blocks</b> print under this item's inclusions, each with its own heading. The heading
+        is free text, so a block covering more than one item can say so.
+      </div>
+      <div id="qcBlkList"></div>
+      <button class="btn btn-sm" id="qcBlkAdd" onclick="qcAddBlock()" style="margin-top:.4rem;">+ Add note block</button>
+
+      <!-- A240: display only. The price stays in the total, the sales order and the commission. -->
+      <label class="qc-scope-hint" id="qcHideWrap"
+             style="display:flex;gap:.5rem;align-items:flex-start;margin-top:.9rem;cursor:pointer;">
+        <input type="checkbox" id="qcHidePrice" style="margin-top:.15rem;flex:none;">
+        <span><b>Hide this line's price on the PDF.</b> Unit price and amount print as “—”.
+        The amount is still counted in the total, the sales order and the commission — a note under
+        the items says which lines are covered by the package price.</span>
+      </label>
+
+      <div class="flow-modal-foot">
+        <button class="btn btn-sm" onclick="qcCloseScope()">Cancel</button>
+        <button class="btn btn-sm btn-primary" id="qcScopeSave" onclick="qcSaveScope()">Save line details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- A152: close a not-pursued quotation (soft) -->
+  <!-- A208: attach the GoDaddy message that actually carried this quotation. -->
+  <div class="flow-modal-overlay" id="qeModal" style="display:none;align-items:center;justify-content:center;">
+    <div class="flow-modal" style="max-width:760px;">
+      <div class="flow-modal-head">
+        <h3 style="margin:0;">Email for <span id="qeNo" style="color: var(--hx-navy);"></span></h3>
+        <button class="link-btn" onclick="qeClose()" style="font-size:1.2rem;">&times;</button>
+      </div>
+      <div id="qeSub" style="font-size:0.8rem;color: var(--hx-ink-3);margin:-0.3rem 0 0.7rem;"></div>
+      <div id="qeLinked" style="margin-bottom:0.8rem;"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+        <h4 style="margin:0;font-size:0.82rem;text-transform:uppercase;letter-spacing:0.04em;color: var(--hx-ink-3);">From your sent mail</h4>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <input type="text" id="qeSearch" placeholder="search subject or address…" oninput="qeRenderSuggest()"
+                 style="padding:0.35rem 0.55rem;border-radius: 8px;border: 1px solid var(--hx-hair);font-size:0.8rem;min-width:190px;">
+          <button class="btn btn-sm" onclick="qeLoadMail(true)">&#8635; Refresh from mailbox</button>
+        </div>
+      </div>
+      <div id="qeSuggest" style="margin-top:0.5rem;max-height:46vh;overflow-y:auto;"></div>
+      <div id="qeMsg" class="flow-msg" style="display:none;"></div>
+    </div>
+  </div>
+
+  <div class="flow-modal-overlay" id="qCloseModal" style="display:none;align-items:center;justify-content:center;">
+    <div class="flow-modal" style="max-width:460px;">
+      <div class="flow-modal-head"><h3 style="margin:0;">Close quotation <span id="qCloseNo" style="color: var(--hx-navy);"></span></h3></div>
+      <div style="padding:0 0.2rem;">
+        <p style="font-size:0.82rem;color: var(--hx-ink-2);margin:0.2rem 0 0.8rem;">The client didn't pursue this quotation. It will be hidden from the active list and stop the "no sales order" reminder, but kept for win/loss reporting — you can Reopen it if the client comes back.</p>
+        <label style="font-size:0.78rem;font-weight:700;">Outcome</label>
+        <select id="qCloseOutcome" style="width:100%;padding:0.5rem 0.6rem;border-radius: 8px;border: 1px solid var(--hx-hair);margin:0.25rem 0 0.7rem;">
+          <option>Not Pursued</option><option>Lost</option><option>Cancelled</option>
+        </select>
+        <label style="font-size:0.78rem;font-weight:700;">Reason (optional)</label>
+        <textarea id="qCloseReason" rows="2" placeholder="e.g. client chose another supplier / project shelved" style="width:100%;padding:0.5rem 0.6rem;border-radius: 8px;border: 1px solid var(--hx-hair);margin-top:0.25rem;"></textarea>
+      </div>
+      <div class="flow-modal-foot" style="display:flex;gap:0.5rem;justify-content:flex-end;margin-top:0.8rem;">
+        <button class="btn btn-secondary btn-sm" onclick="closeCloseModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="qCloseConfirmBtn" onclick="confirmCloseQuotation()">Close quotation</button>
+      </div>
+    </div>
+  </div>
+
+  <datalist id="qcInvList"></datalist>
+  <input type="file" id="qcPhotoInput" accept="image/png,image/jpeg" style="display:none;">
+
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/hx-tabs.js"></script>
+  <script src="js/ledger-nav.js"></script>
+  <script src="js/hx-tools.js"></script>
+  <script src="js/flow-api.js"></script>
+  <script src="js/flow-docs.js"></script>
+  <script src="js/quotation-email-match.js"></script>
+  <script src="js/client-rollup.js"></script>
+  <script src="js/sales-lists-model.js"></script>
+  <script src="js/sales-lists.js"></script>
+  <script src="js/client-pick.js"></script>
+  <script src="js/quote-model.js"></script>
+  <script src="js/flow-quote-configurator.js"></script>
+  <script src="js/flow-quotations.js"></script>
+
+  <script>
+    // Header date pill (A302: the shared helper in api.js)
+    hxDatePill('long');
+    /* A208 — the tiles used to be computed HERE, from their own fetchFlow('getQuotations') with their
+       own arithmetic off the raw `total` column, no sales-order join and no awareness of the page's
+       filters. That is why this screen showed PHP 10.7M in the Open Value tile and PHP 18.4M in the
+       counter directly beneath it for the same rep, and why the tile's "draft + in-approval" subtitle
+       described a filter it did not apply.
+
+       The tiles, the counter and the per-rep headers are now three renderings of ONE
+       flowQuotationRollup over the SAME filtered rows (qRefreshKpis in js/flow-quotations.js), so
+       they cannot disagree again. This shim only exists because four call sites already say
+       flowRefreshKpis() after a save. */
+    window.flowRefreshKpis = function () {
+      if (typeof qRefreshKpis === 'function') qRefreshKpis();
+    };
+  </script>
+</body>
+</html>

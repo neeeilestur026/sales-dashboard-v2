@@ -19,7 +19,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, make_response
 from pypdf import PdfReader, PdfWriter
 
-from pdf_generators.flow_quotation_pdf import (build_quotation_pdf_bytes, build_summary_table,
+from pdf_generators.flow_quotation_pdf import (build_quotation_pdf_bytes, build_summary_table, money2,
                                               rate_span, _norm_bullets)
 from pdf_generators.quotation_parser import parse_quotation_pdf
 from pdf_generators.po_pdf import PODocTemplate
@@ -169,6 +169,9 @@ def _embed_quo_data(pdf_bytes, payload):
                 "origItemName": it.get("origItemName"),
                 "uom": it.get("uom"),
             })
+            for k in ("ask", "brand", "model", "clientCode", "specs"):   # A452
+                if it.get(k):
+                    items[-1][k] = it.get(k)
         data = {
             "customer": payload.get("customer"),
             "date": payload.get("date"),
@@ -236,6 +239,7 @@ def quotation_pdf():
     # type back to Supply leaves a rate basis on the rows, and without this gate the totals would go
     # on multiplying on a document that no longer has a duration column to show for it.
     _is_svc = _s(data.get("docType")).strip().lower() == "service"
+    _v3 = _num(data.get("designVersion")) >= 3   # A452
     items, images, total_ex_vat = [], {}, 0.0
     for idx, it in enumerate(raw_items, start=1):
         # A173: a non-dict entry used to raise AttributeError HERE, outside the try that wraps the
@@ -258,7 +262,7 @@ def quotation_pdf():
             "product_code": _s(it.get("itemNo")),
             "quantity": qty,
             "total_amount": price,
-            "total_unit_price": qty * price * _span,
+            "total_unit_price": money2(qty * price * _span) if _v3 else qty * price * _span,
             # A282 — printed as its own DURATION column on a hire document.
             "duration": _span,
             "description": _s(it.get("description")),
@@ -288,6 +292,10 @@ def quotation_pdf():
             # group header. Like scope and blocks it rides the item rather than a QuotationItems
             # column, so the 13-column width trap is untouched.
             "group": _s(it.get("group")),
+            # A452 — design 3: each fact of the item in its own place
+            "ask": _s(it.get("ask")), "brand": _s(it.get("brand")), "model": _s(it.get("model")),
+            "client_code": _s(it.get("clientCode")),
+            "specs": [_s(x) for x in (it.get("specs") or [])[:60]] if isinstance(it.get("specs"), list) else [],
         })
         img = _decode_data_url(it.get("imageDataUrl"))
         if img:
@@ -311,7 +319,13 @@ def quotation_pdf():
         "signature_viber": _s(doc.get("sigViber")),
         "signature_mobile": _s(doc.get("sigMobile")),
         "signature_email": _s(doc.get("sigEmail")),
+        "came_by": _s(doc.get("cameBy")),   # A452
     }
+    # A452 — the version of a quotation stands beside its number ("2026-663-GL Rev 1"), so nobody holds two papers
+    # with the same number. The number itself never changes.
+    _rev = int(_num(data.get("rev")))
+    if _rev > 0:
+        client_details["reference_no"] = f"{client_details['reference_no']} Rev {_rev}"
     # A281 — SUPPLY OR SERVICE. The renderer has carried both documents since A276 and nothing ever
     # told it which: doc_type defaulted to "supply", so a service quotation printed as an ordinary
     # QUOTATION with Qty and Unit Price columns. One field, read here, switches the title, the two
@@ -353,7 +367,7 @@ def quotation_pdf():
                     and _s(i.get("charge_kind")).strip().lower() != "deposit")
     summary = build_summary_table(total_ex_vat, data.get("vatOption", "inclusive"),
                                   _num(data.get("discountPct")),
-                                  vat_base=_vat_base if _is_service else None)
+                                  vat_base=_vat_base if _is_service else None, exact=_v3)
 
     try:
         pdf_bytes = build_quotation_pdf_bytes(items, images, client_details, terms,
@@ -371,14 +385,15 @@ def quotation_pdf():
                                               # A241 — which design this record renders in. Absent
                                               # means 1: a quotation that predates the redesign keeps
                                               # the look the client already has until it is edited.
-                                              design_version=_num(data.get("designVersion")) or 1)
+                                              design_version=_num(data.get("designVersion")) or 1,
+                                              budget=bool(data.get("budget")))
         pdf_bytes = _merge_brochures(pdf_bytes, data.get("brochures"))
         pdf_bytes = _embed_quo_data(pdf_bytes, data)
     except Exception as e:
         logger.exception("Flow quotation PDF failed")
         return jsonify({"success": False, "message": f"PDF error: {e}"}), 500
 
-    fname = f"Quotation_{sanitize_filename(data.get('quotationNo', 'NoRef'))}.pdf"
+    fname = f"Quotation_{sanitize_filename(data.get('quotationNo', 'NoRef'))}{f'_Rev{_rev}' if _rev > 0 else ''}.pdf"
     return _pdf_response(pdf_bytes, fname)
 
 
@@ -693,6 +708,7 @@ SECURED_ACTIONS = [
     "getBulletin", "getBulletinFile", "saveBulletin", "archiveBulletin", "ackBulletin", "previewBulletinMemos", "importBulletinMemos",   # A390
     "getShutdowns", "saveShutdown", "archiveShutdown",   # A391 — the shutdown calendar
     "getDirectorDay",   # A447 — the director's home in small reads
+    "getQuotationVersions", "getQuoteForm", "saveQuotationChange", "takeBackQuotation", "saveBrandWarranty",   # A452 — the quotation page
     "getAdminDay",   # A451 — admin's home in small reads
     "getClientDay", "checkClientDay", "saveClientDay", "logClientDay", "undoClientDay",   # A438 — clients for today
     "getCalendar",   # A434 — the calendar (every rep's visits and the shutdowns)
@@ -801,6 +817,12 @@ SECURE_ROLES = {
     "addExpense": _OPS, "updateExpense": _OPS, "deleteExpense": _OPS, "reclassifyExpenses": _OPS,
     "importExpenses": _OFFICE,   # management-home files payroll as expenses
     "setOpeningBalance": _OPS, "deleteMigratedRecords": frozenset({"admin", "director"}),
+    # A452 — quotations are made and changed by sales, lead-gen (A280, from their own requests) and the office. FlowAPI checks
+    # WHOSE quotation it is; an HR, marketing or warehouse login has none (it could rewrite, re-file or delete any of them)
+    **{a: _OFFICE | {"sales", "leadgen"} for a in ("createQuotation", "createQuotationFromPR", "updateQuotation", "deleteQuotation",
+                                        "saveQuotationPDF", "submitQuotationApproval", "sendQuotation", "reviseQuotation",
+                                        "saveQuotationChange", "takeBackQuotation", "closeQuotation", "reopenQuotation")},
+    "saveBrandWarranty": frozenset({"admin", "director"}),
     # management's selling prices
     "setMgmtPricing": _OFFICE, "rejectMgmtPricing": _OFFICE,
     # A432 — the client master: one name read as another client (no record is rewritten)

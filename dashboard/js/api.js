@@ -90,15 +90,15 @@ function hxSmBadge(status) {
 /* Both read caches (api_ and flowCache: keys in sessionStorage): called on logout and on the login
    page, so the next person to sign in on this tab never sees the last one's rows. */
 function hxClearCaches() {
+  /* A452 — the names are collected first, then removed: the browser may put them in another order after each removal, so
+     clearing while counting could leave one old list behind ("I saved it, but it still shows the old one"). */
+  const names = (st) => { const out = []; for (let i = 0; i < st.length; i++) { const k = st.key(i); if (k) out.push(k); } return out; };
   try {
-    for (let i = sessionStorage.length - 1; i >= 0; i--) {
-      const k = sessionStorage.key(i);
-      if (k && (k.startsWith('api_') || k.startsWith('flowCache:') || k.startsWith('flowLast:'))) sessionStorage.removeItem(k);   // A432 — the last-known copies too: the next person on this tab must not see them
-    }
+    names(sessionStorage).forEach(k => { if (k.startsWith('api_') || k.startsWith('flowCache:') || k.startsWith('flowLast:')) sessionStorage.removeItem(k); });   // A432 — the last-known copies too: the next person on this tab must not see them
   } catch (e) {}
   /* A447 — and the last copy a page keeps to draw at once (Home, Sales plan, Client hub) */
   try {
-    for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && HX_COPIES.some(p => k.startsWith(p))) localStorage.removeItem(k); }
+    names(localStorage).forEach(k => { if (HX_COPIES.some(p => k.startsWith(p))) localStorage.removeItem(k); });
   } catch (e) {}
 }
 /* ── A447 — the last copy of a slow page ─────────────────────────────────────────────────────────

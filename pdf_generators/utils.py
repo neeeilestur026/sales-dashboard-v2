@@ -209,6 +209,7 @@ def get_static_path(*parts):
 # quotation_parser has to recognise them coming back.
 QUO_DOC_TITLE = "QUOTATION"
 QUO_SERVICE_DOC_TITLE = "SERVICE QUOTATION"
+QUO_BUDGET_DOC_TITLE = "BUDGET QUOTATION"   # A452 — a price for planning only; the page says it is not for order
 
 # A276 — a service item's inclusions carry no item number. A240 put one on the supply heading so five
 # repetitions stopped reading as a repeated title; a service quotation has a handful of lines, each

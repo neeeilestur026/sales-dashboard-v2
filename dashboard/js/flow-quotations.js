@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (bf && (qSession.role === 'admin' || qSession.role === 'director')) bf.style.display = '';
 
   const params = new URLSearchParams(location.search);
+  if (typeof qpInit === 'function') return qpInit({ session: qSession, params });   // A452 — the new page (js/quote-start.js); below is the page before it
 
   // ── the history, first and unconditionally ────────────────────────────────
   try {
@@ -560,7 +561,8 @@ function quotationRow(q, org) {
   /* A385 — in the organized list: the request it came from, and the last follow-up in its own column */
   const fromPr = org && q.prNo ? `<span class="sl2-sub">from <a class="sl2-link" href="flow-pricing-request.html?pr=${encodeURIComponent(q.prNo)}">${flowEsc(q.prNo)}</a></span>` : '';
   const subj = org && q.subject ? `<span class="sl2-item" title="${flowEsc(q.subject)}">${flowEsc(slmShortItem(q.subject, 70))}</span>` : '';   // A386
-  return `<tr><td>${flowEsc(q.quotationNo)}${soNudge}${dupBadge}${fuBadge}${fromPr}</td><td${org ? ' class="sl2-nw"' : ''}>${flowDate(q.date)}</td><td>${flowEsc(q.customer)}${subj}</td>
+  const ver = flowNum(q.rev) || q.revState ? `<span class="sl2-sub">${flowNum(q.rev) ? 'Rev ' + flowNum(q.rev) : ''}${q.revState === 'Waiting' ? (flowNum(q.rev) ? ', ' : '') + 'a change waits for approval' : q.revState === 'Sent back' ? (flowNum(q.rev) ? ', ' : '') + 'your change was sent back' : ''}</span>` : '';   // A452
+  return `<tr><td>${flowEsc(q.quotationNo)}${ver}${soNudge}${dupBadge}${fuBadge}${fromPr}</td><td${org ? ' class="sl2-nw"' : ''}>${flowDate(q.date)}</td><td>${flowEsc(q.customer)}${subj}</td>
     <td${noteTip}>${flowStatusBadge(st)}${noteLine}</td>
     <td class="num">${flowMoney(qtnTotal(q), 'PHP')}${flowNum(q.discountPct) > 0 ? `<div style="font-size:0.68rem;color:var(--hx-cyan-ink);">−${flowNum(q.discountPct)}% disc</div>` : ''}</td><td>${q.items.length}</td>
     <td>${q.pdfLink ? `<a href="${flowEsc(q.pdfLink)}" target="_blank" class="link-btn"${qPdfState(q) === 'fresh'
@@ -839,6 +841,8 @@ function qPdfState(q) {
   let data = null;
   try { data = q.pdfData ? JSON.parse(q.pdfData) : null; } catch (e) { data = null; }
   if (!data || !data.stamp) return 'unverified';
+  if (typeof qmPdfState === 'function') { const s = qmPdfState(q, qmBase(q, flowDate)); return s === 'unknown' ? 'unverified' : s; }   // A452 — the whole quotation is compared, not six fields of it
+  delete data.stamp.mark;
   const now = qPdfStamp(q, data.stamp.vatOption || data.vatOption || '');
   return JSON.stringify(now) === JSON.stringify(data.stamp) ? 'fresh' : 'stale';
 }

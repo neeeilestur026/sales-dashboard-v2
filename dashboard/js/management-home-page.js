@@ -48,7 +48,7 @@
       fetchFlow('getQuotations').catch(function () { return { data: [] }; }),
       fetchFlow('getPurchaseOrders').catch(function () { return { data: [] }; })
     ]).then(function (r) {
-      var qn = ((r[0] && r[0].data) || []).filter(function (x) { return x.status === 'Pending Management'; }).length;
+      var qn = ((r[0] && r[0].data) || []).filter(flowQuoteForMgmt).length;   // A452 — a change to an approved quotation too
       var pn = ((r[1] && r[1].data) || []).filter(function (x) { return x.status === 'Pending Management'; }).length;
       if (qn + pn === 0) { el.innerHTML = ''; el.style.display = 'none'; return; }
       var chip = function (n, label, href) { return '<a class="hx-po-chip" href="' + href + '"><span class="n">' + n + '</span>' + label + '</a>'; };

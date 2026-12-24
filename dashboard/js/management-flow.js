@@ -129,7 +129,7 @@ async function mfLoadApprovals() {
     // A183: prNo → pricing record + quotationNo → quotation, so the review modal can join them.
     mfPrByNo = {}; ((prq && prq.data) || []).forEach(p => { if (p && p.prNo) mfPrByNo[String(p.prNo)] = p; });
     mfQByNo = {}; ((q && q.data) || []).forEach(x => { if (x && x.quotationNo) mfQByNo[String(x.quotationNo)] = x; });
-    const quotes = ((q && q.data) || []).filter(x => x.status === 'Pending Management');
+    const quotes = ((q && q.data) || []).filter(flowQuoteForMgmt);
     const pos = ((po && po.data) || []).filter(x => x.status === 'Pending Management');
     // Payment requests awaiting management. A156 put BOTH types on the one Admin → Management →
     // Director chain, so the type no longer decides the status — filtering PO-vs-Other separately
@@ -148,7 +148,12 @@ async function mfLoadApprovals() {
     const prLine = typeof flowPrWaitingLine === 'function' ? flowPrWaitingLine((pr && pr.data) || []) : '';   // A432 — 5.5
     if (!quotes.length && !pos.length && !prs.length && !itins.length && !comms.length) { c.innerHTML = prLine + '<div class="mf-empty">✓ Nothing pending your approval.</div>'; return; }
     const qTot = x => _mfn(x.total) || (x.items || []).reduce((s, it) => s + _mfn(it.qty) * _mfn(it.price), 0);
-    const qRows = quotes.map(x => `<tr>
+    /* A452 — a change to an approved quotation is read on the quotation page, where old and new stand side by side */
+    const qRows = quotes.map(x => x.revState === 'Waiting' ? `<tr>
+      <td><span class="flow-badge b-pending">Change, Rev ${_mfn((x.change || {}).rev) || _mfn(x.rev) + 1}</span></td>
+      <td>${_mfe(x.quotationNo)}</td><td>${_mfe(x.customer)}</td>
+      <td class="num">${_mfm(_mfn((x.change || {}).total) || qTot(x))}</td>
+      <td class="num" style="white-space:nowrap;"><a class="link-btn" href="flow-quotations.html?review=${encodeURIComponent(x.quotationNo)}">See the change</a></td></tr>` : `<tr>
       <td><span class="flow-badge b-pending">Quotation</span></td>
       <td>${_mfe(x.quotationNo)}</td><td>${_mfe(x.customer)}</td>
       <td class="num">${_mfm(qTot(x))}</td>

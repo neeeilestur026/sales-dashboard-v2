@@ -28,7 +28,7 @@ FLOW_DRIVE_FOLDER_ID = _fprop('FLOW_DRIVE_FOLDER_ID') || FLOW_DRIVE_FOLDER_ID;  
 
 // Deployed-code version, surfaced by getVersion. Front-end tools whose safety depends on NEW backend
 // behavior (e.g. the year-scoped deleteMigratedRecords) check this before running destructive steps.
-var FLOW_VERSION = 216;   // A451 — admin: the team's daily reports to read, and Home in small reads (A327 takes 217+). History: see CHANGELOG.
+var FLOW_VERSION = 217;   // A452 — the new quotation page: numbers, late changes as Rev 1, Rev 2, and who may change what (A327 takes 218+). History: see CHANGELOG.
 
 function getVersion(p) { return { success: true, version: FLOW_VERSION }; }
 
@@ -93,7 +93,16 @@ var SCHEMA = {
                       Via' (Email / Call / Viber / Visit) and 'Follow Up Status' are the rep's own record of the chase.
                       Written only through _setQuotationCells / setQuotationResult; the two positional writers append blanks. */
                    'Result', 'Result At', 'Result By', 'Result Reason', 'Result Note',
-                   'Last Follow Up', 'Follow Up Via', 'Follow Up Status', 'Closed From'],
+                   'Last Follow Up', 'Follow Up Via', 'Follow Up Status', 'Closed From',
+                   /* A452 — the new quotation page. 'VAT Option' (inclusive / exclusive / zero) and why it differs from the client's
+                      record; 'Rev' = the version the client has (0 is the first), 'Rev State' = '' | Waiting | Sent back for a change
+                      that is not the record yet (QuotationVersions holds it); 'Budget' = a price for planning only; 'Came By' = RFQ,
+                      Email, Viber or Phone; 'Doc JSON' = the contact, terms and signer, which only the saved PDF knew until now. */
+                   'VAT Option', 'VAT Reason', 'Rev', 'Rev State', 'Budget', 'Came By', 'Doc JSON'],
+  /* A452 — every version of a quotation: its lines, terms and PDF. State: Past | Current | Waiting | Sent back | Taken back | Replaced.
+     Rows are only added or have their state changed; nothing is deleted. */
+  QuotationVersions: ['Version Id', 'Quotation No', 'Rev', 'State', 'Total', 'Changes JSON', 'PDF Link', 'PDF File', 'Asked By', 'Asked At', 'Reason',
+                      'Decided By', 'Decided At', 'Note', 'Sent At', 'Created At', 'Snapshot 1', 'Snapshot 2', 'Snapshot 3', 'Snapshot 4'],
   //    A145: 'Supplier VAT' carries the per-item VAT-Incl/Excl note from the pricing request.
   //    A172: 'Line Key' is a per-line id that survives reordering. Row position can't identify a line
   //    once lines move, and Item ID isn't unique when a quote carries two lines of the same product —
@@ -996,6 +1005,7 @@ var _SECURED = {
   getVisitPlans: 1, saveVisitPlan: 1, submitVisitPlans: 1, decideVisitPlans: 1, cancelVisitPlan: 1, markVisitPlanDone: 1,   // A369 — client visits
   getCalendar: 1,   // A434 — the calendar (the read is secured: every rep's visits and the client contacts named)
   getDirectorDay: 1,   // A447 — the director's home (payments, orders, commissions, the team's day)
+  getQuotationVersions: 1, getQuoteForm: 1, saveQuotationChange: 1, takeBackQuotation: 1, saveBrandWarranty: 1,   // A452 — the quotation page (reads secured: one rep's prices, clients' tax types)
   getAdminDay: 1,   // A451 — admin's home (payments, orders, what is owed, the team's day)
   getClientDay: 1, checkClientDay: 1, saveClientDay: 1, logClientDay: 1, undoClientDay: 1,   // A438 — clients for today (reads secured: clients, contacts and quotations by rep)
   getSupplierBook: 1, saveSupplierBookSupplier: 1, mergeSupplierBookSupplier: 1, archiveSupplierBookSupplier: 1, importSupplierBookHistory: 1, importSupplierBookList: 1,   // A374 — the supplier list (contacts and buy prices, so its read is secured too)
@@ -3052,6 +3062,7 @@ function _soQuoteMap(soRows, quoteNos) {
 function _quoWonBySO(q, soNo, by) {
   if (!q) return '';
   var st = String(q['Status'] || ''), closed = _QUOTE_CLOSED.indexOf(st) !== -1;
+  if (String(q['Rev State'] || '')) { try { _qvDrop(q, 'Taken back', by); } catch (e) { /* never block the order */ } }   // A452 — they ordered the version they have
   if (String(q['Result'] || '') === 'Won' && !closed) return 'already';
   var cells = { 'Result': 'Won', 'Result At': _now(), 'Result By': String(by || ''), 'Result Note': 'Sales order ' + soNo };
   if (closed) {
@@ -4806,6 +4817,10 @@ function getQuotations(p) {
         || String(q['Created By'] || '').trim() === String(p.createdBy).trim();
   });
   if (p && p.salesperson) headers = headers.filter(function (q) { return _quoOwner(q) === String(p.salesperson); });
+  var qvBy = {};   // A452 — read only when a change waits or was sent back
+  if (headers.some(function (q) { return String(q['Rev State'] || ''); })) {
+    _rows('QuotationVersions').forEach(function (r) { if (['Waiting', 'Sent back'].indexOf(String(r['State'])) >= 0) qvBy[String(r['Quotation No'])] = _qvOut(r, false); });
+  }
   return { success: true, data: headers.map(function (q) {
     var its = items.filter(function (r) { return String(r['Quotation No']) === String(q['Quotation No']); });
     // Self-heal the total from the line items when the stored Total is 0/blank (legacy rows, or a create
@@ -4851,6 +4866,9 @@ function getQuotations(p) {
       resultReason: String(q['Result Reason'] || ''), resultNote: String(q['Result Note'] || ''),
       lastFollowUp: _dateStr(q['Last Follow Up'] || ''), followUpVia: String(q['Follow Up Via'] || ''),
       followUpStatus: String(q['Follow Up Status'] || ''), closedFrom: String(q['Closed From'] || ''),
+      // A452 — the version, a change that waits, and what only the PDF knew
+      rev: _num(q['Rev']), revState: String(q['Rev State'] || ''), change: qvBy[String(q['Quotation No'])] || undefined,
+      vatOption: String(q['VAT Option'] || ''), vatReason: String(q['VAT Reason'] || ''), budget: String(q['Budget'] || ''), cameBy: String(q['Came By'] || ''), docJson: String(q['Doc JSON'] || ''),
       items: its.map(function (r) { return {
         itemId: r['Item ID'] || '', itemNo: r['Item No'], itemName: r['Item Name'], qty: _num(r['Quoted Qty']),
         price: _num(r['Quoted Price']), lineTotal: _num(r['Line Total']),
@@ -4882,16 +4900,17 @@ function _photoLineKey(fileName) {
 function getQuotationPhotos(p) {
   var no = String((p && p.quotationNo) || '');
   if (!no) return { success: false, message: 'quotationNo is required.' };
-  var out = [];
+  // A452 — kind 'Brochure': the PDF pages a rep attached, read back so a later version of the quotation still carries them
+  var out = [], kind = String((p && p.kind) || '') === 'Brochure' ? 'Brochure' : 'Item Photo';
   _rows('Documents').forEach(function (d) {
     if (String(d['Module']) !== 'Quotation') return;
     if (String(d['Ref No']) !== no) return;
-    if (String(d['Doc Type']) !== 'Item Photo') return;
+    if (String(d['Doc Type']) !== kind) return;
     var id = String(d['File ID'] || '');
     if (!id) return;
     try {
       var blob = DriveApp.getFileById(id).getBlob();
-      out.push({ docId: d['Doc ID'], lineKey: _photoLineKey(d['File Name']),
+      out.push({ docId: d['Doc ID'], lineKey: kind === 'Brochure' ? '' : _photoLineKey(d['File Name']),
                  fileName: d['File Name'] || '', mimeType: blob.getContentType(),
                  base64: Utilities.base64Encode(blob.getBytes()) });
     } catch (e) { /* a trashed or unreadable file must not break the whole load */ }
@@ -5044,6 +5063,9 @@ function createQuotation(p) {
   var items = JSON.parse(p.items || '[]');
   if (!p.customer) return { success: false, message: 'Customer is required.' };
   if (!items.length) return { success: false, message: 'At least one item is required.' };
+  var badNew = _qmBad({ items: items, discountPct: p.discountPct });   // A452 — "12,500", a minus sign or 150% off never gets in
+  if (badNew) return { success: false, message: badNew };
+  items.forEach(function (it) { it.qty = _qmN(it.qty); it.price = _qmN(it.price); it.duration = _qmN(it.duration) || ''; });
   var dup = _refSeen('createQuotation', p.clientRef);
   if (dup) return { success: true, quotationNo: dup, duplicate: true, message: 'Quotation created.' };
   var qPick = _a407ClientPick(p, !String(p.prNo || '').trim());   // A407 — a quotation typed without a request names its client
@@ -5051,9 +5073,9 @@ function createQuotation(p) {
   // Explicit numbers are the company's own quotation codes — reject a collision with an existing record.
   // (Placed AFTER the clientRef idempotency return so a safe retry of the same create still succeeds.)
   if (p.quotationNo) {
-    var wanted = String(p.quotationNo).toLowerCase();
+    var wanted = _quoNoKey(p.quotationNo);   // A452 — "2026-663 gl" and "2026-663-GL" are one number
     var clash = _rows('Quotations').some(function (r) {
-      return String(r['Quotation No']).toLowerCase() === wanted;
+      return _quoNoKey(r['Quotation No']) === wanted;
     });
     /* A246 — say WHOSE it is and what state it is in. "already exists" alone is a dead end when the
        reason you are retyping it is that you could not see it: the rep has no way to tell whether
@@ -5061,7 +5083,7 @@ function createQuotation(p) {
        into something actionable in one read. */
     if (clash) {
       var clashRow = _rows('Quotations').filter(function (r) {
-        return String(r['Quotation No']).toLowerCase() === wanted; })[0] || {};
+        return _quoNoKey(r['Quotation No']) === wanted; })[0] || {};
       var clashWho = _quoOwner(clashRow) || String(clashRow['Created By'] || '').trim();
       return { success: false, existing: String(clashRow['Quotation No'] || p.quotationNo),
         message: 'Quotation No "' + p.quotationNo + '" already exists' +
@@ -5070,7 +5092,9 @@ function createQuotation(p) {
           '. Open that quotation and edit it rather than creating a second one with the same number.' };
     }
   }
-  var no = p.quotationNo || _nextNumber('Quotations', 1, 'QTN');
+  // A452 — a rep's quotation is theirs; the office may name whose it is. The number is given here, inside the lock.
+  var ownerNew = (/^(sales|leadgen)$/i.test(String(p.actorRole || '')) && String(p.actorName || '').trim()) || p.salesperson || p.createdBy || '';
+  var no = p.quotationNo || (p.autoNumber ? _quoAutoNo(ownerNew) : _nextNumber('Quotations', 1, 'QTN'));
   // A205: base lines + the recommended option only — never the sum of mutually exclusive options.
   var recommended = _quotationRecommended(items, p.recommendedOption);
   var total = _quotationTotal(items, recommended);
@@ -5081,7 +5105,7 @@ function createQuotation(p) {
      login posting status 'Approved' skipped admin and management and could send the quotation. */
   var initialStatus = String(p.status || '') === 'Draft' ? 'Draft' :
     (_isMgmtTier(creatorRole) ? 'Approved' : (_isAdminTier(creatorRole) ? 'Pending Management' : 'Pending Admin'));
-  _append('Quotations', [no, p.date || _now(), p.customer, initialStatus, total, p.createdBy || '', _now(), '',
+  _append('Quotations', [no, p.date || _now(), p.customer, initialStatus, total, p.createdBy || String(p.actorName || '').trim(), _now(), '',
     creatorRole, '', '', '', p.subject || '', _num(p.discountPct) || 0,
     '', p.plantSite || '', p.clientRefNo || '', p.prNo || '', p.layoutJson || '',
     recommended,
@@ -5090,14 +5114,16 @@ function createQuotation(p) {
     /* A218 Salesperson — WHOSE deal, not who typed it. Falls back to the creator, because a
        quotation someone files for themselves is the common case and the two are then the same
        person; the configurator sends p.salesperson when they differ. */
-    p.salesperson || p.createdBy || '',
+    ownerNew,
     /* A276 — Type · Service Kind. Blank is a supply quotation, which is what every caller that has
        not heard of A276 sends, so nothing about the existing document changes. */
     String(p.quoteType || '').trim(), String(p.serviceKind || '').trim(),
-    '', '', '', '', '', '', '', '', '']);   // A382 Result · At · By · Reason · Note · Last Follow Up · Via · Status · Closed From
+    '', '', '', '', '', '', '', '', '',
+    String(p.vatOption || '').trim(), String(p.vatReason || '').trim().slice(0, 300), '', '',   // A452 VAT Option · VAT Reason · Rev · Rev State
+    String(p.budget || '').trim() ? 'Yes' : '', String(p.cameBy || '').trim().slice(0, 20), String(p.docJson || '').slice(0, 45000)]);   // A382 Result · At · By · Reason · Note · Last Follow Up · Via · Status · Closed From
                     // trailing: PDF Data JSON / A145 Plant Site / Client Ref No / A151 PR No /
-                    // A172 Layout JSON / A205 Recommended Option / A208 x3 / A215 x3 / A218 x1 / A276 x2 / A382 x9.
-                    // 38 values — this array MUST stay exactly SCHEMA.Quotations.length wide.
+                    // A172 Layout JSON / A205 Recommended Option / A208 x3 / A215 x3 / A218 x1 / A276 x2 / A382 x9 / A452 x7.
+                    // 45 values — this array MUST stay exactly SCHEMA.Quotations.length wide.
   _writeItems('QuotationItems', 'Quotation No', no, items, function (it) {
     return [no, it.itemNo, it.itemName, _num(it.qty), _num(it.price), _lineAmount(it),
             it.origItemNo || '', it.origItemName || '', it.vat || '', it.uom || '',
@@ -5126,35 +5152,41 @@ function _quotationEditable(status) {
    pricing request. Returns { prNo, lines:[{item, was, now}] } for anything that moved, or null when
    the quotation didn't come from a PR (nothing to compare against). Matching is by item number, then
    by name, so a description edit alone doesn't read as a price change. */
-function _quotationPrDeviation(q) {
+function _quotationPrDeviation(q, v) {
   var prNo = String(q['PR No'] || '');
   if (!prNo) return null;
   var prItems = _rows('PricingRequestItems').filter(function (r) {
     return String(r['PR No']) === prNo && (r['Included'] === true || String(r['Included']) === 'true');
   });
   if (!prItems.length) return null;
-  var qItems = _rows('QuotationItems').filter(function (r) {
-    return String(r['Quotation No']) === String(q['Quotation No']);
-  });
-  var lines = [];
-  qItems.forEach(function (qi) {
-    var key = String(qi['Item No'] || '').trim().toLowerCase();
-    var name = String(qi['Item Name'] || '').trim().toLowerCase();
-    var src = prItems.filter(function (r) { return String(r['Item No'] || '').trim().toLowerCase() === key; })[0]
-           || prItems.filter(function (r) { return String(r['Item Name'] || '').trim().toLowerCase() === name; })[0];
-    if (!src) return;
-    var was = _num(src['Final Price']), now = _num(qi['Quoted Price']);
-    if (Math.abs(was - now) > 0.005) {
-      lines.push({ item: String(qi['Item No'] || qi['Item Name'] || ''), was: was, now: now });
-    }
-  });
-  return { prNo: prNo, lines: lines };
+  /* A452 — matched by the line's own key first, so rewording an item no longer hides its price; an item that is not on the
+     request and a discount are said too. `v` = a change that is not the record yet. */
+  v = v || _quoStored(q);
+  return { prNo: prNo, lines: _qmPriceCheck(prItems.map(function (r) { return { line: _num(r['Line']), itemNo: r['Item No'], itemName: r['Item Name'], price: _num(r['Final Price']) }; }), v) };
 }
+
 
 function updateQuotation(p) {
   var no = p.quotationNo;
   if (!no) return { success: false, message: 'quotationNo required.' };
   var cur = _quotationRow(no);
+  /* A452 — asked FIRST, before anything is written: whose quotation it is, whether it may still change, and who may hand it to
+     another rep. The layout and the salesperson used to be written before the status was looked at. */
+  if (!cur) return { success: false, message: 'Quotation ' + no + ' was not found.' };
+  if (!_quoMayWork(cur, p)) return _quoNotYours(cur);
+  if (p.salesperson !== undefined && String(p.salesperson).trim() && !_cbSame(p.salesperson, _quoOwner(cur)) &&
+      ['admin', 'management', 'director'].indexOf(String(p.actorRole || '').toLowerCase()) < 0) {
+    return { success: false, message: 'Only admin, management or the director can give a quotation to another rep.' };
+  }
+  if (p.layoutJson !== undefined && !_quotationEditable(cur['Status']) && String(p.layoutJson || '') !== String(cur['Layout JSON'] || '') &&
+      _qmChanges({ items: [], layoutJson: cur['Layout JSON'] }, { items: [], layoutJson: p.layoutJson }).some(function (c) { return c.big; })) {
+    return { success: false, message: 'This quotation is ' + cur['Status'] + ', so its scope, exclusions and offers cannot change without approval. Change it on the quotation page.' };
+  }
+  if (p.items !== undefined || p.discountPct !== undefined) {
+    var badNow;
+    try { badNow = _qmBad({ items: p.items === undefined ? [{ itemName: '-', qty: 1, price: 0 }] : JSON.parse(p.items || '[]'), discountPct: p.discountPct === undefined ? 0 : p.discountPct }); } catch (e) { badNow = 'The items could not be read.'; }
+    if (badNow) return { success: false, message: badNow };
+  }
   // A172: layout is PRESENTATION, not terms — restyling the document (photos off, compact template)
   // changes nothing an approver signed or a client was quoted, so it is handled BEFORE the status gate
   // and may be saved at any status. Amounts, items and dates stay gated below, unchanged.
@@ -5194,6 +5226,7 @@ function updateQuotation(p) {
       ' — use Revise to reopen it for editing.' };
   }
   var items = JSON.parse(p.items || '[]');
+  items.forEach(function (it) { it.qty = _qmN(it.qty); it.price = _qmN(it.price); it.duration = _qmN(it.duration) || ''; });   // A452
   /* A205: option-aware, matching createQuotation. `recommendedOption` may be absent on a partial
      update (A174 — an unsent field is left alone, never blanked), so fall back to what is already
      stored rather than silently clearing the recommendation and re-totalling the whole quotation. */
@@ -5208,7 +5241,7 @@ function updateQuotation(p) {
   var newNo = String(p.newQuotationNo || '').trim();
   if (newNo && newNo !== String(no)) {
     var clash = _rows('Quotations').some(function (r) {
-      return String(r['Quotation No']) === newNo;
+      return _quoNoKey(r['Quotation No']) === _quoNoKey(newNo) && String(r['Quotation No']) !== String(no);
     });
     if (clash) return { success: false, message: 'Quotation No "' + newNo + '" already exists.' };
   } else {
@@ -5237,7 +5270,12 @@ function updateQuotation(p) {
   // The subject shows on the PDF and is captured on the form — keep it in sync on edit.
   if (p.subject !== undefined) _setCellByKey('Quotations', 'Quotation No', newNo, 'Subject', p.subject);
   // Discount % (off the pre-VAT total) — persist edits so the regenerated PDF uses it.
-  if (p.discountPct !== undefined) _setCellByKey('Quotations', 'Quotation No', newNo, 'Discount %', _num(p.discountPct) || 0);
+  if (p.discountPct !== undefined) _setCellByKey('Quotations', 'Quotation No', newNo, 'Discount %', _qmN(p.discountPct));
+  // A452 — the page's own cells: tax type and its reason, budget, how they asked, the contact and terms
+  [['vatOption', 'VAT Option'], ['vatReason', 'VAT Reason'], ['cameBy', 'Came By'], ['docJson', 'Doc JSON'], ['plantSite', 'Plant Site'], ['clientRefNo', 'Client Ref No']].forEach(function (f) {
+    if (p[f[0]] !== undefined) _setCellByKey('Quotations', 'Quotation No', newNo, f[1], String(p[f[0]] == null ? '' : p[f[0]]).slice(0, 45000));
+  });
+  if (p.budget !== undefined) _setCellByKey('Quotations', 'Quotation No', newNo, 'Budget', String(p.budget || '').trim() ? 'Yes' : '');
   // A205: keep the stored recommendation in step with the total that was just written from it.
   if (p.items !== undefined || p.recommendedOption !== undefined) {
     _setCellByKey('Quotations', 'Quotation No', newNo, 'Recommended Option', recommended);
@@ -5325,6 +5363,7 @@ function updateQuotation(p) {
     if (priCol > 0) _rows('PricingRequestItems').forEach(function (r) {
       if (String(r['Quoted On'] || '') === String(no)) priSh.getRange(r.rowIndex, priCol, 1, 1).setValues([[newNo]]);
     });
+    _qvRows(no).forEach(function (r) { _qvSet(r, { 'Quotation No': newNo }); });   // A452 — its versions follow the number
   }
   return { success: true, quotationNo: newNo, renamed: newNo !== String(no),
     message: newNo !== String(no) ? 'Quotation updated and renamed to ' + newNo + '.' : 'Quotation updated.' };
@@ -5337,6 +5376,8 @@ function deleteQuotation(p) {
      issued is a record; Close (A152) retires it without destroying the history. */
   var qrow = _quotationRow(no);
   if (!qrow) return { success: false, message: 'Quotation not found.' };
+  if (!_quoMayAct(qrow, p)) return _quoNotYours(qrow);   // A452
+  if (_num(qrow['Rev']) > 0) return { success: false, message: 'An earlier version of this quotation was already approved, so it is kept. Close it instead.' };
   if (!_quotationEditable(String(qrow['Status'] || ''))) {
     return { success: false, message: 'Only a Draft or Rejected quotation can be deleted (this one is ' +
       String(qrow['Status']) + '). Use Close to retire it and keep the record.' };
@@ -13938,6 +13979,16 @@ function _setCellByKey(sheetName, keyCol, keyVal, header, value) {
 
 function saveQuotationPDF(p) {
   if (!p.pdfBase64) return { success: false, message: 'pdfBase64 required.' };
+  if (p.quotationNo) {   // A452 — whose it is; and after approval a new PDF may not carry other terms (it used to, unseen)
+    var qp = _quotationRow(p.quotationNo);
+    if (!qp) return { success: false, message: 'Quotation ' + p.quotationNo + ' was not found, so its PDF was not saved.' };
+    if (!_quoMayWork(qp, p)) return _quoNotYours(qp);
+    var before = _qmJson(qp['PDF Data JSON']).doc, after = _qmJson(p.pdfData).doc;
+    if (!_quotationEditable(qp['Status']) && before && after) {
+      var promised = _qmChanges({ items: [], docJson: before }, { items: [], docJson: after }).filter(function (c) { return c.big; });
+      if (promised.length) return { success: false, message: 'This quotation is ' + qp['Status'] + ', so its ' + promised.map(function (c) { return c.what.toLowerCase(); }).join(', ') + ' cannot change without approval. Change it on the quotation page.' };
+    }
+  }
   var saved = _saveFileToDrive(p.pdfBase64, p.fileName || 'quotation.pdf', 'application/pdf',
     _docFolder('Quotation', p.quotationNo, _GENERATED_DOC_TYPE, _now()));   // A193 · A194 hint
   var link = saved.url;
@@ -14127,17 +14178,494 @@ function _setQuotationCells(no, map) {  // map: {header: value}
   return true;
 }
 
+/* A452-SHARED-BEGIN — the same text stands in apps-script/FlowAPI.gs and dashboard/js/quote-model.js, so the page and the
+   server add up, compare and check a quotation the same way. tests/flow/quote-model.js fails when the two differ.
+   A quotation here is its STORED form: {customer, date, subject, discountPct, vatOption, budget, cameBy, plantSite, clientRefNo,
+   quoteType, serviceKind, recommendedOption, layoutJson, docJson, items:[{itemNo, itemName, qty, price, uom, lineKey, …}]}. */
+function _qmTxt(v) { return String(v === null || v === undefined ? '' : v).replace(/\r\n?/g, '\n').trim(); }
+/** A typed number: "12,500", "₱ 1 200.50". Blank is 0; anything that is not one number is NaN (never "12" out of "12x500"). */
+function _qmNum(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : NaN;
+  var s = _qmTxt(v).replace(/^(php|₱)\s*/i, '').replace(/\s+/g, '');
+  if (!s) return 0;
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : NaN;
+}
+function _qmN(v) { var n = _qmNum(v); return isNaN(n) ? 0 : n; }
+/** Money to the centavo, half up. The PDF rounds the same way, so the page and the paper never differ by a centavo. */
+function _qmR2(x) { return x < 0 ? -_qmR2(-x) : Math.floor(x * 100 + 0.5 + 1e-6) / 100; }
+var _QM_TIME = /^(day|week|month|hour|manday|shift)s?\.?$/i;
+function _qmSpan(it) { var d = it && _QM_TIME.test(_qmTxt(it.rateBasis)) ? _qmN(it.duration) : 0; return d > 0 ? d : 1; }
+function _qmLine(it) { return _qmR2(_qmN(it.qty) * _qmN(it.price) * _qmSpan(it)); }
+/** The option the total is made from: the one asked for, else the cheapest. '' when the lines have no options. */
+function _qmPick(items, want) {
+  var g = {}, w = _qmTxt(want);
+  (items || []).forEach(function (it) { var k = _qmTxt(it.optionNo); if (k) g[k] = (g[k] || 0) + _qmLine(it); });
+  var keys = Object.keys(g);
+  if (!keys.length) return '';
+  return g[w] !== undefined ? w : keys.sort(function (a, b) { return g[a] - g[b]; })[0];
+}
+/** {gross, disc, net, vatBase, vat, total, pick, pct}. VAT only when 12% is added; a hire's refundable deposit has none. */
+function _qmTotals(q) {
+  var pick = _qmPick(q.items, q.recommendedOption), gross = 0, base = 0, pct = Math.max(0, Math.min(100, _qmN(q.discountPct)));
+  (q.items || []).forEach(function (it) {
+    var k = _qmTxt(it.optionNo);
+    if (k && k !== pick) return;
+    var a = _qmLine(it);
+    gross += a;
+    if (!/^deposit$/i.test(_qmTxt(it.chargeKind))) base += a;
+  });
+  gross = _qmR2(gross); base = _qmR2(base);
+  var disc = _qmR2(gross * pct / 100), net = _qmR2(gross - disc), vb = _qmR2(base - _qmR2(base * pct / 100));
+  var vat = (_qmTxt(q.vatOption) || 'inclusive') === 'inclusive' ? _qmR2(vb * 0.12) : 0;
+  return { gross: gross, disc: disc, net: net, vatBase: vb, vat: vat, total: _qmR2(net + vat), pick: pick, pct: pct };
+}
+/** Why these figures cannot be saved, in words, or ''. */
+function _qmBad(q) {
+  var i, it, n, d = _qmNum(q.discountPct);
+  if (isNaN(d) || d < 0 || d >= 100) return 'The discount must be a number from 0 to 99.';
+  for (i = 0; i < (q.items || []).length; i++) {
+    it = q.items[i]; n = 'Item ' + (i + 1);
+    if (!_qmTxt(it.itemName) && !_qmTxt(it.itemNo)) return n + ' has no name.';
+    if (!(_qmNum(it.qty) > 0)) return n + ': the quantity must be a number above 0.';
+    if (!(_qmNum(it.price) >= 0)) return n + ': the price must be a number, 0 or more.';
+    if (_qmTxt(it.duration) && !(_qmNum(it.duration) >= 0)) return n + ': the duration must be a number.';
+  }
+  return (q.items || []).length ? '' : 'At least one item is required.';
+}
+function _qmJson(v) { if (v && typeof v === 'object') return v; try { return JSON.parse(v || '{}') || {}; } catch (e) { return {}; } }
+/** An item code as Sheets may hand it back: '00412' comes back as 412. */
+function _qmCode(v) { var s = _qmTxt(v).toLowerCase().replace(/^0+(?=.)/, ''); return s === 'n/a' || s === 'na' || s === '-' ? '' : s; }
+function _qmMoney(n) { return _qmR2(_qmN(n)).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function _qmCut(s, n) { s = _qmTxt(s).replace(/\s*\n\s*/g, '; '); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+var _QM_VAT = { inclusive: 'VAT 12% added', exclusive: 'VAT not included', zero: 'Zero-rated' };
+/** The line of the request an item was made from: its key says so (LKPR3Z… is line 3). */
+function _qmPrLine(key) { var m = /^LKPR(\d+)Z/.exec(_qmTxt(key)); return m ? +m[1] : 0; }
+
+/** What differs between two versions: [{k, what, from, to, big}]. big = money or a promise, so management approves it. */
+function _qmChanges(a, b) {
+  var out = [], la = _qmJson(a.layoutJson), lb = _qmJson(b.layoutJson), da = _qmJson(a.docJson), db = _qmJson(b.docJson);
+  var add = function (k, what, from, to, big) { out.push({ k: k, what: what, from: _qmCut(from, 160), to: _qmCut(to, 160), big: !!big }); };
+  var txt = function (k, what, x, y, big) { if (_qmTxt(x) !== _qmTxt(y)) add(k, what, x, y, big); };
+  var list = function (k, what, x, y, big) {
+    var p = _qmTxt(x).split('\n').map(_qmTxt).filter(Boolean), r = _qmTxt(y).split('\n').map(_qmTxt).filter(Boolean);
+    if (p.join('\n') === r.join('\n')) return;
+    var gone = p.filter(function (l) { return r.indexOf(l) < 0; }), more = r.filter(function (l) { return p.indexOf(l) < 0; });
+    add(k, what, gone.length ? gone.join('\n') : (p.length ? 'same lines, another order' : ''), more.length ? more.join('\n') : (r.length ? (gone.length ? 'taken out' : 'moved') : 'taken out'), big);
+  };
+  txt('customer', 'Client', a.customer, b.customer, true);
+  if (_qmN(a.discountPct) !== _qmN(b.discountPct)) add('discount', 'Discount', _qmN(a.discountPct) + '%', _qmN(b.discountPct) + '%', true);
+  var va = _qmTxt(a.vatOption) || 'inclusive', vb = _qmTxt(b.vatOption) || 'inclusive';
+  if (va !== vb) add('vat', 'VAT', _QM_VAT[va] || va, _QM_VAT[vb] || vb, true);
+  if (!_qmTxt(a.budget) !== !_qmTxt(b.budget)) add('budget', 'Kind of price', _qmTxt(a.budget) ? 'Budget only' : 'Firm price', _qmTxt(b.budget) ? 'Budget only' : 'Firm price', true);
+  txt('type', 'Kind of quotation', _qmTxt(a.quoteType) === 'Service' ? 'Hire or service' : 'Sale', _qmTxt(b.quoteType) === 'Service' ? 'Hire or service' : 'Sale', true);
+  if (_qmPick(a.items, a.recommendedOption) !== _qmPick(b.items, b.recommendedOption)) add('option', 'Recommended option', _qmPick(a.items, a.recommendedOption), _qmPick(b.items, b.recommendedOption), true);
+  [['validity', 'Price is good for'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['warranty', 'Warranty'], ['availability', 'Availability'], ['support', 'Support']].forEach(function (f) {
+    var service = _qmTxt(b.quoteType) === 'Service', only = f[0] === 'availability' || f[0] === 'support';
+    if (!only || (service && _qmTxt(db[f[0]]) !== _qmTxt(db[f[0] === 'support' ? 'warranty' : 'delivery']))) txt(f[0], f[1], da[f[0]], db[f[0]], true);
+  });
+  list('terms', 'Rental terms', la.serviceTerms, lb.serviceTerms, true);
+  var on = function (l, k) { return l.blocks && l.blocks[k] === false ? '' : l[k]; };
+  list('scope', 'Scope of supply', on(la, 'scope'), on(lb, 'scope'), true);
+  list('exclusions', 'Not included', on(la, 'exclusions'), on(lb, 'exclusions'), true);
+  list('options', 'Extra offers', on(la, 'options'), on(lb, 'options'), true);
+  // the items, by their own key
+  var ex = function (l, it) { var e = (l.itemScopes || []).filter(function (x) { return x && _qmTxt(x.k) && _qmTxt(x.k) === _qmTxt(it.lineKey); })[0]; return e || {}; };
+  var blk = function (x) { return (x.blocks || []).map(function (z) { return _qmTxt(z && z.t) + ': ' + _qmTxt(z && z.b); }).join('\n'); };
+  var used = {}, name = function (it) { return _qmCut(_qmTxt(it.itemName).split('\n')[0] || it.itemNo, 60); };
+  (b.items || []).forEach(function (n) {
+    var o = (a.items || []).filter(function (x) { return _qmTxt(x.lineKey) && _qmTxt(x.lineKey) === _qmTxt(n.lineKey); })[0];
+    if (!o) { add('item', 'Item added', '', name(n) + ', ' + _qmN(n.qty) + ' × ' + _qmMoney(n.price), true); return; }
+    used[_qmTxt(o.lineKey)] = 1;
+    var eo = ex(la, o), en = ex(lb, n), of = ' of ' + name(n);
+    txt('name', 'Item offered', o.itemName, n.itemName, true);
+    if (_qmN(o.qty) !== _qmN(n.qty)) add('qty', 'Quantity' + of, String(_qmN(o.qty)), String(_qmN(n.qty)), true);
+    if (Math.abs(_qmN(o.price) - _qmN(n.price)) > 0.004) add('price', 'Price' + of, _qmMoney(o.price), _qmMoney(n.price), true);
+    if (_qmCode(o.itemNo) !== _qmCode(n.itemNo)) add('code', 'Item code' + of, o.itemNo, n.itemNo, true);
+    txt('uom', 'Unit' + of, o.uom, n.uom, true);
+    txt('brand', 'Brand' + of, eo.br, en.br, true);
+    txt('model', 'Model' + of, eo.md, en.md, true);
+    list('specs', 'Details' + of, (eo.sp || []).join('\n'), (en.sp || []).join('\n'), true);
+    txt('option', 'Option' + of, o.optionNo, n.optionNo, true);
+    txt('charge', 'Charge' + of, o.chargeKind, n.chargeKind, true);
+    if (_qmTxt(o.rateBasis) !== _qmTxt(n.rateBasis) || _qmSpan(o) !== _qmSpan(n)) add('time', 'Hire time' + of, _qmSpan(o) + ' ' + _qmTxt(o.rateBasis), _qmSpan(n) + ' ' + _qmTxt(n.rateBasis), true);
+    if (!!eo.hide !== !!en.hide) add('hide', 'Price shown' + of, eo.hide ? 'Included' : 'Yes', en.hide ? 'Included' : 'Yes', true);
+    list('iscope', 'What is included' + of, eo.s, en.s, true);
+    list('iblock', 'Notes' + of, blk(eo), blk(en), true);
+    txt('ask', 'Client asked for' + of, eo.ask, en.ask);
+    txt('ccode', 'Client item code' + of, eo.cc, en.cc);
+    txt('group', 'Group' + of, eo.g, en.g);
+  });
+  (a.items || []).forEach(function (o) { if (!used[_qmTxt(o.lineKey)]) add('item', 'Item taken out', name(o) + ', ' + _qmN(o.qty) + ' × ' + _qmMoney(o.price), '', true); });
+  // small details: no approval
+  txt('subject', 'Subject', a.subject, b.subject);
+  txt('date', 'Date on the quotation', a.date, b.date);
+  txt('site', 'Delivery site', a.plantSite, b.plantSite);
+  txt('rfq', 'RFQ number', a.clientRefNo || da.rfqNo, b.clientRefNo || db.rfqNo);
+  txt('came', 'How they asked', a.cameBy, b.cameBy);
+  txt('address', 'Client address', da.address, db.address);
+  txt('contact', 'Contact person', da.attention, db.attention);
+  txt('position', 'Position', da.designation, db.designation);
+  txt('email', 'Email', da.email, db.email);
+  txt('note', 'Note', da.note, db.note);
+  ['sigName', 'sigDesignation', 'sigMobile', 'sigViber', 'sigEmail'].forEach(function (k) { txt('sig', { sigName: 'Signed by', sigDesignation: 'Your title', sigMobile: 'Your mobile', sigViber: 'Your Viber', sigEmail: 'Your email' }[k], da[k], db[k]); });
+  if ((da.descMode === 'short') !== (db.descMode === 'short')) add('details', 'Details under the items', da.descMode === 'short' ? 'Left out' : 'Shown', db.descMode === 'short' ? 'Left out' : 'Shown', true);
+  if (!la.photos !== !lb.photos && la.photos !== undefined) add('photos', 'Photos', la.photos ? 'Shown' : 'Not shown', lb.photos ? 'Shown' : 'Not shown');
+  return out.sort(function (x, y) { return (y.big ? 1 : 0) - (x.big ? 1 : 0); });
+}
+/** A short mark of everything the PDF prints. Two quotations with the same mark print the same page. */
+function _qmStamp(q) {
+  var l = _qmJson(q.layoutJson), d = _qmJson(q.docJson), t = _qmTxt;
+  var s = JSON.stringify([t(q.customer), t(q.date).slice(0, 10), t(q.subject), _qmN(q.discountPct), t(q.vatOption) || 'inclusive', !!t(q.budget), t(q.cameBy), t(q.plantSite), t(q.quoteType), _qmPick(q.items, q.recommendedOption),
+    ['address', 'attention', 'designation', 'email', 'note', 'rfqNo', 'validity', 'delivery', 'payment', 'warranty', 'sigName', 'sigDesignation', 'sigMobile', 'sigEmail'].map(function (k) { return t(d[k]); }),
+    [t(l.scope), t(l.exclusions), t(l.options), t(l.serviceTerms)],
+    (q.items || []).map(function (i) {
+      var e = (l.itemScopes || []).filter(function (x) { return x && t(x.k) && t(x.k) === t(i.lineKey); })[0] || {};
+      return [_qmCode(i.itemNo), t(i.itemName), _qmN(i.qty), _qmR2(_qmN(i.price)), t(i.uom), t(i.optionNo), t(i.chargeKind), t(i.rateBasis), _qmSpan(i), t(e.ask), t(e.br), t(e.md), t(e.cc), (e.sp || []).map(t).join('\n'), t(e.s), !!e.hide, t(e.g)];
+    })]);
+  var h = 5381, g = 52711, i;
+  for (i = 0; i < s.length; i++) { h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; g = ((g * 31) ^ s.charCodeAt(i)) >>> 0; }
+  return h.toString(36) + '.' + g.toString(36) + '.' + s.length;
+}
+/** The quotation against the prices management set on its request ([{line, itemNo, itemName, price}]):
+ *  [{item, was, now, kind: 'price' | 'added' | 'discount'}]. A reworded item still finds its line by its key. */
+function _qmPriceCheck(prItems, q) {
+  var used = {}, lines = [], one = function (test) { return (prItems || []).filter(function (r) { return !used[r.line] && test(r); })[0]; };
+  (q.items || []).map(function (it) {
+    var n = _qmPrLine(it.lineKey), r = n ? one(function (x) { return _qmN(x.line) === n; }) : null;
+    if (r) used[r.line] = 1;
+    return [it, r];
+  }).forEach(function (x) {
+    var it = x[0], r = x[1], code = _qmCode(it.itemNo), nm = _qmTxt(it.itemName).toLowerCase();
+    if (!r) {
+      r = (code && one(function (y) { return _qmCode(y.itemNo) === code; })) || (nm && one(function (y) { return _qmTxt(y.itemName).toLowerCase() === nm; })) || null;
+      if (r) used[r.line] = 1;
+    }
+    var name = _qmCut(_qmTxt(it.itemName).split('\n')[0] || it.itemNo, 80);
+    if (!r) lines.push({ item: name, was: 0, now: _qmN(it.price), kind: 'added' });
+    else if (Math.abs(_qmN(r.price) - _qmN(it.price)) > 0.005) lines.push({ item: name, was: _qmN(r.price), now: _qmN(it.price), kind: 'price' });
+  });
+  if (_qmN(q.discountPct) > 0) lines.push({ item: 'Discount', was: 0, now: _qmN(q.discountPct), kind: 'discount' });
+  return lines;
+}
+/* A452-SHARED-END */
+
+/* ═══ A452 · the new quotation page: numbers from the server, late changes as Rev 1, Rev 2, and who may do what ═══════
+ * Neil, 24 Dec 2026: "a late change even after approve, a change after the quotation". An approved or sent quotation is
+ * no longer reopened to Draft to change it. The rep changes any part; the server compares (_qmChanges):
+ *   · only small details (contact, email, site, RFQ number, client's item code, note, photo): saved at once as the next Rev;
+ *   · money or a promise: the change waits in QuotationVersions with its own PDF while the record stays exactly as the
+ *     client has it. Management approves it once (it becomes the record) or sends it back.
+ * Every version keeps its lines, terms and PDF. A quotation with a sales order, or marked Won, is not changed here. */
+var _QV_PART = 45000, _QV_PARTS = 4;
+function _quoStatusOf(q) { return String(q['Status'] || 'Draft'); }
+/** Who may work on a quotation: its owner, whoever made it, admin, management, the director; accounting for the daily steps. */
+function _quoMayWork(q, p) { return _quoMayAct(q, p) || String((p && p.actorRole) || '').toLowerCase() === 'accounting'; }
+function _quoNotYours(q) { return { success: false, message: String(q['Quotation No']) + ' is ' + (_quoOwner(q) || 'another rep') + '\'s. Only they, admin, management or the director can change it.' }; }
+function _quoNoKey(no) { return String(no == null ? '' : no).trim().toLowerCase().replace(/[\s_-]+/g, '-'); }
+/** The next number of the year. The 62xx numbers (a typing slip kept as it is) are left out, so 662 is followed by 663. */
+function _quoNextSeq() {
+  var year = Utilities.formatDate(_now(), Session.getScriptTimeZone(), 'yyyy'), max = 0, re = new RegExp('^' + year + '-(\\d+)');
+  _fugCols('Quotations', ['Quotation No']).forEach(function (q) { var m = String(q['Quotation No'] || '').trim().match(re), n = m ? parseInt(m[1], 10) : 0; if (n <= 5000) max = Math.max(max, n); });
+  return { year: year, seq: max + 1 };
+}
+/** A rep's initials as their latest numbered quotation has them, else the first letters of their name. */
+function _quoInitialsFor(who) {
+  var name = String(who || '').trim(), hit = '', year = '';
+  _rows('Quotations').forEach(function (q) {
+    if (_quoOwner(q).toLowerCase() !== name.toLowerCase()) return;
+    var m = /^(\d{4})-?\d{1,4}[-_ ]+([A-Za-z]{2,4})(?=$|[-_ ])/.exec(String(q['Quotation No'] || '').trim());
+    if (m && m[1] >= year) { year = m[1]; hit = m[2].toUpperCase(); }
+  });
+  return hit || name.split(/\s+/).map(function (w) { return w.charAt(0); }).join('').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 4) || 'HE';
+}
+function _quoAutoNo(who) {
+  var n = _quoNextSeq(), ini = _quoInitialsFor(who), taken = {};
+  _rows('Quotations').forEach(function (q) { taken[_quoNoKey(q['Quotation No'])] = 1; });
+  var no = '';
+  do { no = n.year + '-' + ('00' + n.seq).slice(-Math.max(3, String(n.seq).length)) + '-' + ini; n.seq++; } while (taken[_quoNoKey(no)]);
+  return no;
+}
+/** A quotation as the record holds it (the shape _qmChanges and _qmStamp read). */
+function _quoStored(q, itemRows) {
+  var no = String(q['Quotation No']), pd = _qmJson(q['PDF Data JSON']);
+  var its = (itemRows || _rows('QuotationItems')).filter(function (r) { return String(r['Quotation No']) === no; });
+  return {
+    customer: String(q['Customer'] || ''), date: _dateStr(q['Date']), subject: String(q['Subject'] || ''), discountPct: _num(q['Discount %']),
+    vatOption: String(q['VAT Option'] || pd.vatOption || ''), vatReason: String(q['VAT Reason'] || ''), budget: String(q['Budget'] || ''), cameBy: String(q['Came By'] || ''),
+    plantSite: String(q['Plant Site'] || ''), clientRefNo: String(q['Client Ref No'] || ''), quoteType: String(q['Type'] || ''), serviceKind: String(q['Service Kind'] || ''),
+    recommendedOption: String(q['Recommended Option'] || ''), layoutJson: String(q['Layout JSON'] || ''),
+    docJson: String(q['Doc JSON'] || '') || (pd.doc ? JSON.stringify(pd.descMode === 'short' ? Object.assign({}, pd.doc, { descMode: 'short' }) : pd.doc) : ''),
+    items: its.map(function (r, i) {
+      return { itemNo: String(r['Item No'] == null ? '' : r['Item No']), itemName: String(r['Item Name'] == null ? '' : r['Item Name']), qty: _num(r['Quoted Qty']), price: _num(r['Quoted Price']),
+        origItemNo: String(r['Orig Item No'] || ''), origItemName: String(r['Orig Item Name'] || ''), vat: String(r['Supplier VAT'] || ''), uom: String(r['UOM'] || ''),
+        itemId: String(r['Item ID'] || ''), lineKey: String(r['Line Key'] || '') || 'L' + (i + 1), optionNo: String(r['Option No'] || ''), chargeKind: String(r['Charge Kind'] || ''),
+        rateBasis: String(r['Rate Basis'] || ''), duration: _num(r['Duration']) || '' };
+    })
+  };
+}
+var _QUO_GIVEN = ['customer', 'date', 'subject', 'discountPct', 'vatOption', 'vatReason', 'budget', 'cameBy', 'plantSite', 'clientRefNo', 'quoteType', 'serviceKind', 'recommendedOption', 'layoutJson', 'docJson'];
+/** What a save sent, over what the record has: anything not sent stays as it is. */
+function _quoGiven(p, was) {
+  var out = {};
+  _QUO_GIVEN.forEach(function (k) { out[k] = p[k] === undefined ? was[k] : (k === 'discountPct' ? p[k] : String(p[k] == null ? '' : p[k])); });
+  var its = typeof p.items === 'string' ? JSON.parse(p.items || '[]') : p.items;
+  out.items = its === undefined || its === null ? was.items : its;
+  if (!_qmBad(out)) out.items = out.items.map(function (it) { return Object.assign({}, it, { qty: _qmN(it.qty), price: _qmN(it.price), duration: _qmN(it.duration) || '' }); });
+  return out;
+}
+function _quoItemRow(no, it) {
+  return [no, it.itemNo || 'N/A', it.itemName, _qmN(it.qty), _qmN(it.price), _lineAmount(it), it.origItemNo || '', it.origItemName || '', it.vat || '', it.uom || '', it.itemId || '',
+          it.lineKey || _lineKey(), _quotationOptionKey(it), String(it.chargeKind || '').trim(), String(it.rateBasis || '').trim(), _qmN(it.duration) || ''];
+}
+/** Cells of one row by header, written in runs so a change of 25 cells is a few writes, not 25. */
+function _quoCells(q, map) {
+  var sh = _sheet('Quotations'), H = SCHEMA.Quotations, cols = Object.keys(map).map(function (h) { return H.indexOf(h); }).filter(function (c) { return c >= 0; }).sort(function (a, b) { return a - b; });
+  for (var i = 0; i < cols.length;) {
+    var j = i;
+    while (j + 1 < cols.length && cols[j + 1] === cols[j] + 1) j++;
+    sh.getRange(q.rowIndex, cols[i] + 1, 1, j - i + 1).setValues([cols.slice(i, j + 1).map(function (c) { return map[H[c]]; })]);
+    i = j + 1;
+  }
+  Object.keys(map).forEach(function (h) { q[h] = map[h]; });
+}
+/** Write a stored form onto the record: header cells and lines together. */
+function _quoPut(q, v, extra) {
+  var no = String(q['Quotation No']), rec = _quotationRecommended(v.items, v.recommendedOption);
+  _quoCells(q, Object.assign({
+    'Date': v.date || q['Date'], 'Customer': v.customer, 'Total': _quotationTotal(v.items, rec), 'Subject': v.subject, 'Discount %': _qmN(v.discountPct), 'Plant Site': v.plantSite,
+    'Client Ref No': v.clientRefNo, 'Layout JSON': v.layoutJson, 'Recommended Option': rec, 'Type': v.quoteType, 'Service Kind': v.serviceKind,
+    'VAT Option': v.vatOption, 'VAT Reason': v.vatReason, 'Budget': v.budget ? 'Yes' : '', 'Came By': v.cameBy, 'Doc JSON': v.docJson
+  }, extra || {}));
+  _writeItems('QuotationItems', 'Quotation No', no, v.items, function (it) { return _quoItemRow(no, it); });
+}
+
+// ── the versions ──
+function _qvRows(no) {
+  var sh = _tabRead('QuotationVersions');
+  return sh && sh.getLastRow() >= 2 ? _rows('QuotationVersions').filter(function (r) { return String(r['Quotation No']) === String(no); }) : [];
+}
+function _qvSnap(r) { var t = ''; for (var i = 1; i <= _QV_PARTS; i++) t += String(r['Snapshot ' + i] || '').slice(1); return _qmJson(t); }   // each part starts with '|', so Sheets never reads one as a formula
+function _qvParts(v) {
+  var t = JSON.stringify(v), out = [];
+  if (t.length > _QV_PART * _QV_PARTS) return null;
+  for (var i = 0; i < _QV_PARTS; i++) { var x = t.slice(i * _QV_PART, (i + 1) * _QV_PART); out.push(x ? '|' + x : ''); }
+  return out;
+}
+function _qvSet(r, map) {
+  var sh = _sheet('QuotationVersions');
+  Object.keys(map).forEach(function (h) { var c = SCHEMA.QuotationVersions.indexOf(h) + 1; if (c > 0) { sh.getRange(r.rowIndex, c, 1, 1).setValues([[map[h]]]); r[h] = map[h]; } });
+}
+function _qvAdd(o, parts) {
+  var id = 'QV' + Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase(), now = _now();
+  var row = Object.assign({ 'Version Id': id, 'Created At': now }, o);
+  parts.forEach(function (t, i) { row['Snapshot ' + (i + 1)] = t; });
+  _append('QuotationVersions', SCHEMA.QuotationVersions.map(function (h) { return row[h] === undefined || row[h] === null ? '' : row[h]; }));
+  return id;
+}
+/** The version the record holds goes to the history, exactly as it stands now. */
+function _qvLeave(q, was) {
+  var rev = _num(q['Rev']), parts = _qvParts(was), cur = _qvRows(q['Quotation No']).filter(function (r) { return String(r['State']) === 'Current'; })[0];
+  if (!parts) throw new Error('This quotation is too long to keep a copy of. Shorten its details first.');
+  var cells = { 'State': 'Past', 'Rev': rev, 'Total': _qmTotals(was).total, 'PDF Link': q['PDF Link'] || '', 'Sent At': q['Sent At'] || '' };
+  if (cur) { parts.forEach(function (t, i) { cells['Snapshot ' + (i + 1)] = t; }); _qvSet(cur, cells); return; }
+  _qvAdd(Object.assign(cells, { 'Quotation No': String(q['Quotation No']), 'Changes JSON': '[]', 'Decided By': q['Approved By'] || '', 'Decided At': q['Approved At'] || '', 'Asked By': _quoOwner(q), 'Asked At': q['Created At'] || '' }), parts);
+}
+/** A change still waiting (or sent back) that will not go on. */
+function _qvDrop(q, state, by) {
+  _qvRows(q['Quotation No']).filter(function (r) { return ['Waiting', 'Sent back'].indexOf(String(r['State'])) >= 0; })
+    .forEach(function (r) { _qvSet(r, { 'State': state, 'Decided By': by || '', 'Decided At': _now() }); });
+  if (String(q['Rev State'] || '')) _quoCells(q, { 'Rev State': '' });
+}
+function _qvWaiting(no) { var l = _qvRows(no).filter(function (r) { return String(r['State']) === 'Waiting'; }); return l[l.length - 1] || null; }
+function _qvOut(r, full) {
+  var o = { id: String(r['Version Id']), rev: _num(r['Rev']), state: String(r['State'] || ''), total: _num(r['Total']), changes: (function () { try { return JSON.parse(r['Changes JSON'] || '[]') || []; } catch (e) { return []; } })(),
+    pdfLink: String(r['PDF Link'] || ''), askedBy: String(r['Asked By'] || ''), askedAt: _qrIso(r['Asked At']), decidedBy: String(r['Decided By'] || ''), decidedAt: _qrIso(r['Decided At']),
+    note: String(r['Note'] || ''), reason: String(r['Reason'] || ''), sentAt: _qrIso(r['Sent At']) };
+  if (full) { o.quote = _qvSnap(r); delete o.quote.pdfData; }
+  return o;
+}
+/** Every version of one quotation, newest first (its rep, or the office). */
+function getQuotationVersions(p) {
+  var q = _quotationRow(p && p.quotationNo);
+  if (!q) return { success: false, message: 'Quotation not found.' };
+  if (!_quoMayWork(q, p)) return _quoNotYours(q);
+  return { success: true, quotationNo: String(q['Quotation No']), rev: _num(q['Rev']), revState: String(q['Rev State'] || ''),
+           data: _qvRows(q['Quotation No']).map(function (r) { return _qvOut(r, true); }).reverse() };
+}
+
+function _quoLocked(q, orderOnly) {
+  var so = _soQuoteMap(_rows('SalesOrders'), [String(q['Quotation No'])])[String(q['Quotation No'])];
+  if (so) return 'The client already ordered this (' + so + '), so the quotation stays as they accepted it. Admin changes the order, or make a new quotation for the extra items.';
+  if (!orderOnly && String(q['Result'] || '') === 'Won') return 'This quotation is marked Won, so it stays as the client accepted it. Set it back to Pending first, or make a new quotation for the extra items.';
+  return '';
+}
+/** A change to an approved or sent quotation. p: the whole quotation as changed + its PDF (pdfBase64, fileName, pdfData).
+ *  p.preview: only say what would happen. */
+function saveQuotationChange(p) {
+  var q = _quotationRow(p && p.quotationNo);
+  if (!q) return { success: false, message: 'Quotation not found.' };
+  if (!_quoMayAct(q, p)) return _quoNotYours(q);
+  var st = _quoStatusOf(q), no = String(q['Quotation No']), by = String(p.actorName || '').trim();
+  if (st !== 'Approved' && st !== 'Sent') {
+    return { success: false, message: st.indexOf('Pending') === 0 ? 'This quotation is still waiting for approval. Take it back to change it.'
+      : (_QUOTE_CLOSED.indexOf(st) >= 0 ? 'This quotation is closed (' + st + '). Open it again first.' : 'This quotation is still a draft: change it and save.') };
+  }
+  var lock = _quoLocked(q);
+  if (lock) return { success: false, locked: true, message: lock };
+  if (p.ifRev !== undefined && p.ifRev !== null && _num(p.ifRev) !== _num(q['Rev'])) return { success: false, stale: true, message: 'This quotation was changed by someone else since you opened it. Open it again to see the latest.' };
+  var was = _quoStored(q), now;
+  try { now = _quoGiven(p, was); } catch (e) { return { success: false, message: 'The items could not be read.' }; }
+  var bad = _qmBad(now) || (!_qmTxt(now.customer) ? 'Customer is required.' : '');
+  if (bad) return { success: false, message: bad };
+  var ch = _qmChanges(was, now), media = p.media;
+  if (typeof media === 'string') { try { media = JSON.parse(media); } catch (e) { media = []; } }
+  (Array.isArray(media) ? media : []).slice(0, 12).forEach(function (m) { ch.push({ k: 'media', what: _qmCut(m, 80), from: '', to: 'changed', big: false }); });
+  if (!ch.length) return { success: false, unchanged: true, message: 'Nothing was changed.' };
+  var big = ch.some(function (c) { return c.big; }), rev = _num(q['Rev']) + 1, total = _qmTotals(now).total;
+  if (p.preview) return { success: true, preview: true, quotationNo: no, rev: rev, big: big, changes: ch, total: total, wasTotal: _qmTotals(was).total };
+  if (!p.pdfBase64) return { success: false, message: 'The PDF of the new version is missing, so nothing was saved. Try again.' };
+  now.pdfData = String(p.pdfData || '');
+  var parts = _qvParts(now);
+  if (!parts) return { success: false, message: 'This quotation is too long to save as a version. Shorten its details.' };
+  var saved = _saveFileToDrive(p.pdfBase64, p.fileName || 'quotation.pdf', 'application/pdf', _docFolder('Quotation', no, _GENERATED_DOC_TYPE, _now()));
+  if (!saved || !saved.url) return { success: false, message: 'The PDF could not be filed in Drive, so nothing was saved. Try again.' };
+  _qvDrop(q, 'Replaced', by);
+  var row = { 'Quotation No': no, 'Rev': rev, 'Total': total, 'Changes JSON': JSON.stringify(ch.slice(0, 60)).slice(0, 40000), 'PDF Link': saved.url, 'PDF File': saved.id || '',
+              'Asked By': by, 'Asked At': _now(), 'Reason': String(p.reason || '').trim().slice(0, 300) };
+  var say = ch.slice(0, 4).map(function (c) { return c.what; }).join(', ') + (ch.length > 4 ? ' and ' + (ch.length - 4) + ' more' : '');
+  if (!big) {
+    _qvLeave(q, was);
+    _quoPut(q, now, { 'Status': 'Approved', 'Rev': rev, 'Rev State': '', 'PDF Link': saved.url, 'PDF Data JSON': now.pdfData });
+    _qvAdd(Object.assign(row, { 'State': 'Current', 'Decided By': by, 'Decided At': _now(), 'Note': 'Small details, no approval needed' }), parts);
+    _registerDocument('Quotation', no, p.fileName, saved.url, saved.id, by);
+    return { success: true, quotationNo: no, rev: rev, applied: true, status: 'Approved', changes: ch, total: total, link: saved.url, message: 'Rev ' + rev + ' saved (' + say + '). It is ready to send.' };
+  }
+  var id = _qvAdd(Object.assign(row, { 'State': 'Waiting' }), parts);
+  _quoCells(q, { 'Rev State': 'Waiting' });
+  return { success: true, quotationNo: no, rev: rev, applied: false, versionId: id, status: st, revState: 'Waiting', changes: ch, total: total, link: saved.url,
+           message: 'Rev ' + rev + ' went to management (' + say + '). ' + (st === 'Sent' ? 'The version the client has still counts until it is approved.' : 'The approved version still counts until then.') };
+}
+/** Management approves the change: it becomes the record, and the version before it goes to the history. */
+function _quoApproveChange(q, p) {
+  if (!_isMgmtOnly(String(p.actorRole || ''))) return { success: false, message: 'Management approves a change to an approved quotation.' };
+  var no = String(q['Quotation No']), v = _qvWaiting(no);
+  if (!v) { _quoCells(q, { 'Rev State': '' }); return { success: false, message: 'This change was already taken back.' }; }
+  if (p.versionId && String(p.versionId) !== String(v['Version Id'])) return { success: false, stale: true, message: 'The rep changed this again since you opened it. Open it again to see the latest.' };
+  var lock = _quoLocked(q);
+  if (lock) return { success: false, message: lock };
+  if (!String(v['PDF Link'] || '')) return { success: false, message: 'This change has no PDF yet. Send it back so it can be made again.' };
+  var was = _quoStored(q), now = _qvSnap(v), rev = _num(v['Rev']);
+  if (!now.items || !now.items.length) return { success: false, message: 'This change could not be read. Send it back so it can be made again.' };
+  if (!p.acknowledgeDeviation) {
+    var dev = _quotationPrDeviation(q, now);
+    if (dev && dev.lines.length) return _quoDevRefusal(dev);
+  }
+  _qvLeave(q, was);
+  _quoPut(q, now, { 'Status': 'Approved', 'Approved By': p.actorName || '', 'Approved At': _now(), 'Approval Note': '', 'Rev': rev, 'Rev State': '', 'PDF Link': v['PDF Link'], 'PDF Data JSON': now.pdfData || '',
+                    'Sent At': '', 'Sent To': '', 'Sent At Basis': '', 'Result': '' });
+  _qvSet(v, { 'State': 'Current', 'Decided By': p.actorName || '', 'Decided At': _now() });
+  _registerDocument('Quotation', no, no + ' Rev ' + rev + '.pdf', v['PDF Link'], v['PDF File'], v['Asked By']);
+  return { success: true, quotationNo: no, status: 'Approved', rev: rev, message: 'Rev ' + rev + ' approved. It is ready to send.' };
+}
+function _quoRejectChange(q, p) {
+  if (!_isMgmtOnly(String(p.actorRole || ''))) return { success: false, message: 'Management answers a change to an approved quotation.' };
+  var v = _qvWaiting(q['Quotation No']);
+  if (!v) { _quoCells(q, { 'Rev State': '' }); return { success: false, message: 'This change was already taken back.' }; }
+  _qvSet(v, { 'State': 'Sent back', 'Decided By': p.actorName || '', 'Decided At': _now(), 'Note': String(p.reason || '').slice(0, 500) });
+  _quoCells(q, { 'Rev State': 'Sent back' });
+  return { success: true, quotationNo: String(q['Quotation No']), status: _quoStatusOf(q), revState: 'Sent back', message: 'Rev ' + _num(v['Rev']) + ' was sent back to the rep. The version before it still counts.' };
+}
+/** The rep takes back what is waiting: a new quotation returns to Draft, a change is dropped. */
+function takeBackQuotation(p) {
+  var q = _quotationRow(p && p.quotationNo);
+  if (!q) return { success: false, message: 'Quotation not found.' };
+  if (!_quoMayAct(q, p)) return _quoNotYours(q);
+  var no = String(q['Quotation No']), st = _quoStatusOf(q), by = String(p.actorName || '').trim();
+  if (String(q['Rev State'] || '')) {
+    _qvDrop(q, 'Taken back', by);
+    return { success: true, quotationNo: no, status: st, revState: '', message: 'The change was taken back. ' + (st === 'Sent' ? 'The version the client has still counts.' : 'The approved version still counts.') };
+  }
+  if (st.indexOf('Pending') !== 0) return { success: false, message: 'Nothing is waiting for approval (this quotation is ' + st + ').' };
+  _quoCells(q, { 'Status': 'Draft', 'Approval Note': 'Taken back' + (by ? ' by ' + by : '') });
+  return { success: true, quotationNo: no, status: 'Draft', message: 'Taken back. You can change it and send it again.' };
+}
+/** Rev n was approved the usual way (the old page's Revise): it is the current version, with what changed from the last one. */
+function _qvMarkCurrent(q) {
+  var rev = _num(q['Rev']);
+  if (!(rev > 0)) return;
+  var rows = _qvRows(q['Quotation No']);
+  if (rows.some(function (r) { return String(r['State']) === 'Current'; })) return;
+  var past = rows.filter(function (r) { return String(r['State']) === 'Past'; }).pop(), was = _quoStored(q), parts = _qvParts(was);
+  if (!parts) return;
+  _qvAdd({ 'Quotation No': String(q['Quotation No']), 'Rev': rev, 'State': 'Current', 'Total': _qmTotals(was).total, 'Changes JSON': JSON.stringify(past ? _qmChanges(_qvSnap(past), was).slice(0, 60) : []).slice(0, 40000),
+           'PDF Link': q['PDF Link'] || '', 'Asked By': _quoOwner(q), 'Asked At': _now(), 'Decided By': q['Approved By'] || '', 'Decided At': q['Approved At'] || '' }, parts);
+}
+/** Exactly management's prices, every line from the request and no discount: one approval, not two (FlowSettings quoteOneApproval). */
+function _quoExact(q) {
+  if (!_settingOn('quoteOneApproval') || !String(q['PR No'] || '').trim()) return false;
+  var dev = _quotationPrDeviation(q);
+  return !!dev && !dev.lines.length && _rows('QuotationItems').some(function (r) { return String(r['Quotation No']) === String(q['Quotation No']); });
+}
+function _quoDevRefusal(dev) {
+  return { success: false, needsConfirm: 'prDeviation', prNo: dev.prNo, deviations: dev.lines,
+    message: 'This quotation differs from the prices management set on ' + dev.prNo + ': ' +
+      dev.lines.map(function (d) {
+        return d.kind === 'added' ? d.item + ' ' + d.now.toFixed(2) + ' (not on the request)' : d.kind === 'discount' ? 'a discount of ' + d.now + '%' : d.item + ' ' + d.was.toFixed(2) + ' → ' + d.now.toFixed(2);
+      }).join('; ') + '. Approve anyway?' };
+}
+/** What the new page needs before a quotation is typed: the next number, warranties by brand, and each client's tax type and
+ *  payment terms (a rep's own clients only; never a TIN or withholding rate). */
+function _quoBrands() { try { return _qmJson((getFlowSettings().data || {}).brandWarranty); } catch (e) { return {}; } }
+function getQuoteForm(p) {
+  var role = _ibRole(p), office = ['admin', 'management', 'director', 'accounting'].indexOf(role) >= 0;
+  if (!office && role !== 'sales' && role !== 'leadgen') return { success: false, message: 'The quotation page is for sales and the office.' };
+  var n = _quoNextSeq(), brands = _quoBrands(), tax = {}, out = [];
+  _rows('Clients').forEach(function (r) {
+    var k = _canonKey(r['Customer']); if (!k) return;
+    var x = { vatType: String(r['Default VAT Type'] || '').trim() ? _sgVatType(r['Default VAT Type']) : '', terms: String(r['Payment Terms'] || '').trim(), name: String(r['Customer'] || '') };
+    if (!tax[k] || (!tax[k].vatType && x.vatType)) tax[k] = Object.assign(tax[k] || {}, x);
+  });
+  var cb = _tabRead('ClientBook'), seen = {};
+  if (cb && cb.getLastRow() >= 2) _rows('ClientBook').forEach(function (r) {
+    if (r['Archived At'] || (!office && !_cbSame(r['Owner'], p.actorName))) return;
+    var t = tax[String(r['Key'] || '')] || tax[_canonKey(r['Company'])] || {};
+    seen[String(r['Key'] || '')] = 1;
+    out.push({ clientNo: String(r['Client No']), company: String(r['Company'] || ''), vatType: t.vatType || '', terms: t.terms || '' });
+  });
+  if (office) Object.keys(tax).forEach(function (k) { if (!seen[k]) out.push({ clientNo: '', company: tax[k].name, vatType: tax[k].vatType, terms: tax[k].terms }); });
+  return { success: true, year: n.year, seq: n.seq, brands: brands, clients: out, oneApproval: _settingOn('quoteOneApproval') };
+}
+/** The warranty we give on a brand, set once by admin or the director. A blank text takes the brand off the list. */
+function saveBrandWarranty(p) {
+  if (['admin', 'director'].indexOf(_ibRole(p)) < 0) return { success: false, message: 'Admin or the director sets the warranty of a brand.' };
+  var brand = _webCell(p.brand).slice(0, 60), text = _webCell(p.warranty).slice(0, 200), all = _quoBrands();
+  if (!brand) return { success: false, message: 'Say which brand.' };
+  Object.keys(all).forEach(function (k) { if (k.toLowerCase() === brand.toLowerCase()) delete all[k]; });
+  if (text) all[brand] = text;
+  var v = JSON.stringify(all);
+  if (v.length > 20000) return { success: false, message: 'The list of warranties is too long.' };
+  if (_rows('FlowSettings').some(function (r) { return String(r['Key']) === 'brandWarranty'; })) {
+    [['Value', v], ['Updated By', String(p.actorName || '')], ['Updated At', _now()]].forEach(function (c) { _setCellByKey('FlowSettings', 'Key', 'brandWarranty', c[0], c[1]); });
+  } else _append('FlowSettings', ['brandWarranty', v, String(p.actorName || ''), _now()]);
+  return { success: true, refNo: brand, brands: all, message: text ? 'Warranty of ' + brand + ' saved.' : brand + ' was taken off the list.' };
+}
+
 function submitQuotationApproval(p) {
   if (!p.quotationNo) return { success: false, message: 'quotationNo required.' };
   var q = _quotationRow(p.quotationNo);
   if (!q) return { success: false, message: 'Quotation not found.' };
   var st = String(q['Status'] || 'Draft');
+  if (!_quoMayWork(q, p)) return _quoNotYours(q);   // A452
   if (st !== 'Draft' && st !== 'Rejected' && st !== 'Open') {
     return { success: false, message: 'Only a Draft or Rejected quotation can be submitted (now: ' + st + ').' };
   }
+  // A452 (A401) — a quotation once reached management with no PDF, because the failed save was never read
+  if (!String(q['PDF Link'] || '').trim()) return { success: false, needsPdf: true, message: 'This quotation has no saved PDF yet. Make the PDF first, then send it for approval.' };
   // A271 — admin-created quotations go straight to management; sales-created go to admin first.
   var role = String(q['Created By Role'] || p.actorRole || 'sales');
-  var next = _isAdminTier(role) ? 'Pending Management' : 'Pending Admin';
+  // A452 — nothing on it is for admin to check when it carries management's own prices exactly
+  var next = _isAdminTier(role) || _quoExact(q) ? 'Pending Management' : 'Pending Admin';
   _setQuotationCells(p.quotationNo, { 'Status': next, 'Approval Note': '' });
   return { success: true, quotationNo: p.quotationNo, status: next, message: 'Submitted for approval (' + next + ').' };
 }
@@ -14150,6 +14678,7 @@ function _quotationPdfMismatch(q) {
   try {
     if (!q || !q['PDF Link'] || !q['PDF Data JSON']) return false;
     var stamp = (JSON.parse(q['PDF Data JSON']) || {}).stamp;
+    if (stamp && stamp.mark) return String(stamp.mark) !== _qmStamp(_quoStored(q));   // A452 — everything the page prints
     if (!stamp || !stamp.items || !stamp.items.length) return false;
     var was = { n: stamp.items.length, qty: 0, amt: 0 };
     stamp.items.forEach(function (s) {
@@ -14178,6 +14707,8 @@ function approveQuotation(p) {
   if (!q) return { success: false, message: 'Quotation not found.' };
   var st = String(q['Status'] || '');
   var role = p.actorRole || '';
+  if (String(q['Rev State'] || '') === 'Waiting') return _quoApproveChange(q, p);   // A452 — a change to an approved quotation
+  if (!String(q['PDF Link'] || '').trim()) return { success: false, needsPdf: true, message: 'This quotation has no saved PDF, so there is nothing to approve yet. Send it back, or make the PDF first.' };
   if (_quotationPdfMismatch(q)) {
     return { success: false, message: 'The saved PDF does not match this quotation — regenerate it before approving.' };
   }
@@ -14187,12 +14718,7 @@ function approveQuotation(p) {
      must be acknowledged; it is not silently blocked, because discounting IS sometimes the intent. */
   if (!p.acknowledgeDeviation) {
     var dev = _quotationPrDeviation(q);
-    if (dev && dev.lines.length) {
-      return { success: false, needsConfirm: 'prDeviation', prNo: dev.prNo, deviations: dev.lines,
-        message: 'This quotation differs from the prices management set on ' + dev.prNo + ': ' +
-          dev.lines.map(function (d) { return d.item + ' ' + d.was.toFixed(2) + ' → ' + d.now.toFixed(2); }).join('; ') +
-          '. Approve anyway?' };
-    }
+    if (dev && dev.lines.length) return _quoDevRefusal(dev);
   }
   if (st === 'Pending Admin') {
     if (!_isAdminTier(role)) return { success: false, message: 'Only admin can approve at this stage.' };
@@ -14206,6 +14732,7 @@ function approveQuotation(p) {
   if (st === 'Pending Management' || st === 'Pending Director') {
     if (!_isMgmtOnly(role)) return { success: false, message: 'Management gives the final approval at this stage.' };
     _setQuotationCells(p.quotationNo, { 'Status': 'Approved', 'Approved By': p.actorName || '', 'Approved At': _now() });
+    if (_num(q['Rev']) > 0) { try { _qvMarkCurrent(_quotationRow(p.quotationNo)); } catch (e) { /* the approval stands; only its history line is missing */ } }
     return { success: true, quotationNo: p.quotationNo, status: 'Approved', message: 'Quotation approved.' };
   }
   return { success: false, message: 'Quotation is not awaiting your approval (status: ' + st + ').' };
@@ -14216,6 +14743,7 @@ function rejectQuotation(p) {
   var q = _quotationRow(p.quotationNo);
   if (!q) return { success: false, message: 'Quotation not found.' };
   var st = String(q['Status'] || ''), role = p.actorRole || '';
+  if (String(q['Rev State'] || '') === 'Waiting') return _quoRejectChange(q, p);   // A452
   var canReject = (st === 'Pending Admin' && _isAdminTier(role))
     // A271 — 'Pending Director' is legacy for quotations; management clears those too.
     || ((st === 'Pending Management' || st === 'Pending Director') && _isMgmtOnly(role));
@@ -14233,7 +14761,10 @@ function sendQuotation(p) {
   if (!p.quotationNo) return { success: false, message: 'quotationNo required.' };
   var q = _quotationRow(p.quotationNo);
   if (!q) return { success: false, message: 'Quotation not found.' };
+  if (!_quoMayWork(q, p)) return _quoNotYours(q);   // A452
   if (String(q['Status']) !== 'Approved') return { success: false, message: 'Only an Approved quotation can be sent.' };
+  if (String(q['Rev State'] || '') === 'Waiting') return { success: false, message: 'A change to this quotation is waiting for management. Wait for it, or take the change back to send the approved version.' };
+  if (!String(q['PDF Link'] || '').trim()) return { success: false, needsPdf: true, message: 'This quotation has no saved PDF to send. Make the PDF first.' };
   /* A208 — stamp WHEN, and to whom if the rep says. This one line is what makes the whole follow-up
      tracker work without touching a mailbox: days-since-sent, approved-but-never-sent and
      sent-with-no-order all read this. Keep the earliest stamp — pressing Send twice must not
@@ -14258,6 +14789,11 @@ function reviseQuotation(p) {
   if (st !== 'Sent' && st !== 'Approved') {
     return { success: false, message: 'Only an Approved or Sent quotation can be revised (now: ' + (st || 'Draft') + ').' };
   }
+  if (!_quoMayWork(q, p)) return _quoNotYours(q);   // A452 — and the version the client has is kept before it is reopened
+  var locked = _quoLocked(q, true);   // a sales order locks it; Won by the rep's own word does not
+  if (locked) return { success: false, locked: true, message: locked };
+  _qvDrop(q, 'Taken back', p.actorName);
+  _qvLeave(q, _quoStored(q));
   var who = p.actorName || '';
   var note = 'Reopened for revision' + (who ? ' by ' + who : '') + (p.reason ? ' — ' + p.reason : '');
   /* A208 — clear the sent stamp too. This document is going back to Draft and will be re-approved
@@ -14266,7 +14802,7 @@ function reviseQuotation(p) {
      The email LINKS are deliberately kept — they are a true record of what was sent at the time. */
   _setQuotationCells(p.quotationNo, {
     'Status': 'Draft', 'Approved By': '', 'Approved At': '', 'Approval Note': note,
-    'Sent At': '', 'Sent To': '',
+    'Sent At': '', 'Sent To': '', 'Rev': _num(q['Rev']) + 1,
     'Result': '',   // A382 — a revised quotation is a new offer; its follow-up record stays as history
   });
   return { success: true, quotationNo: p.quotationNo, status: 'Draft', previousStatus: st,
@@ -14300,6 +14836,7 @@ function closeQuotation(p) {
   var who = p.actorName || '';
   var note = 'Closed as ' + outcome + (who ? ' by ' + who : '') + (p.reason ? ' — ' + p.reason : '');
   // A382 — and the status it was closed from, so Quotation status can change it back to exactly that
+  _qvDrop(q, 'Taken back', who);   // A452 — a change still waiting goes with it
   _setQuotationCells(p.quotationNo, { 'Status': outcome, 'Approval Note': note, 'Closed From': st });
   return { success: true, quotationNo: p.quotationNo, status: outcome, previousStatus: st,
     message: 'Quotation closed as ' + outcome + '.' };
@@ -14468,6 +15005,7 @@ function setQuotationResult(p) {
       } else if (!p.keep) cells['Result'] = '';
     }
     cells['Result At'] = now; cells['Result By'] = who;
+    if (want === 'won' || want === 'lost') _qvDrop(q, 'Taken back', who);   // A452
     plan.push({ q: q, cells: cells, before: before });
   });
 
@@ -18401,7 +18939,8 @@ function seedCommissionDemo(p) {
     '', '', '',
     who,                                   // A218 Salesperson
     '', '',                                // A276 Type · Service Kind
-    '', '', '', '', '', '', '', '', ''     // A382 the result columns — 38 values (the width trap:
+    '', '', '', '', '', '', '', '', '',    // A382 the result columns
+    '', '', '', '', '', '', ''             // A452 the new page's columns — 45 values (the width trap:
   ]);                                      // this writer and createQuotation must move together)
   _append('QuotationItems', [
     d.quotationNo, d.itemNo, d.itemName, 1, d.exVat, d.exVat,
@@ -19632,6 +20171,7 @@ var _MODULE_MAP = {
   verifyReturnToSales: ['Pricing Request', 'Verified'], createQuotationFromPR: ['Pricing Request', 'Quoted'],
   savePRPDF: ['Pricing Request', 'PDF Saved'],
   addDocument: ['Document', 'Attached'], deleteDocument: ['Document', 'Removed'],
+  saveQuotationChange: ['Quotation', 'Changed'], takeBackQuotation: ['Quotation', 'Taken back'], saveBrandWarranty: ['Settings', 'Brand warranty'],   // A452
   submitQuotationApproval: ['Quotation', 'Submitted'], approveQuotation: ['Quotation', 'Approved'],
   rejectQuotation: ['Quotation', 'Rejected'], sendQuotation: ['Quotation', 'Sent'],
   reviseQuotation: ['Quotation', 'Revised'],
@@ -22807,9 +23347,8 @@ function restorePricingRequest(p) {
 /** suggestQuotationNo() — the next number in this year's quotation sequence ("2026-604"), read from the Quotations
  *  tab. The page builds the rest (initials, client, subject); the create still refuses a number already used. */
 function suggestQuotationNo() {
-  var year = Utilities.formatDate(_now(), Session.getScriptTimeZone(), 'yyyy'), max = 0, re = new RegExp('^' + year + '-(\\d+)');
-  _rows('Quotations').forEach(function (q) { var m = String(q['Quotation No'] || '').match(re); if (m) max = Math.max(max, parseInt(m[1], 10)); });
-  return { success: true, year: year, seq: max + 1, prefix: year + '-' + (max + 1) };
+  var n = _quoNextSeq();   // A452 — the 62xx numbers no longer pull the count up
+  return { success: true, year: n.year, seq: n.seq, prefix: n.year + '-' + n.seq };
 }
 
 // A147: current status of a PR (''; if not found), used by the stage gates below.
@@ -23515,8 +24054,21 @@ function createQuotationFromPR(p) {
     return { itemId: r['Item ID'] || '', itemNo: r['Item No'], itemName: r['Item Name'], qty: _num(r['Qty']), price: _num(r['Final Price']),
              uom: r['UOM'] || '',
              origItemNo: r['Orig Item No'] || '', origItemName: r['Orig Item Name'] || '',
-             vat: r['Supplier Price VAT'] || '' };   // A145: carry the VAT-Incl/Excl note to the quotation
+             vat: r['Supplier Price VAT'] || '', line: _num(r['Line']) };   // A145: carry the VAT-Incl/Excl note to the quotation
   });
+  /* A452 — the page may reword an item, change its quantity or ask for another price, and add a line, in the same save. Each
+     line keeps its own key (LKPR<line>Z…), so whatever is changed is checked against management's price for that line. */
+  var edits = _qmJson(p.edits), extra = [];
+  try { extra = typeof p.extraItems === 'string' ? JSON.parse(p.extraItems || '[]') : (p.extraItems || []); } catch (e) { return { success: false, message: 'The added items could not be read.' }; }
+  qItems.forEach(function (it) {
+    var e = edits[String(it.line)] || {};
+    ['itemNo', 'itemName', 'qty', 'price', 'uom', 'optionNo', 'chargeKind', 'rateBasis', 'duration'].forEach(function (k) { if (e[k] !== undefined) it[k] = e[k]; });
+    it.lineKey = _qmPrLine(e.lineKey) === it.line ? String(e.lineKey) : 'LKPR' + it.line + 'Z' + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+    delete it.line;
+  });
+  if (Array.isArray(extra) && extra.length) qItems = qItems.concat(extra.slice(0, 60));
+  var order = {}; try { (typeof p.order === 'string' ? JSON.parse(p.order || '[]') : (p.order || [])).forEach(function (k, i) { order[k] = i + 1; }); } catch (e) { order = {}; }
+  qItems = qItems.map(function (it, i) { return [order[it.lineKey] || 1000 + i, it]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; });
   /* A158 — a line that reaches here at 0 is either a deliberate freebie or a line management removed
      from the engine without un-including it. Both print on the client's quotation at ₱0.00, so the
      rep confirms which it is rather than finding out afterwards. */
@@ -23534,10 +24086,15 @@ function createQuotationFromPR(p) {
   // New quotation starts as Draft (creator = the requesting sales user) → enters the approval workflow.
   // The sales rep types their own quotation code + subject on the form; both carry through here.
   // A clientRef makes a retry-after-success return the SAME quotation instead of a false "already exists".
-  var qres = createQuotation({ customer: hdr['Customer'], date: _now(), status: 'Draft',
+  var officeMade = ['admin', 'management', 'director', 'accounting'].indexOf(String(p.actorRole || '').toLowerCase()) >= 0;
+  var prRep = String(hdr['Salesperson'] || '').trim() || String(hdr['Requested By'] || '').trim();
+  var qres = createQuotation({ customer: hdr['Customer'], date: p.date || _now(), status: 'Draft',
+    // A452 — made by the office for a rep, it is that rep's (the request says whose); the rest is what the page sends
+    salesperson: officeMade ? (p.salesperson || prRep || p.actorName || '') : (p.actorName || prRep), autoNumber: p.autoNumber,
+    vatOption: p.vatOption, vatReason: p.vatReason, budget: p.budget, cameBy: p.cameBy, docJson: p.docJson, recommendedOption: p.recommendedOption, quoteType: p.quoteType, serviceKind: p.serviceKind,
     layoutJson: p.layoutJson || '',   // A174: set on the create, so no second write can wipe the lines
     quotationNo: p.quotationNo || '', subject: p.subject || '', discountPct: _num(p.discountPct) || 0,
-    plantSite: hdr['Plant Site'] || '', clientRefNo: clientRefNo, prNo: p.prNo,   // A151: link quotation → its pricing request
+    plantSite: p.plantSite !== undefined ? p.plantSite : (hdr['Plant Site'] || ''), clientRefNo: p.clientRefNo !== undefined ? p.clientRefNo : clientRefNo, prNo: p.prNo,   // A151: link quotation → its pricing request
     /* A158: the client's per-SUBMISSION token, not a permanent per-PR key. The old 'qfp_'+prNo key
        lived in ScriptProperties forever, so re-quoting a re-priced PR silently returned the ORIGINAL
        quotation with the ORIGINAL prices and reported it as newly created — the corrected price
@@ -28526,6 +29083,7 @@ var HANDLERS = {
   rejectMgmtPricing: rejectMgmtPricing,
   verifyReturnToSales: verifyReturnToSales, createQuotationFromPR: createQuotationFromPR, savePRPDF: savePRPDF,
   addDocument: addDocument, getDocuments: getDocuments, deleteDocument: deleteDocument,
+  saveQuotationChange: saveQuotationChange, takeBackQuotation: takeBackQuotation, saveBrandWarranty: saveBrandWarranty, getQuotationVersions: getQuotationVersions, getQuoteForm: getQuoteForm,   // A452
   submitQuotationApproval: submitQuotationApproval, approveQuotation: approveQuotation,
   rejectQuotation: rejectQuotation, sendQuotation: sendQuotation, reviseQuotation: reviseQuotation,
   closeQuotation: closeQuotation, reopenQuotation: reopenQuotation,
@@ -28657,6 +29215,7 @@ var MUTATIONS = {
   rejectMgmtPricing: 1,
   verifyReturnToSales: 1, createQuotationFromPR: 1, savePRPDF: 1,
   addDocument: 1, deleteDocument: 1,
+  saveQuotationChange: 1, takeBackQuotation: 1, saveBrandWarranty: 1,   // A452
   submitQuotationApproval: 1, approveQuotation: 1, rejectQuotation: 1, sendQuotation: 1, reviseQuotation: 1,
   closeQuotation: 1, reopenQuotation: 1,
   submitPOApproval: 1, approvePO: 1, rejectPO: 1,
@@ -28680,6 +29239,7 @@ var MUTATIONS = {
 };
 
 /* ─── CHANGELOG (moved off the FLOW_VERSION line in AS-2; oldest first at the far right) ───
+A452 THE NEW QUOTATION PAGE (217; A327 takes 218 or later). Neil, 24 Dec 2026: the quotation form and list rebuilt, with late changes. The server gives the number (createQuotation / createQuotationFromPR autoNumber: year, next number, the rep's initials; the 62xx numbers no longer pull the count up; spaces and capitals do not make two numbers). saveQuotationChange: an approved or sent quotation is changed as Rev 1, Rev 2; small details are saved at once, money and promises wait for management in the new tab QuotationVersions while the record stays as the client has it; approveQuotation / rejectQuotation answer it; takeBackQuotation takes back whatever waits; getQuotationVersions is the history. Quotations gets seven columns at the end (VAT Option, VAT Reason, Rev, Rev State, Budget, Came By, Doc JSON). Checked now: whose quotation it is on every write, a PDF before approval and before sending, terms in a new PDF after approval, numbers that are not numbers, a reworded or added item and a discount against management's prices. A quotation with exactly management's prices needs one approval (FlowSettings quoteOneApproval, off = two). getQuoteForm and saveBrandWarranty serve the page. No total, commission or order figure changes.
 A451 ADMIN'S DAY (216; A327 takes 217 or later). Neil, 23 Dec 2026: the admin dashboard, release 4. Admin reads every person's new daily report and its planned visits (getProofReports, getVisitPlans), read only: saving, submitting and approving for someone else stay refused. getAdminDay (secured, admin only) gives admin's Home and bell their rows in small reads instead of about fifteen lists, with no bank account in them; getDirectorDay goes through the same loop and answers as before. getShipments takes bare (no stages) for it. No tab, column, setting or figure changes.
 A447 FASTER READS (215; A327 takes 216 or later). Neil, 23 Dec 2026: the director dashboard, release 5. getDirectorDay (secured, director only) gives his home its four blocks in small reads instead of about sixteen lists. getSalesPlan, getClientBook, getClientHub and getClientHubSales keep their answer in the script cache until a save writes a tab it was made from (at most ten minutes, a new day or a new version starts afresh). _lgDay works the day out by arithmetic, _fugCols reads neighbouring runs of columns in one trip, the team's plan goes through the quotations once, and getProofReports reads the long texts of the days asked only. No tab, column, setting or figure changes.
 A439 CLIENTS FOR TODAY LINKED (214; A327 takes 215 or later). Neil, 22 Dec 2026: linked with the calendar (a visit or presentation planned on either is on both; ClientDay gets Visit Plan No), a visit marked done is a line in the daily report.

@@ -210,7 +210,7 @@ function soApplyQuotation(q) {
      by ₱18,549.14. The sales order deliberately has no discount field of its own (a percentage
      stored beside already-discounted prices invites double-application), so the prices carry it. */
   const netItems = flowQuotationNetItems(q, soChosenOption);   // A205: base + the accepted option only
-  netItems.forEach(it => addRow({ itemNo: it.itemNo, itemName: it.itemName, qty: it.qty, price: it.price, itemId: it.itemId }));
+  netItems.forEach(it => addRow(it));   // A452 — the whole line, so a hire keeps its days and its deposit
   if (!netItems.length) addRow();
   recalc();
   soShowOptionPicker(q);

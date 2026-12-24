@@ -113,6 +113,7 @@ const EXCEPTIONS = {
     logLabelPrint:      'A318 — printing a label is not a task'
   },
   noLock: {                           // in _MODULE_MAP or _SECURED, deliberately absent from MUTATIONS
+    getQuotationVersions: 'A452 — a read (secured: one rep\'s prices)', getQuoteForm: 'A452 — a read (secured: clients\' tax types)',
     previewReceivingReversal:      'a preview: reads and reports, writes nothing, so it takes no lock',
     previewOtherPaymentExpenses:   'a preview: reads and reports, writes nothing, so it takes no lock',
     previewDriveMigration:         'a preview',

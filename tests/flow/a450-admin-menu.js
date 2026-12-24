@@ -129,7 +129,7 @@ sec('5 · the same words in the menu, on the page and in the browser tab');
 sec('6 · one-time tools behind Tools, Delete behind More');
 {
   const T = { 'flow-ar-aging.html': ['Import legacy collections'], 'flow-expenses.html': ['Import legacy expenses', 'Fold legacy expenses into operating'], 'flow-invoices.html': ['Pre-VAT receivables'], 'flow-lifecycle.html': ['Setup and backfill'],
-    'flow-pricing-request.html': ['Resync numbering'], 'flow-quotations.html': ['Estimate missing send dates'], 'flow-sales-orders.html': ['Import legacy sales orders'] };
+    'flow-pricing-request.html': ['Resync numbering'], 'flow-quotations.html': ['Estimate missing send dates', 'Warranty of each brand'], 'flow-sales-orders.html': ['Import legacy sales orders'] };
   Object.keys(T).forEach(p => { const t = read(p); eq(p + ': one Tools button holds ' + T[p].join(' and '), [[...t.matchAll(/data-tool="([^"]+)"/g)].map(m => m[1]), (t.match(/ data-tools /g) || []).length, (t.match(/js\/hx-tools\.js/g) || []).length], [T[p], 1, 1]); });
   const css = read('css/flow.css');
   ok('only admin\'s Apple look folds them; every other role sees them as before', /\.hx-tools,\[data-more-item\]\{display:none\}/.test(css) && /html\[data-look="apple"\]\[data-role="admin"\] \[data-tool\]:not\(\.tool-open\)\{display:none!important\}/.test(css) && (css.match(/\[data-tool\]/g) || []).length === 1);
